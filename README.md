@@ -13,6 +13,8 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
+Esos son los pasos del modo equipo, el modo por defecto. Si trabajas sin equipo, usa el [modo unipersonal](#modo-unipersonal) y [configúralo antes de empezar](#configurar-antes-de-empezar).
+
 ## Requisitos
 
 - Un proyecto con git y un remoto `origin` en un forge compatible, GitHub o [GitLab](docs/GITLAB.md), en el que puedas escribir.
@@ -84,9 +86,70 @@ Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, p
 
 Para usar el flujo con GitLab, sigue [docs/GITLAB.md](docs/GITLAB.md): requisitos, token y diferencias con GitHub.
 
+## Modo unipersonal
+
+Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez, sin ramas de tarea, draft ni revisores. Vale para todo el proyecto, se elige en el fichero `.delivery-workflow.yml` y se configura antes de pedir la primera tarea.
+
+### Configurar antes de empezar
+
+Los comandos suponen que `main` es la rama por defecto. Vale otra distinta de `staging`: pon su nombre en lugar de `main`.
+
+1. **Instala el paquete y crea el `.env`**, como explica [Instalación](#instalación).
+2. **Elige el modo** en la raíz del proyecto y súbelo a las dos ramas, junto con los ficheros de APM:
+
+   ```bash
+   git switch main
+   echo "modo: unipersonal" > .delivery-workflow.yml
+   git add .delivery-workflow.yml .gitignore apm.yml apm.lock.yaml
+   git commit -m "chore: set up delivery-workflow in solo mode"
+   git push origin main
+   git push origin main:staging
+   ```
+
+   El último comando crea `staging` si no existe. Si `staging` ya tiene commits que no están en `main`, el push falla: lleva el cambio con un merge.
+
+   ```bash
+   git switch staging
+   git pull --ff-only origin staging
+   git merge main
+   git push origin staging
+   ```
+
+   El fichero tiene que estar en las dos ramas: el flujo lee el de la rama en la que estás y, sin él, entiende modo equipo.
+3. **Reinicia tu agente** para que cargue las skills.
+4. **Elige los modelos** con `/configure-models`. La documentación de las dependencias es opcional ([Recomendado](#recomendado)).
+5. **Comprueba** con `/check-status` que muestra tu cuenta, Node 24 o superior y estas líneas:
+
+   ```text
+   Modo: unipersonal
+   Rama por defecto: main
+   Pull request: ninguna abierta de staging a main
+   ```
+
+   Si la línea `Modo:` añade un motivo o dice que no es válido, corrígelo antes de pedir una tarea.
+
+### Cómo funciona
+
+El fichero lleva una sola línea, `modo: unipersonal` o `modo: equipo`. Sin fichero, el modo es `equipo`. Con otro contenido, el flujo para y lo dice.
+
+- **Ramas:** trabajas en `staging`, sin ramas de tarea.
+- **Una tarea cada vez:** con una pull request de `staging` a la rama por defecto abierta, el flujo no empieza otra.
+- **Pull request:** va de `staging` a la rama por defecto y se abre sin draft ni revisores. Fusiónala cuando el flujo diga que está lista: antes está abierta, pero incompleta. Con «solo git» también queda abierta.
+- **Fusión:** la haces tú, con merge commit. Con squash o rebase, `staging` y la rama por defecto divergen. Al fusionar se cierra la issue.
+
+### Una tarea de principio a fin
+
+1. Pide «Crea la issue y hazla: …». El flujo pasa a `staging`, abre la pull request y hace el ciclo ahí.
+2. Cuando diga que está lista, revísala en el forge y comenta en las líneas o en la conversación.
+3. Para pedir cambios, escribe en el chat «La PR pide cambios». El flujo lee los hilos sin resolver y los comentarios generales posteriores a la última revisión, escribe spec, plan y tasks en un comentario de la issue y repite el ciclo en la misma pull request. De las cuentas sin rol en el repositorio pregunta antes cuáles apruebas.
+4. Resuelve los hilos atendidos: uno sin resolver vuelve a contar en la siguiente petición.
+5. Fusiona con merge commit y pide la tarea siguiente.
+
+Un cambio posterior a la fusión, o que afecta a varias tareas, va en una issue nueva.
+
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`.
+Con el paquete instalado, el flujo funciona por defecto en modo equipo una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Para trabajar sin equipo, completa antes [Configurar antes de empezar](#configurar-antes-de-empezar).
 
 Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
 
@@ -123,31 +186,6 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 ```json
 { "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
 ```
-
-## Modo unipersonal
-
-Para un proyecto de una sola persona. Vale para todo el proyecto y se elige con un fichero `.delivery-workflow.yml` en la raíz, commiteado, con una sola línea:
-
-```yaml
-modo: unipersonal
-```
-
-El otro valor es `equipo`, el comportamiento por defecto cuando el fichero no está. Con cualquier otro contenido, el flujo para y lo dice. Necesita la rama `staging` en `origin` y una rama por defecto distinta, como `main`.
-
-- **Ramas:** trabajas en `staging`, sin ramas de tarea.
-- **Una tarea cada vez:** con una pull request de `staging` a la rama por defecto abierta, el flujo no empieza otra.
-- **Pull request:** va de `staging` a la rama por defecto y se abre sin draft ni revisores. Fusiónala cuando el flujo diga que está lista: antes está abierta, pero incompleta.
-- **Fusión:** la haces tú, con merge commit. Con squash o rebase, `staging` y la rama por defecto divergen. Al fusionar se cierra la issue.
-
-Una tarea de principio a fin:
-
-1. Pide «Crea la issue y hazla: …». El flujo pasa a `staging`, abre la pull request y hace el ciclo ahí.
-2. Cuando diga que está lista, revísala en el forge y comenta en las líneas o en la conversación.
-3. Para pedir cambios, escribe en el chat «La PR pide cambios». El flujo lee los hilos sin resolver y los comentarios generales posteriores a la última revisión, escribe spec, plan y tasks en un comentario de la issue y repite el ciclo en la misma pull request. De las cuentas sin rol en el repositorio pregunta antes cuáles apruebas.
-4. Resuelve los hilos atendidos: uno sin resolver vuelve a contar en la siguiente petición.
-5. Fusiona con merge commit y pide la tarea siguiente.
-
-Un cambio posterior a la fusión, o que afecta a varias tareas, va en una issue nueva.
 
 ## Recomendado
 
