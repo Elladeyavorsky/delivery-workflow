@@ -73,7 +73,7 @@ El token de tu forge va en el fichero `.env`, en la raíz del proyecto. Añádel
 
 Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, pull requests, etiquetas, revisiones). La sesión de `gh` y las variables de tu terminal no entran en el flujo, así que no hace falta abrir tu herramienta desde la terminal: basta con que encuentre `gh` y `node`, y `/check-status` lo comprueba.
 
-1. Crea un token **clásico** con el permiso `repo` en <https://github.com/settings/tokens/new?scopes=repo>. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
+1. Crea un token **clásico** con los permisos `repo` y `read:org` en <https://github.com/settings/tokens/new?scopes=repo,read:org>. Sin `read:org`, GitHub CLI no deja editar una pull request, y eso incluye enlazarla con su issue, ni leer sus revisores. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
 2. Añade al `.env` esta línea, con tu token:
 
    ```
