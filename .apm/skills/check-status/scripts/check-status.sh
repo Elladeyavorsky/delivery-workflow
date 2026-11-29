@@ -54,23 +54,36 @@ default_branch() {
   return 1
 }
 
-# Modo de .delivery-workflow.yml: una sola línea «modo: equipo» o «modo: unipersonal». Sin fichero, equipo.
+# De dónde se lee el modo: origin/staging, o la rama base si staging no está en origin.
+mode_ref() {
+  if git show-ref --verify --quiet refs/remotes/origin/staging; then
+    echo origin/staging
+  elif [[ -n "${base:-}" ]] && git show-ref --verify --quiet "refs/remotes/origin/${base}"; then
+    echo "origin/${base}"
+  else
+    return 1
+  fi
+}
+
+# Modo de .delivery-workflow.yml en mode_ref: una sola línea «modo: equipo» o «modo: unipersonal».
+# Sin fichero, equipo. Se lee de origin y no de la copia local, así da igual la rama en la que se esté.
 read_mode() {
-  local file=.delivery-workflow.yml line value="" found=0
+  local file=.delivery-workflow.yml ref line value="" found=0
   local blank='^[[:space:]]*(#.*)?$'
   local entry='^modo:[[:space:]]+("(equipo|unipersonal)"|'\''(equipo|unipersonal)'\''|(equipo|unipersonal))([[:space:]]+#.*)?[[:space:]]*$'
-  if [[ ! -e "$file" && ! -L "$file" ]]; then
+  if ! ref=$(mode_ref) || ! git cat-file -e "${ref}:${file}" 2>/dev/null; then
     echo equipo
     return
   fi
-  [[ -f "$file" && -r "$file" ]] || return 1
+  # Un fichero normal: ni carpeta ni enlace simbólico.
+  [[ $(git ls-tree "$ref" -- "$file") == 100* ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%$'\r'}
     [[ "$line" =~ $blank ]] && continue
     [[ "$line" =~ $entry ]] || return 1
     value=${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}
     found=$((found + 1))
-  done <"$file"
+  done < <(git cat-file blob "${ref}:${file}")
   [[ $found -eq 1 ]] || return 1
   echo "$value"
 }
@@ -117,7 +130,13 @@ solo_target=""
 if ! mode=$(read_mode); then
   echo "Modo: no válido. .delivery-workflow.yml lleva una sola línea «modo: equipo» o «modo: unipersonal»."
 elif [[ "$mode" == equipo ]]; then
-  echo "Modo: equipo"
+  # Un fichero que solo está en la copia local no cuenta: se avisa para que no se pierda en silencio.
+  if [[ -e .delivery-workflow.yml || -L .delivery-workflow.yml ]] && ref=$(mode_ref) &&
+    ! git cat-file -e "${ref}:.delivery-workflow.yml" 2>/dev/null; then
+    echo "Modo: equipo. .delivery-workflow.yml está en tu copia pero no en ${ref}: haz commit en staging y súbelo."
+  else
+    echo "Modo: equipo"
+  fi
 else
   target=$(default_branch) || target=""
   problem=""
