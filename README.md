@@ -92,13 +92,15 @@ Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez,
 
 ### Configurar antes de empezar
 
-Con el paquete [instalado](#instalación), crea en la raíz del proyecto el fichero `.delivery-workflow.yml` con esta línea:
+Con el paquete [instalado](#instalación), crea en la raíz de `staging` el fichero `.delivery-workflow.yml` con esta línea:
 
 ```yaml
 modo: unipersonal
 ```
 
-El fichero tiene que estar en `main` y en `staging`: el flujo lee el de la rama en la que estás. `/check-status` tiene que decir `Modo: unipersonal`; si añade un motivo, corrígelo antes de pedir una tarea.
+Haz commit y súbelo a `origin`. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Modo: unipersonal`; si añade un motivo, corrígelo antes de pedir una tarea.
+
+En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida) y deja solo el merge commit. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits.
 
 ### Cómo funciona
 

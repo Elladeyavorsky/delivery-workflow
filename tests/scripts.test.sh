@@ -252,21 +252,41 @@ echo "GITHUB_TOKEN=token-del-env" >.env
 check_status="${skills}/check-status/scripts/check-status.sh"
 config=.delivery-workflow.yml
 mode_line() { "$check_status" | grep "^Modo:"; }
+# check-status lee el modo de origin/staging. Otro clon lo sube, como haría la persona.
+git clone -q "${work}/origin.git" "${work}/solo-admin" 2>/dev/null
+git -C "${work}/solo-admin" switch -q staging
+set_config() {
+  (
+    cd "${work}/solo-admin" || exit 1
+    rm -rf "$config"
+    case "$1" in
+      --sin) ;;
+      --carpeta) mkdir "$config" && touch "${config}/x" ;;
+      *) printf "$1" >"$config" ;;
+    esac
+    git add -A && git -c user.email=test@example.com -c user.name=Test commit -q --allow-empty -m "chore: set the mode" &&
+      git push -q origin staging
+  ) && git fetch -q origin
+}
 check "check-status sin fichero de modo dice equipo" test "$(mode_line)" = "Modo: equipo"
-printf 'modo: equipo\n' >"$config"
+set_config 'modo: equipo\n'
 check "check-status lee modo: equipo" test "$(mode_line)" = "Modo: equipo"
-printf '# Trabajo solo.\r\n\r\nmodo: "unipersonal"  # una persona\r\n' >"$config"
+set_config '# Trabajo solo.\r\n\r\nmodo: "unipersonal"  # una persona\r\n'
 check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Modo: unipersonal"
-printf "modo: 'unipersonal'" >"$config"
+set_config "modo: 'unipersonal'"
 check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Modo: unipersonal"
+check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Modo: unipersonal"
 for invalid in 'modo: solo\n' '' 'mode: unipersonal\n' 'modo:unipersonal\n' 'modo: unipersonal\nmodo: equipo\n' 'modo: unipersonal\notra: x\n' 'modo: "unipersonal\n' '  modo: unipersonal\n'; do
-  printf "$invalid" >"$config"
+  set_config "$invalid"
   check "check-status rechaza «${invalid}»" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
 done
-rm "$config" && mkdir "$config"
+set_config --carpeta
 check "check-status rechaza una carpeta como fichero de modo" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
-rmdir "$config"
+set_config --sin
 printf 'modo: unipersonal\n' >"$config"
+check "check-status avisa de un fichero de modo que no está en origin" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: equipo. .delivery-workflow.yml está en tu copia pero no en origin/staging'* ]]"
+rm "$config"
+set_config 'modo: unipersonal\n'
 own='[{"number":12,"reviewDecision":"","body":"Closes #5","isCrossRepository":false}]'
 other='[{"number":13,"reviewDecision":"","body":"Closes #6","isCrossRepository":true}]'
 : >"$FAKE_GH_LOG"
@@ -286,6 +306,9 @@ check "check-status unipersonal rechaza otra rama base" grep -q "^Modo: uniperso
 git remote set-head origin staging
 check "check-status unipersonal rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Modo: unipersonal. La rama por defecto es staging'"
 git remote set-head origin main
+# Tras fusionar la primera pull request, el fichero está también en main: así se detecta si borran staging.
+git -C "${work}/solo-admin" push -q origin staging:main
+git fetch -q origin
 git update-ref -d refs/remotes/origin/staging
 check "check-status unipersonal avisa si falta staging" bash -c "'$check_status' | grep -q '^Modo: unipersonal. Falta la rama staging'"
 git fetch -q origin
