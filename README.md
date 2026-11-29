@@ -92,27 +92,13 @@ Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez,
 
 ### Configurar antes de empezar
 
-Con el paquete [instalado](#instalación), elige el modo en la raíz del proyecto y súbelo a las dos ramas. Si tu rama por defecto no es `main`, cambia el nombre.
+Con el paquete [instalado](#instalación), crea en la raíz del proyecto el fichero `.delivery-workflow.yml` con esta línea:
 
-```bash
-git switch main
-echo "modo: unipersonal" > .delivery-workflow.yml
-git add .delivery-workflow.yml
-git commit -m "chore: set solo mode"
-git push origin main
-git push origin main:staging
+```yaml
+modo: unipersonal
 ```
 
-Si `staging` ya tiene commits que no están en `main`, el último push falla. Llévalo con un merge:
-
-```bash
-git switch staging
-git pull --ff-only origin staging
-git merge main
-git push origin staging
-```
-
-`/check-status` tiene que decir `Modo: unipersonal`. Si añade un motivo, corrígelo antes de pedir una tarea.
+El fichero tiene que estar en `main` y en `staging`: el flujo lee el de la rama en la que estás. `/check-status` tiene que decir `Modo: unipersonal`; si añade un motivo, corrígelo antes de pedir una tarea.
 
 ### Cómo funciona
 
