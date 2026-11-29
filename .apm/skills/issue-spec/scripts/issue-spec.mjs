@@ -245,6 +245,17 @@ export function roundMark(body) {
   return first.match(ROUND_FIRST_LINE)?.[1] ?? null;
 }
 
+// Una cuenta automática: en GitHub, type Bot o login acabado en [bot]; en GitLab, las de tokens de proyecto o grupo.
+export function isBot(item) {
+  const login = authorOf(item);
+  return item.user?.type === "Bot" || login.endsWith("[bot]") || /^(project|group)_\d+_bot/.test(login);
+}
+
+// En unipersonal nadie más pide cambios: los bots que comentan la pull request no cuentan ni como omitidos.
+function withoutBots(notes) {
+  return Object.fromEntries(Object.entries(notes).map(([key, list]) => [key, list.filter((item) => !isBot(item))]));
+}
+
 // Lo posterior a una fecha. Sin fecha de corte, todo; lo que no trae fecha no se descarta.
 export function newerThan(items, since) {
   if (!since) return items;
@@ -343,8 +354,10 @@ async function gitlabReviewNotes(api, number, viewer, accepted, { solo = false, 
   }));
   // Un comentario general no se resuelve: la fecha distingue lo de esta vuelta de lo anterior.
   const dated = (note) => (note.created_at ? `${note.created_at.slice(0, 10)}: ` : "");
+  // Los bots se quitan antes de pedir su rol y su texto.
+  const pending = solo ? withoutBots({ reviews, lineComments }) : { reviews, lineComments };
   const screened = screenNotes(
-    { reviews: await withText(reviews, dated), lineComments: await withText(lineComments) },
+    { reviews: await withText(pending.reviews, dated), lineComments: await withText(pending.lineComments) },
     viewer,
     accepted,
   );
@@ -548,10 +561,10 @@ async function execute(
     }));
   };
   // La fecha del último comentario de revisión aceptado de la issue: lo general anterior ya se atendió.
-  const lastRevisionDate = async () => {
+  const lastRevisionDate = async (accepted) => {
     const viewer = await viewerLogin();
     const revisions = await withRoles((await listComments()).filter((comment) => isRevisionComment(comment.body ?? "")));
-    return revisions.filter((comment) => isTrusted(comment, viewer)).at(-1)?.created_at ?? null;
+    return revisions.filter((comment) => isTrusted(comment, viewer, accepted)).at(-1)?.created_at ?? null;
   };
   // Comentarios de ronda y de cierre de las cuentas aceptadas. En una revisión, los posteriores a su comentario.
   const roundNotes = async (revisionId) => {
@@ -654,7 +667,7 @@ async function execute(
   }
   if (command === "reviews") {
     const accepted = parseLogins(options.accept);
-    const since = options.solo ? await lastRevisionDate() : null;
+    const since = options.solo ? await lastRevisionDate(accepted) : null;
     if (api) return gitlabReviewNotes(api, number, await viewerLogin(), accepted, { solo: options.solo, since });
     const prs = JSON.parse(await call(["pr", "list", ...repo, "--state", "open", "--json", "number,body,url,reviewDecision"])) || [];
     const pr = (Array.isArray(prs) ? prs : []).find((item) => closesIssue(item.body, number));
@@ -663,7 +676,7 @@ async function execute(
     const comments = await listRendered(`issues/${pr.number}/comments`);
     const lineComments = await markResolved(pr.number, await listRendered(`pulls/${pr.number}/comments`));
     const recent = { reviews: newerThan(reviews, since), comments: newerThan(comments, since), lineComments };
-    const screened = screenNotes(recent, await viewerLogin(), accepted);
+    const screened = screenNotes(options.solo ? withoutBots(recent) : recent, await viewerLogin(), accepted);
     return `${options.solo ? pendingLines(screened) : screenedLines(pr.reviewDecision, screened)}\n`;
   }
   if (command === "revision") {
