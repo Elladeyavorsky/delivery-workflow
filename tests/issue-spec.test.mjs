@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   parseBody, hashTop, replaceSections, tickTask, setState, findSecret, run, MAX_BODY,
   isRevisionComment, latestRevision, nextRevisionNumber, ensureRevisionHeader, formatReviewNotes,
-  isTrusted, TRUSTED_ROLES, roundMark, sinceLastClose, untracedTasks, NOTHING_PENDING,
+  isTrusted, TRUSTED_ROLES, roundMark, sinceLastClose, untracedTasks, NOTHING_PENDING, isBot,
 } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
 
 const TOP = "## Qué hay que hacer\n\nAlgo.\n\n## Cómo probarlo\n\n1. Mirar.\n\nRevisan: Ada";
@@ -495,6 +495,30 @@ test("reviews --unipersonal nombra la cuenta sin rol con texto pendiente y admit
   assert.match(text, /No hay cambios pedidos[\s\S]*Omitidos.*eva/);
   assert.doesNotMatch(text, /Cambia todo/);
   assert.match(await solo(data, "--accept", "eva"), /Cambia todo/);
+});
+
+test("reviews --unipersonal no cuenta los bots, ni como omitidos", async () => {
+  const bots = [
+    { ...general(6, "Informe de dependencias.", "socket-security[bot]"), user: { login: "socket-security[bot]", type: "Bot" } },
+    { ...general(7, "Sin secretos.", "ci-helper"), user: { login: "ci-helper", type: "Bot" } },
+  ];
+  assert.equal(await solo({ revisions: [mark(1, "ada", "OWNER", 5)], comments: bots }), `${NOTHING_PENDING}\n`);
+  // Fuera de unipersonal se siguen nombrando entre las omitidas.
+  assert.match(await run(["reviews", "7"], { run: soloRequest({ comments: bots }) }), /Omitidos.*socket-security\[bot\]/);
+});
+
+test("reviews --unipersonal corta por la revisión de una cuenta aprobada con --accept", async () => {
+  const data = { revisions: [mark(1, "eva", "NONE", 5)], comments: [general(4, "Ya atendido."), general(6, "Pendiente.")] };
+  const text = await solo(data, "--accept", "eva");
+  assert.match(text, /Pendiente\./);
+  assert.doesNotMatch(text, /Ya atendido/);
+});
+
+test("isBot reconoce las cuentas automáticas de GitHub y GitLab", () => {
+  assert.equal(isBot({ user: { login: "renovate[bot]" } }), true);
+  assert.equal(isBot({ user: { login: "helper", type: "Bot" } }), true);
+  assert.equal(isBot({ author: { login: "project_12_bot_3f2a" } }), true);
+  assert.equal(isBot({ user: { login: "robot", type: "User" } }), false);
 });
 
 test("reviews sin --unipersonal no corta por fecha", async () => {
