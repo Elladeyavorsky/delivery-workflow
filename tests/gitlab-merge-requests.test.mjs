@@ -115,7 +115,8 @@ test("check-status en modo unipersonal nombra solo el merge request de staging a
     const gl = project({ mergeRequests });
     writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: unipersonal\n");
     const git = (...args) => execFileSync("git", ["-C", gl.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args]);
-    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("add", ".delivery-workflow.yml");
+    git("commit", "-q", "-m", "init");
     for (const branch of ["main", "staging"]) git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
     const result = gl.status();
     assert.equal(result.status, 0, result.stderr);

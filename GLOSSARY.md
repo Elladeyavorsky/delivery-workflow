@@ -38,7 +38,7 @@ La forma de dejar la tarea escrita que para con la pull request enlazada, sin ci
 ## Modos
 
 **Modo**:
-La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml`: equipo o unipersonal.
+La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml` en `origin/staging`: equipo o unipersonal.
 
 **Modo equipo**:
 El modo por defecto. Cada tarea tiene su rama de trabajo y su pull request, en draft hasta que sale a revisión.

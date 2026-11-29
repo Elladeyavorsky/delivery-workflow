@@ -117,18 +117,19 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 
 ## Modo unipersonal
 
-Para un proyecto de una sola persona. Vale para todo el proyecto y se elige con un fichero `.delivery-workflow.yml` en la raíz, commiteado, con una sola línea:
+Para un proyecto de una sola persona. Vale para todo el proyecto y se elige con un fichero `.delivery-workflow.yml` en la raíz de `staging`, commiteado y subido a `origin`, con una sola línea:
 
 ```yaml
 modo: unipersonal
 ```
 
-El otro valor es `equipo`, el comportamiento por defecto cuando el fichero no está. Con cualquier otro contenido, el flujo para y lo dice. Necesita la rama `staging` en `origin` y una rama por defecto distinta, como `main`.
+El otro valor es `equipo`, el comportamiento por defecto cuando el fichero no está. Con cualquier otro contenido, el flujo para y lo dice. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés; si solo está en tu copia, lo dice. Necesita la rama `staging` en `origin` y una rama por defecto distinta, como `main`.
 
 - **Ramas:** trabajas en `staging`, sin ramas de tarea.
 - **Una tarea cada vez:** con una pull request de `staging` a la rama por defecto abierta, el flujo no empieza otra.
 - **Pull request:** va de `staging` a la rama por defecto y se abre sin draft ni revisores. Fusiónala cuando el flujo diga que está lista: antes está abierta, pero incompleta.
 - **Fusión:** la haces tú, con merge commit. Con squash o rebase, `staging` y la rama por defecto divergen. Al fusionar se cierra la issue.
+- **No borres `staging`:** al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, ramas protegidas) y deja solo el merge commit. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits. Si se borra, `/check-status` dice que falta.
 
 ## Recomendado
 
