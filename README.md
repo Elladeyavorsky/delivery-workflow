@@ -104,7 +104,7 @@ El fichero tiene que estar en `main` y en `staging`: el flujo lee el de la rama 
 
 - **Una tarea cada vez:** con la pull request de `staging` a `main` abierta, el flujo no empieza otra.
 - **Pull request:** sin draft ni revisores. Fusiónala cuando el flujo diga que está lista.
-- **Cambios:** escribe «La PR pide cambios». El flujo lee los hilos sin resolver y los comentarios nuevos y corrige en la misma pull request. Resuelve los hilos atendidos.
+- **Cambios:** escribe «La PR pide cambios» y descríbelos en el mismo mensaje, en comentarios de la pull request o en los dos. El flujo corrige en la misma pull request. Resuelve los hilos atendidos.
 - **Fusión:** con merge commit, para que `staging` y `main` no diverjan. La issue se cierra.
 
 Sin el fichero, el modo es equipo. Un cambio posterior a la fusión va en una issue nueva.
