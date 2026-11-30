@@ -41,7 +41,7 @@ detect_base() {
   return 1
 }
 
-# El modo unipersonal abre la pull request lista: --sin-draft va al final.
+# El modo simple abre la pull request lista: --sin-draft va al final.
 draft=yes
 if [[ $# -gt 0 && "${!#}" == --sin-draft ]]; then
   draft=no

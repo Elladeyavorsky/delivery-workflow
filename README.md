@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Así funciona el modo equipo, el de por defecto. Si trabajas solo, configura antes el [modo unipersonal](#modo-unipersonal).
+Así funciona el modo equipo, el de por defecto. Si trabajas solo, configura antes el [modo simple](#modo-simple).
 
 ## Requisitos
 
@@ -86,7 +86,7 @@ Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, p
 
 Para usar el flujo con GitLab, sigue [docs/GITLAB.md](docs/GITLAB.md): requisitos, token y diferencias con GitHub.
 
-## Modo unipersonal
+## Modo simple
 
 Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez, sin ramas de tarea, draft ni revisores.
 
@@ -95,10 +95,10 @@ Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez,
 Con el paquete [instalado](#instalación), crea en la raíz de `staging` el fichero `.delivery-workflow.yml` con esta línea:
 
 ```yaml
-modo: unipersonal
+modo: simple
 ```
 
-Haz commit y súbelo a `origin`. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Modo: unipersonal`; si añade un motivo, corrígelo antes de pedir una tarea.
+Haz commit y súbelo a `origin`. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Modo: simple`; si añade un motivo, corrígelo antes de pedir una tarea.
 
 En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida) y deja solo el merge commit. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits.
 
@@ -113,7 +113,7 @@ Sin el fichero, el modo es equipo. Un cambio posterior a la fusión va en una is
 
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto en modo equipo una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [modo unipersonal](#modo-unipersonal).
+Con el paquete instalado, el flujo funciona por defecto en modo equipo una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [modo simple](#modo-simple).
 
 Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
 

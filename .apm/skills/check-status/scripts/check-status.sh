@@ -65,12 +65,12 @@ mode_ref() {
   fi
 }
 
-# Modo de .delivery-workflow.yml en mode_ref: una sola línea «modo: equipo» o «modo: unipersonal».
+# Modo de .delivery-workflow.yml en mode_ref: una sola línea «modo: equipo» o «modo: simple».
 # Sin fichero, equipo. Se lee de origin y no de la copia local, así da igual la rama en la que se esté.
 read_mode() {
   local file=.delivery-workflow.yml ref line value="" found=0
   local blank='^[[:space:]]*(#.*)?$'
-  local entry='^modo:[[:space:]]+("(equipo|unipersonal)"|'\''(equipo|unipersonal)'\''|(equipo|unipersonal))([[:space:]]+#.*)?[[:space:]]*$'
+  local entry='^modo:[[:space:]]+("(equipo|simple)"|'\''(equipo|simple)'\''|(equipo|simple))([[:space:]]+#.*)?[[:space:]]*$'
   if ! ref=$(mode_ref) || ! git cat-file -e "${ref}:${file}" 2>/dev/null; then
     echo equipo
     return
@@ -125,10 +125,10 @@ else
   echo "Rama base: no detectada. Defínela con GIT_WORKFLOW_BASE."
 fi
 
-# solo_target queda con la rama de destino solo cuando el modo unipersonal puede usarse.
+# solo_target queda con la rama de destino solo cuando el modo simple puede usarse.
 solo_target=""
 if ! mode=$(read_mode); then
-  echo "Modo: no válido. .delivery-workflow.yml lleva una sola línea «modo: equipo» o «modo: unipersonal»."
+  echo "Modo: no válido. .delivery-workflow.yml lleva una sola línea «modo: equipo» o «modo: simple»."
 elif [[ "$mode" == equipo ]]; then
   # Un fichero que solo está en la copia local no cuenta: se avisa para que no se pierda en silencio.
   if [[ -e .delivery-workflow.yml || -L .delivery-workflow.yml ]] && ref=$(mode_ref) &&
@@ -150,9 +150,9 @@ else
     problem="La rama por defecto es staging y tiene que ser otra, como main."
   fi
   if [[ -n "$problem" ]]; then
-    echo "Modo: unipersonal. ${problem}"
+    echo "Modo: simple. ${problem}"
   else
-    echo "Modo: unipersonal"
+    echo "Modo: simple"
     echo "Rama por defecto: ${target}"
     solo_target=$target
   fi
@@ -264,7 +264,7 @@ else
   echo "Último commit: todavía no hay commits"
 fi
 
-# En unipersonal la pull request es la de staging a la rama por defecto, se esté en la rama que se esté.
+# En modo simple la pull request es la de staging a la rama por defecto, se esté en la rama que se esté.
 if [[ "$forge" == gitlab ]]; then
   if command -v node >/dev/null 2>&1; then
     pr_branches=("$branch")
@@ -296,7 +296,7 @@ elif [[ "$token" == yes ]] && command -v gh >/dev/null 2>&1; then
   else
     pr_line=$(printf '%s' "$pr_json" | node -e '
       const fs = require("fs");
-      // La lista de unipersonal trae también las ramas staging de otros repositorios.
+      // La lista del modo simple trae también las ramas staging de otros repositorios.
       const p = [].concat(JSON.parse(fs.readFileSync(0, "utf8"))).find((item) => !item.isCrossRepository);
       if (!p) process.exit(0);
       const body = p.body || "";

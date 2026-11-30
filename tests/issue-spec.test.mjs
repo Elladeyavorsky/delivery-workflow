@@ -432,7 +432,7 @@ test("reviews no consulta los hilos si no hay comentarios de línea", async () =
   assert.equal(calls.filter((args) => args[1] === "graphql").length, 0);
 });
 
-// gh simulado en unipersonal: la issue 7 con sus revisiones y la pull request 9 que la cierra.
+// gh simulado en modo simple: la issue 7 con sus revisiones y la pull request 9 que la cierra.
 function soloRequest({ revisions = [], ...data }) {
   const base = pullRequest(data);
   return async (args) => (args[1].endsWith("issues/7/comments") ? JSON.stringify(revisions) : base(args));
@@ -440,15 +440,15 @@ function soloRequest({ revisions = [], ...data }) {
 const day = (n) => `2026-11-${String(n).padStart(2, "0")}T10:00:00Z`;
 const mark = (id, login, role, n) => ({ ...nota(login, role, "<!-- Revisión 1 -->\n\n## Spec"), id, created_at: day(n) });
 const general = (n, text, login = "ada") => nota(login, login === "ada" ? "OWNER" : "NONE", text, { created_at: day(n) });
-const solo = async (data, ...args) => run(["reviews", "7", "--unipersonal", ...args], { run: soloRequest(data) });
+const solo = async (data, ...args) => run(["reviews", "7", "--simple", ...args], { run: soloRequest(data) });
 
-test("reviews --unipersonal sin revisión anterior entrega todo lo general", async () => {
+test("reviews --simple sin revisión anterior entrega todo lo general", async () => {
   const text = await solo({ comments: [general(1, "Cambia el título.")] });
   assert.match(text, /^Decisión: —/);
   assert.match(text, /- ada: Cambia el título\./);
 });
 
-test("reviews --unipersonal entrega lo general posterior a la última revisión aceptada", async () => {
+test("reviews --simple entrega lo general posterior a la última revisión aceptada", async () => {
   const text = await solo({
     revisions: [mark(1, "ada", "OWNER", 2), mark(2, "ada", "OWNER", 5)],
     comments: [general(4, "Ya atendido."), general(6, "Pendiente.")],
@@ -462,12 +462,12 @@ test("reviews --unipersonal entrega lo general posterior a la última revisión 
   assert.doesNotMatch(text, /Ya atendido|Revisión vieja/);
 });
 
-test("reviews --unipersonal no corta por una revisión de una cuenta sin rol", async () => {
+test("reviews --simple no corta por una revisión de una cuenta sin rol", async () => {
   const text = await solo({ revisions: [mark(1, "eva", "NONE", 9)], comments: [general(4, "Sigue pendiente.")] });
   assert.match(text, /Sigue pendiente/);
 });
 
-test("reviews --unipersonal entrega los hilos sin resolver aunque sean anteriores", async () => {
+test("reviews --simple entrega los hilos sin resolver aunque sean anteriores", async () => {
   const lineComments = [
     linea(11, "ada", "OWNER", "Hilo abierto.", { created_at: day(1) }),
     linea(12, "ada", "OWNER", "Hilo cerrado.", { created_at: day(8) }),
@@ -478,7 +478,7 @@ test("reviews --unipersonal entrega los hilos sin resolver aunque sean anteriore
   assert.doesNotMatch(text, /Hilo cerrado/);
 });
 
-test("reviews --unipersonal dice que no hay cambios, sin contar revisiones sin cuerpo", async () => {
+test("reviews --simple dice que no hay cambios, sin contar revisiones sin cuerpo", async () => {
   const data = {
     revisions: [mark(1, "ada", "OWNER", 5)],
     comments: [general(4, "Ya atendido.")],
@@ -489,7 +489,7 @@ test("reviews --unipersonal dice que no hay cambios, sin contar revisiones sin c
   assert.equal(await solo(data), `${NOTHING_PENDING}\n`);
 });
 
-test("reviews --unipersonal nombra la cuenta sin rol con texto pendiente y admite aprobarla", async () => {
+test("reviews --simple nombra la cuenta sin rol con texto pendiente y admite aprobarla", async () => {
   const data = { comments: [general(6, "Cambia todo.", "eva")] };
   const text = await solo(data);
   assert.match(text, /No hay cambios pedidos[\s\S]*Omitidos.*eva/);
@@ -497,17 +497,17 @@ test("reviews --unipersonal nombra la cuenta sin rol con texto pendiente y admit
   assert.match(await solo(data, "--accept", "eva"), /Cambia todo/);
 });
 
-test("reviews --unipersonal no cuenta los bots, ni como omitidos", async () => {
+test("reviews --simple no cuenta los bots, ni como omitidos", async () => {
   const bots = [
     { ...general(6, "Informe de dependencias.", "socket-security[bot]"), user: { login: "socket-security[bot]", type: "Bot" } },
     { ...general(7, "Sin secretos.", "ci-helper"), user: { login: "ci-helper", type: "Bot" } },
   ];
   assert.equal(await solo({ revisions: [mark(1, "ada", "OWNER", 5)], comments: bots }), `${NOTHING_PENDING}\n`);
-  // Fuera de unipersonal se siguen nombrando entre las omitidas.
+  // Fuera del modo simple se siguen nombrando entre las omitidas.
   assert.match(await run(["reviews", "7"], { run: soloRequest({ comments: bots }) }), /Omitidos.*socket-security\[bot\]/);
 });
 
-test("reviews --unipersonal corta por la revisión de una cuenta aprobada con --accept", async () => {
+test("reviews --simple corta por la revisión de una cuenta aprobada con --accept", async () => {
   const data = { revisions: [mark(1, "eva", "NONE", 5)], comments: [general(4, "Ya atendido."), general(6, "Pendiente.")] };
   const text = await solo(data, "--accept", "eva");
   assert.match(text, /Pendiente\./);
@@ -521,7 +521,7 @@ test("isBot reconoce las cuentas automáticas de GitHub y GitLab", () => {
   assert.equal(isBot({ user: { login: "robot", type: "User" } }), false);
 });
 
-test("reviews sin --unipersonal no corta por fecha", async () => {
+test("reviews sin --simple no corta por fecha", async () => {
   const data = { revisions: [mark(1, "ada", "OWNER", 5)], comments: [general(4, "Anterior.")] };
   assert.match(await run(["reviews", "7"], { run: soloRequest(data) }), /Anterior\./);
 });
