@@ -119,13 +119,13 @@ case "$command" in
   apply)
     check_ready
     switch_to_staging
-    printf 'modo: simple\n' >"$file"
+    printf 'mode: simple\n' >"$file"
     git add -- "$file"
     commit_and_push "chore: set the simple mode"
     ;;
   reset)
     if ! has_staging || ! git cat-file -e "origin/staging:${file}" 2>/dev/null; then
-      echo "Fichero: no está en origin/staging. El modo ya es equipo."
+      echo "Fichero: no está en origin/staging. Ya está en team mode."
       exit 0
     fi
     check_ready
