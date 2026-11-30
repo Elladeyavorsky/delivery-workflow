@@ -40,10 +40,10 @@ detect_base() {
 }
 
 solo=no
-if [[ $# -eq 2 && "$2" == --unipersonal ]]; then
+if [[ $# -eq 2 && "$2" == --simple ]]; then
   solo=yes
 elif [[ $# -ne 1 ]]; then
-  echo "Uso: manage-empty-commit.sh NUMERO [--unipersonal]" >&2
+  echo "Uso: manage-empty-commit.sh NUMERO [--simple]" >&2
   exit 1
 fi
 
@@ -57,7 +57,7 @@ fi
 current=$(git rev-parse --abbrev-ref HEAD)
 if [[ "$solo" == yes ]]; then
   if [[ "$current" != staging ]]; then
-    echo "En modo unipersonal el commit vacío se hace en staging, no en ${current}." >&2
+    echo "En modo simple el commit vacío se hace en staging, no en ${current}." >&2
     exit 1
   fi
 else

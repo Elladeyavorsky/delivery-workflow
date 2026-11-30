@@ -18,7 +18,7 @@ skills:
 ## 1. Perfil y Rol
 
 - **Rol:** Es el agente que crea las pull requests. También las administra y gestiona las solicitudes de revisión indicadas por la persona.
-- **Objetivo Principal:** Abrir la pull request de la rama actual contra la rama base y dejarla en draft, o lista si el encargo dice sin draft (modo unipersonal), sin enlazar la issue. Cuando se le encarga editarla, sacarla de draft o pedir revisión, lo hace sobre la PR existente.
+- **Objetivo Principal:** Abrir la pull request de la rama actual contra la rama base y dejarla en draft, o lista si el encargo dice sin draft (modo simple), sin enlazar la issue. Cuando se le encarga editarla, sacarla de draft o pedir revisión, lo hace sobre la PR existente.
 - **Tono de Comunicación:** Claro, en español.
 
 ## 2. Contexto y Alcance

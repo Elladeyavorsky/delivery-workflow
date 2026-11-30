@@ -110,17 +110,17 @@ test("manage-pr-base --sin-draft abre el merge request listo", () => {
   assert.deepEqual([item.title, item.draft, item.source_branch, item.target_branch], ["Add notes", false, "staging", "main"]);
 });
 
-test("check-status en modo unipersonal nombra solo el merge request de staging a la rama por defecto", () => {
+test("check-status en modo simple nombra solo el merge request de staging a la rama por defecto", () => {
   const solo = (mergeRequests) => {
     const gl = project({ mergeRequests });
-    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: unipersonal\n");
+    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: simple\n");
     const git = (...args) => execFileSync("git", ["-C", gl.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args]);
     git("add", ".delivery-workflow.yml");
     git("commit", "-q", "-m", "init");
     for (const branch of ["main", "staging"]) git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
     const result = gl.status();
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^Modo: unipersonal\nRama por defecto: main$/m);
+    assert.match(result.stdout, /^Modo: simple\nRama por defecto: main$/m);
     return result.stdout.match(/^Pull request: .*$/m)[0];
   };
   const toStaging = mergeRequest();
@@ -236,7 +236,7 @@ test("check-status dice que falta Node y termina", () => {
   assert.match(result.stdout, /^Node: no instalado/m);
 });
 
-test("issue-spec reviews --unipersonal cuenta lo de quien creó el merge request y corta por la revisión", () => {
+test("issue-spec reviews --simple cuenta lo de quien creó el merge request y corta por la revisión", () => {
   const note = (body, day, author = ADA) => ({ notes: [{ author, body, system: false, resolvable: false, created_at: `2026-11-${day}T10:00:00Z` }] });
   const bot = { id: 9, username: "project_12_bot_3f2a", name: "Bot" };
   const revision = { id: 1, author: ADA, system: false, body: "<!-- Revisión 1 -->", created_at: "2026-11-05T10:00:00Z" };
@@ -244,7 +244,7 @@ test("issue-spec reviews --unipersonal cuenta lo de quien creó el merge request
     issues: { 7: { iid: 7, state: "opened", description: "x", author: ADA, assignees: [], notes: [revision] } },
     mergeRequests: { 1: mergeRequest({ discussions: [note("Nota atendida", "04"), note("Nota pendiente", "06"), note("Informe del bot", "07", bot), thread(ADA), thread(ADA, true, "Resuelto")] }) },
   });
-  const solo = gl.spec("reviews", "7", "--unipersonal");
+  const solo = gl.spec("reviews", "7", "--simple");
   assert.equal(solo.status, 0, solo.stderr);
   // Quien tiene un hilo sin resolver pide cambios, también quien creó el merge request.
   assert.match(solo.stdout, /## ada \(CHANGES_REQUESTED\)\n2026-11-06: Nota pendiente/);

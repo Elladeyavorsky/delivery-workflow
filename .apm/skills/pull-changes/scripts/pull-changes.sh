@@ -40,10 +40,10 @@ detect_base() {
 }
 
 solo=no
-if [[ $# -eq 1 && "$1" == --unipersonal ]]; then
+if [[ $# -eq 1 && "$1" == --simple ]]; then
   solo=yes
 elif [[ $# -gt 0 ]]; then
-  echo "Uso: pull-changes.sh [--unipersonal]" >&2
+  echo "Uso: pull-changes.sh [--simple]" >&2
   exit 1
 fi
 
@@ -52,7 +52,7 @@ git fetch origin
 base=$(detect_base)
 
 if [[ "$solo" == yes && "$base" != staging ]]; then
-  echo "En modo unipersonal la rama base es staging, no ${base}." >&2
+  echo "En modo simple la rama base es staging, no ${base}." >&2
   exit 1
 fi
 
@@ -77,7 +77,7 @@ fi
 
 echo "${base} quedó en $(git rev-parse --short "$base")."
 
-# En unipersonal no hay rama de tarea: se trabaja en staging.
+# En modo simple no hay rama de tarea: se trabaja en staging.
 if [[ "$solo" == yes && $(git rev-parse --abbrev-ref HEAD) != "$base" ]]; then
   git switch "$base"
 fi

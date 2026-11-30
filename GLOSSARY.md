@@ -12,7 +12,7 @@ _Evitar_: paso, fase, etapa
 Momento en que una entrevista afila la idea hasta que se puede dejar escrita.
 
 **Dejarla escrita**:
-Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En modo unipersonal no hay rama nueva y la pull request no queda en draft.
+Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En modo simple no hay rama nueva y la pull request no queda en draft.
 
 **Guardar un trozo**:
 Momento en que una parte del trabajo queda en un commit y en el remoto, a petición de la persona.
@@ -21,7 +21,7 @@ Momento en que una parte del trabajo queda en un commit y en el remoto, a petici
 Momento en que la pull request recibe revisores y sale de draft.
 
 **Cambios pedidos**:
-Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. En GitLab basta un hilo sin resolver de alguien distinto del autor. En modo unipersonal es cuando la persona los pide en el chat. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
+Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. En GitLab basta un hilo sin resolver de alguien distinto del autor. En modo simple es cuando la persona los pide en el chat. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
 
 **Revisión** (comentario):
 El comentario de la issue que empieza por `<!-- Revisión N -->` y lleva las plantillas de spec, plan y tasks de lo que pidió la persona revisora.
@@ -33,19 +33,19 @@ La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuá
 Momento en que la persona confirma que el ciclo vuelve a empezar después de que falle la novena ronda o su cierre.
 
 **Solo git**:
-La forma de dejar la tarea escrita que para con la pull request enlazada, sin ciclo, para trabajar a mano. La pull request queda en draft, salvo en modo unipersonal.
+La forma de dejar la tarea escrita que para con la pull request enlazada, sin ciclo, para trabajar a mano. La pull request queda en draft, salvo en modo simple.
 
 ## Modos
 
 **Modo**:
-La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml` en `origin/staging`: equipo o unipersonal.
+La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml` en `origin/staging`: equipo o simple.
 
 **Modo equipo**:
 El modo por defecto. Cada tarea tiene su rama de trabajo y su pull request, en draft hasta que sale a revisión.
 
-**Modo unipersonal**:
+**Modo simple**:
 Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella.
-_Evitar_: modo solo, modo individual
+_Evitar_: modo solo, modo individual, modo unipersonal
 
 ## Forge
 

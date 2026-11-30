@@ -115,12 +115,12 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 { "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
 ```
 
-## Modo unipersonal
+## Modo simple
 
 Para un proyecto de una sola persona. Vale para todo el proyecto y se elige con un fichero `.delivery-workflow.yml` en la raíz de `staging`, commiteado y subido a `origin`, con una sola línea:
 
 ```yaml
-modo: unipersonal
+modo: simple
 ```
 
 El otro valor es `equipo`, el comportamiento por defecto cuando el fichero no está. Con cualquier otro contenido, el flujo para y lo dice. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés; si solo está en tu copia, lo dice. Necesita la rama `staging` en `origin` y una rama por defecto distinta, como `main`.
