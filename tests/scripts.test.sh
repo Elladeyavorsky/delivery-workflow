@@ -337,9 +337,9 @@ git switch -q -c 8-feat-otra
 check "manage-empty-commit --simple se niega en otra rama" bash -c "! '$empty' 8 --simple 2>/dev/null"
 check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 8 --otra 2>/dev/null"
 
-# manage-pr-base --sin-draft: de staging a la rama por defecto, lista.
+# manage-pr-base --simple-mode: de staging a la rama por defecto, lista.
 : >"$FAKE_GH_LOG"
-check "manage-pr-base --sin-draft abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --sin-draft
+check "manage-pr-base --simple-mode abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
 check "la PR va de staging a main, sin draft, asignada y con etiqueta" grep -q -- "pr create --base main --head staging --title Add notes --body-file ${work}/body.md --assignee @me --label feat" "$FAKE_GH_LOG"
 check "la PR sin draft no lleva --draft" bash -c "! grep -q -- '--draft' '$FAKE_GH_LOG'"
 
