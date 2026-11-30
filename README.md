@@ -13,6 +13,8 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
+Puedes configurar el simple mode en [este apartado](#simple-mode).
+
 ## Requisitos
 
 - Un proyecto con git y un remoto `origin` en un forge compatible, GitHub o [GitLab](docs/GITLAB.md), en el que puedas escribir.
@@ -73,7 +75,7 @@ El token de tu forge va en el fichero `.env`, en la raíz del proyecto. Añádel
 
 Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, pull requests, etiquetas, revisiones). La sesión de `gh` y las variables de tu terminal no entran en el flujo, así que no hace falta abrir tu herramienta desde la terminal: basta con que encuentre `gh` y `node`, y `/check-status` lo comprueba.
 
-1. Crea un token **clásico** con el permiso `repo` en <https://github.com/settings/tokens/new?scopes=repo>. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
+1. Crea un token **clásico** con los permisos `repo` y `read:org` en <https://github.com/settings/tokens/new?scopes=repo,read:org>. Sin `read:org`, GitHub CLI no deja editar una pull request, y eso incluye enlazarla con su issue, ni leer sus revisores. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
 2. Añade al `.env` esta línea, con tu token:
 
    ```
@@ -84,9 +86,28 @@ Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, p
 
 Para usar el flujo con GitLab, sigue [docs/GITLAB.md](docs/GITLAB.md): requisitos, token y diferencias con GitHub.
 
+## Simple mode
+
+Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez, sin ramas de tarea, draft ni revisores.
+
+### Configurar antes de empezar
+
+Con el paquete [instalado](#instalación), lanza `/setup-simple-mode`. Deja en `staging` el fichero `.delivery-workflow.yml` con la línea `mode: simple` y lo sube a `origin`; si falta `staging`, pregunta si la crea desde la rama por defecto. El flujo lee el fichero de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Mode: simple`; si añade un motivo, corrígelo antes de pedir una tarea.
+
+En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida) y deja solo el merge commit. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits.
+
+### Cómo funciona
+
+- **Una tarea cada vez:** con la pull request de `staging` a `main` abierta, el flujo no empieza otra.
+- **Pull request:** sin draft ni revisores. Fusiónala cuando el flujo diga que está lista.
+- **Cambios:** escribe «La PR pide cambios» y descríbelos en el mismo mensaje, en comentarios de la pull request o en los dos. El flujo corrige en la misma pull request. Resuelve los hilos atendidos.
+- **Fusión:** con merge commit, para que `staging` y `main` no diverjan. La issue se cierra.
+
+Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setup-simple-mode` que lo quite. Un cambio posterior a la fusión va en una issue nueva.
+
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`.
+Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
 Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
 
@@ -103,7 +124,16 @@ Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la sk
 
 **Rama base:** `GIT_WORKFLOW_BASE` si está definida, si no `staging` si existe, y si no la rama por defecto.
 
+**Cierre de la issue:** la pull request lleva `Closes #N`, y la issue se cierra cuando se fusiona en la rama por defecto del repositorio. Si la rama base es otra, como `staging` con `main` por defecto, fusionar en ella deja la issue abierta. La cierra una pull request hacia la rama por defecto que lleve esa línea, o una persona a mano.
+
 La prosa de issues, spec, pull requests y documentación del ciclo sigue la skill `say-it-straight` (español declarativo); los commits siguen en inglés con `commit-changes`.
+
+### Trabajo en equipo
+
+- **Una persona por issue.** Una sola persona lleva cada issue de principio a fin. Dos personas no trabajan juntas en la misma.
+- **Identidad personal.** Cada persona usa su propio token en su [`.env`](#el-fichero-env). En el forge, el flujo actúa con esa cuenta, no con una de servicio ni con un bot.
+- **Resultados según la herramienta.** La misma tarea puede dar resultados distintos en Claude Code, Cursor, Codex y opencode. Es lo esperado.
+- **Documentos del proyecto.** Los aporta el proyecto y los agentes leen los que existan. Si falta `docs/ARCHITECTURE.md`, `concept-developer` lo crea desde una plantilla al escribir la spec; lo que no puede deducir queda como hueco y el flujo pregunta.
 
 ### Permisos
 

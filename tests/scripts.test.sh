@@ -30,7 +30,7 @@ echo "${GH_TOKEN:-}" >"$FAKE_GH_TOKEN"
 case "$1 $2" in
   "label list") [[ -n "${FAKE_GH_LABELS:-}" ]] && echo "$FAKE_GH_LABELS"; exit 0 ;;
   "label create") [[ "${FAKE_GH_LABEL_DENIED:-}" == 1 ]] && exit 1; exit 0 ;;
-  "pr list") [[ -n "${FAKE_GH_PR_URL:-}" ]] && echo "$FAKE_GH_PR_URL"; exit 0 ;;
+  "pr list") [[ "${FAKE_GH_PR_FAIL:-}" == 1 ]] && exit 1; [[ -n "${FAKE_GH_PR_URL:-}" ]] && echo "$FAKE_GH_PR_URL"; exit 0 ;;
   "pr view") echo '{"number":9,"reviewDecision":"CHANGES_REQUESTED","body":"Closes #1"}'; exit 0 ;;
   "issue create") echo "https://github.com/owner/repo/issues/7"; exit 0 ;;
   "issue view") echo '{"body":"hola"}'; exit 0 ;;
@@ -242,6 +242,145 @@ cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
 status=$("${work}/solo/check-status/scripts/check-status.sh")
 check "check-status sin la skill configure-models sigue y lo dice" grep -q "^Modelos: no se pudo comprobar" <<<"$status"
 check "check-status sin la skill configure-models llega al final" grep -q "^Sin seguimiento:" <<<"$status"
+
+# Simple mode: un clon aparte, para no mover la rama del repositorio de las demás pruebas.
+git clone -q "${work}/origin.git" "${work}/solo-repo" 2>/dev/null
+cd "${work}/solo-repo"
+git config user.email test@example.com
+git config user.name Test
+echo "GITHUB_TOKEN=token-del-env" >.env
+check_status="${skills}/check-status/scripts/check-status.sh"
+config=.delivery-workflow.yml
+mode_line() { "$check_status" | grep "^Mode:"; }
+# check-status lee el modo de origin/staging. Otro clon lo sube, como haría la persona.
+git clone -q "${work}/origin.git" "${work}/solo-admin" 2>/dev/null
+git -C "${work}/solo-admin" switch -q staging
+set_config() {
+  (
+    cd "${work}/solo-admin" || exit 1
+    rm -rf "$config"
+    case "$1" in
+      --sin) ;;
+      --carpeta) mkdir "$config" && touch "${config}/x" ;;
+      *) printf "$1" >"$config" ;;
+    esac
+    git add -A && git -c user.email=test@example.com -c user.name=Test commit -q --allow-empty -m "chore: set the mode" &&
+      git push -q origin staging
+  ) && git fetch -q origin
+}
+check "check-status sin fichero de modo dice team" test "$(mode_line)" = "Mode: team"
+set_config 'mode: team\n'
+check "check-status lee mode: team" test "$(mode_line)" = "Mode: team"
+set_config '# Trabajo solo.\r\n\r\nmode: "simple"  # una persona\r\n'
+check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Mode: simple"
+set_config "mode: 'simple'"
+check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Mode: simple"
+check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Mode: simple"
+for invalid in 'mode: solo\n' '' 'modo: simple\n' 'mode: equipo\n' 'mode:simple\n' 'mode: simple\nmode: team\n' 'mode: simple\notra: x\n' 'mode: "simple\n' '  mode: simple\n'; do
+  set_config "$invalid"
+  check "check-status rechaza «${invalid}»" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: no válido.'* ]]"
+done
+set_config --carpeta
+check "check-status rechaza una carpeta como fichero de modo" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: no válido.'* ]]"
+set_config --sin
+printf 'mode: simple\n' >"$config"
+check "check-status avisa de un fichero de modo que no está en origin" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: team. .delivery-workflow.yml está en tu copia pero no en origin/staging'* ]]"
+rm "$config"
+set_config 'mode: simple\n'
+own='[{"number":12,"reviewDecision":"","body":"Closes #5","isCrossRepository":false}]'
+other='[{"number":13,"reviewDecision":"","body":"Closes #6","isCrossRepository":true}]'
+: >"$FAKE_GH_LOG"
+status=$(FAKE_GH_PR_URL=$own "$check_status")
+check "check-status simple dice la rama por defecto" grep -qx "Rama por defecto: main" <<<"$status"
+check "check-status simple nombra la pull request de staging y su issue" grep -qx "Pull request: #12 — issue #5" <<<"$status"
+check "check-status simple la busca de staging a la rama por defecto" grep -q -- "pr list --head staging --base main --state open" "$FAKE_GH_LOG"
+status=$(FAKE_GH_PR_URL='[]' "$check_status")
+check "check-status simple dice que no hay ninguna" grep -qx "Pull request: ninguna abierta de staging a main" <<<"$status"
+status=$(FAKE_GH_PR_URL=$other "$check_status")
+check "check-status no cuenta la rama staging de un fork" grep -qx "Pull request: ninguna abierta de staging a main" <<<"$status"
+status=$(FAKE_GH_PR_FAIL=1 "$check_status")
+check "check-status simple dice que no pudo consultar" grep -q "^Pull request: no se pudo consultar" <<<"$status"
+check "check-status simple llega al final aunque falle la consulta" grep -q "^Sin seguimiento:" <<<"$status"
+status=$(GIT_WORKFLOW_BASE=main "$check_status")
+check "check-status simple rechaza otra rama base" grep -q "^Mode: simple. La rama base es main" <<<"$status"
+git remote set-head origin staging
+check "check-status simple rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Mode: simple. La rama por defecto es staging'"
+git remote set-head origin main
+# Tras fusionar la primera pull request, el fichero está también en main: así se detecta si borran staging.
+git -C "${work}/solo-admin" push -q origin staging:main
+git fetch -q origin
+git update-ref -d refs/remotes/origin/staging
+check "check-status simple avisa si falta staging" bash -c "'$check_status' | grep -q '^Mode: simple. Falta la rama staging'"
+git fetch -q origin
+
+# pull-changes --simple: adelanta staging y cambia a ella.
+pull="${skills}/pull-changes/scripts/pull-changes.sh"
+git switch -q -c staging origin/staging 2>/dev/null || git switch -q staging
+git commit -q --allow-empty -m "chore: advance staging"
+git push -q origin staging
+git reset -q --hard HEAD~1
+git switch -q main
+check "pull-changes rechaza un argumento desconocido" bash -c "! '$pull' --otro 2>/dev/null"
+check "pull-changes --simple rechaza otra rama base" bash -c "! GIT_WORKFLOW_BASE=main '$pull' --simple 2>/dev/null"
+check "pull-changes --simple funciona" "$pull" --simple
+check "pull-changes --simple deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "pull-changes --simple adelanta staging" test "$(git rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+
+# manage-empty-commit --simple: solo en staging.
+empty="${skills}/manage-empty-commit/scripts/manage-empty-commit.sh"
+check "manage-empty-commit --simple hace el commit en staging" "$empty" 8 --simple
+check "el commit de staging es chore: open #8" test "$(git log -1 --format=%s)" = "chore: open #8"
+check "manage-empty-commit sin la opción sigue rechazando staging" bash -c "! '$empty' 8 2>/dev/null"
+git switch -q main
+check "manage-empty-commit --simple se niega en main" bash -c "! '$empty' 8 --simple 2>/dev/null"
+git switch -q -c 8-feat-otra
+check "manage-empty-commit --simple se niega en otra rama" bash -c "! '$empty' 8 --simple 2>/dev/null"
+check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 8 --otra 2>/dev/null"
+
+# manage-pr-base --simple-mode: de staging a la rama por defecto, lista.
+: >"$FAKE_GH_LOG"
+check "manage-pr-base --simple-mode abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
+check "la PR va de staging a main, sin draft, asignada y con etiqueta" grep -q -- "pr create --base main --head staging --title Add notes --body-file ${work}/body.md --assignee @me --label feat" "$FAKE_GH_LOG"
+check "la PR sin draft no lleva --draft" bash -c "! grep -q -- '--draft' '$FAKE_GH_LOG'"
+
+# setup-simple-mode: un remoto nuevo sin staging, para probar también que la crea.
+setup="${skills}/setup-simple-mode/scripts/setup-simple-mode.sh"
+git init -q --bare -b main "${work}/setup-origin.git"
+git clone -q "${work}/setup-origin.git" "${work}/setup-repo" 2>/dev/null
+cd "${work}/setup-repo"
+git config user.email test@example.com
+git config user.name Test
+echo .env >.gitignore
+git add .gitignore
+git commit -q -m init
+git push -q origin main
+git remote set-head origin main
+echo "GITHUB_TOKEN=token-del-env" >.env
+check "setup-simple-mode detect dice que falta staging" bash -c "'$setup' detect | grep -qx 'Staging en origin: no'"
+check "setup-simple-mode rechaza una orden desconocida" bash -c "! '$setup' otra 2>/dev/null"
+check "setup-simple-mode apply sin staging para" bash -c "! '$setup' apply 2>/dev/null"
+check "setup-simple-mode apply sin staging no la crea" bash -c "! git ls-remote --exit-code origin refs/heads/staging >/dev/null"
+echo cambio >>.gitignore
+check "setup-simple-mode apply con cambios sin commit para" bash -c "! '$setup' apply --crear-staging 2>/dev/null"
+git checkout -q -- .gitignore
+check "setup-simple-mode apply --crear-staging funciona" "$setup" apply --crear-staging
+check "setup-simple-mode deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "setup-simple-mode sube el fichero a origin/staging" test "$(git show origin/staging:.delivery-workflow.yml)" = "mode: simple"
+check "setup-simple-mode no toca la rama por defecto" bash -c "! git cat-file -e origin/main:.delivery-workflow.yml 2>/dev/null"
+check "check-status dice simple mode tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Mode: simple'"
+commits=$(git rev-list --count origin/staging)
+check "setup-simple-mode apply otra vez no hace commit" bash -c "'$setup' apply | grep -qx 'Fichero: sin cambios en origin/staging'"
+check "setup-simple-mode apply otra vez deja staging igual" test "$(git rev-list --count origin/staging)" = "$commits"
+git switch -q main
+check "check-status dice simple mode desde main" bash -c "'$check_status' | grep -qx 'Mode: simple'"
+check "setup-simple-mode reset funciona" "$setup" reset
+check "setup-simple-mode reset borra el fichero de origin/staging" bash -c "! git cat-file -e origin/staging:.delivery-workflow.yml 2>/dev/null"
+check "check-status vuelve a team mode tras reset" bash -c "'$check_status' | grep -qx 'Mode: team'"
+check "setup-simple-mode reset sin fichero no hace nada" bash -c "'$setup' reset | grep -q 'Ya está en team mode'"
+git remote set-head origin staging
+check "setup-simple-mode rechaza staging como rama por defecto" bash -c "! '$setup' apply 2>/dev/null"
+git remote set-head origin main
+cd "${work}/repo"
 rm -rf .cursor
 
 # Las skills lanzan sus scripts con bash o node: así una regla de permisos vale para todos.
@@ -407,6 +546,8 @@ check "delivery-workflow comprueba el rastro antes de dar por pasada la spec" gr
 check "delivery-workflow corrige las observaciones de redacción sin gastar ronda" grep -qF 'se corrigen una sola vez, sin gastar ronda' "$dw"
 check "la plantilla de tasks no reserva una task al linter" bash -c "! grep -qi 'ejecutar el linter' '${skills}/issue-spec/assets/tasks.md'"
 check "delivery-workflow nombra legal-advisor en herramientas" grep -qF '**Subagente `legal-advisor`:**' "$dw"
+check "delivery-workflow acepta en simple mode los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
+check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el encargo trae cambios pedidos en el chat, cuentan como pedidos' "${package}/.apm/agents/concept-developer.agent.md"
 
 # setup-discord-notifications: skill instalable y apagada por defecto.
 sd="${skills}/setup-discord-notifications"
