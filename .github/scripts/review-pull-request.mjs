@@ -8,11 +8,12 @@ const TYPES = 'feat|fix|docs|refactor|test|chore|knowledge';
 const BRANCH_NAME = new RegExp(
   `^[1-9][0-9]*-(${TYPES})-[a-z0-9]+(?:-[a-z0-9]+)*$`,
 );
-const COMMIT_SUBJECT = new RegExp(
-  `^(${TYPES})(?:\\([A-Za-z0-9._/-]+\\))?(!)?: \\S(?:.*\\S)?$`,
-);
 const TITLE_SCRIPT = fileURLToPath(new URL(
   '../../.apm/skills/manage-pr-base/scripts/check-title.sh',
+  import.meta.url,
+));
+const COMMIT_SCRIPT = fileURLToPath(new URL(
+  '../../.apm/skills/commit-changes/scripts/check-commit.sh',
   import.meta.url,
 ));
 const SELF_RELEASE = fileURLToPath(new URL('./self-release.py', import.meta.url));
@@ -79,22 +80,18 @@ export async function readMergeable(fetchPull, attempts = 12, wait = delay) {
 }
 
 function checkTitle(title) {
-  const result = spawnSync('bash', [TITLE_SCRIPT, title], { encoding: 'utf8' });
-  if (result.status === 0) return null;
-  return (result.stderr || result.stdout || 'El título no vale.').trim();
+  return runCheck(TITLE_SCRIPT, title, 'El título no vale.');
 }
 
 function checkCommit(commit) {
-  const subject = commit.subject ?? '';
-  const description = subject.includes(': ') ? subject.slice(subject.indexOf(': ') + 2) : '';
-  const breaking = /!:/.test(subject);
-  if (subject !== subject.trim() || description.endsWith('.') || /[^\x20-\x7e]/.test(subject) || !COMMIT_SUBJECT.test(subject) || !/^[a-z]/.test(description)) {
-    return `El commit no es un Conventional Commit: ${subject}`;
-  }
-  if (breaking && !String(commit.body ?? '').includes('BREAKING CHANGE:')) {
-    return `El commit ${subject} necesita BREAKING CHANGE: en el cuerpo.`;
-  }
-  return null;
+  const message = `${commit.subject ?? ''}\n\n${commit.body ?? ''}`;
+  return runCheck(COMMIT_SCRIPT, message, 'El commit no vale.');
+}
+
+function runCheck(script, text, fallback) {
+  const result = spawnSync('bash', [script, text], { encoding: 'utf8' });
+  if (result.status === 0) return null;
+  return (result.stderr || result.stdout || fallback).trim();
 }
 
 function delay() {
@@ -103,8 +100,8 @@ function delay() {
   });
 }
 
-function git(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8' });
+function git(args, cwd) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (result.status !== 0) {
     throw new Error((result.stderr || `git ${args.join(' ')}`).trim());
   }
@@ -138,8 +135,12 @@ function selfPinAt(sha, repo) {
   }
 }
 
-function commitsBetween(baseSha, headSha) {
-  const raw = git(['log', '--reverse', '--format=%s%x1e%b%x1d', `${baseSha}..${headSha}`]);
+// Los commits de merge quedan fuera: su asunto lo escribe git.
+export function commitsBetween(baseSha, headSha, cwd) {
+  const raw = git(
+    ['log', '--reverse', '--no-merges', '--format=%s%x1e%b%x1d', `${baseSha}..${headSha}`],
+    cwd,
+  );
   return raw.split('\x1d').filter((record) => record.trim()).map((record) => {
     const [subject, body = ''] = record.split('\x1e');
     return { subject: subject.trim(), body: body.trim() };

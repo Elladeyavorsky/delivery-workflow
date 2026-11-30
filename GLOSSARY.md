@@ -64,7 +64,7 @@ Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una p
 _Evitar_: ticket, historia
 
 **Tipo**:
-La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta, el nombre de la rama y el del commit.
+La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta y el nombre de la rama. Los commits usan el mismo o uno que describa mejor el trozo, como `ci` o `perf`.
 _Evitar_: categoría
 
 **Etiqueta**:
