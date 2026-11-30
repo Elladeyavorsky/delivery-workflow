@@ -10,6 +10,7 @@ import {
   normalizeChoice,
   isModelShape,
   reviewPair,
+  baseModel,
 } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
 
 const FIXTURES = new URL("./fixtures/configure-models/", import.meta.url).pathname;
@@ -827,4 +828,32 @@ test("review-models lee los modelos de los agentes de la herramienta y no escrib
   assert.equal(missing.distinct, false);
   assert.match(missing.reason, /apm install/);
   await assert.rejects(run(["review-models", "--root", root]), /--target/);
+});
+
+test("dos versiones de un modelo no son dos modelos distintos", () => {
+  const same = [
+    ["composer-2.5", "composer-2.5-fast"], ["gpt-5", "gpt-5-high"], ["grok-4.7-low", "grok-4.7-high-fast"],
+    ["claude-opus-5-5", "claude-opus-5-5[context=1m]"], ["claude-sonnet-5-5-20260101", "claude-sonnet-5-5-thinking"],
+  ];
+  for (const [first, second] of same) {
+    assert.equal(baseModel(first), baseModel(second), first);
+    const pair = reviewPair(profiles, { "pr-reviewer": first, "pr-second-reviewer": second });
+    assert.equal(pair.distinct, false, first);
+    assert.match(pair.reason, /versiones del mismo modelo/);
+  }
+  for (const [first, second] of [["gpt-5.1", "gpt-5.1-codex"], ["gpt-5", "gpt-5-mini"], ["opus", "sonnet"], ["claude-opus-5-5", "claude-sonnet-5-5"]]) {
+    assert.notEqual(baseModel(first), baseModel(second), first);
+  }
+});
+
+test("la propuesta no da al segundo revisor otra versión del modelo del primero", () => {
+  const only = picked("cursor", ["composer-2.5", "composer-2.5-fast"]);
+  assert.equal(only["pr-reviewer"], "composer-2.5");
+  assert.equal(only["pr-second-reviewer"], null);
+  const mixed = picked("cursor", ["gpt-5-high", "gpt-5", "composer-2.5"]);
+  assert.equal(mixed["pr-reviewer"], "gpt-5-high");
+  assert.equal(mixed["pr-second-reviewer"], "composer-2.5");
+  const detection = { status: "ok", models: ["claude-sonnet-5-5", "claude-sonnet-5-5-thinking", "claude-opus-5-5"].map((id) => ({ id })) };
+  const plan = planChoices({ profiles, tool: "claude", detection, saved: { "pr-reviewer": "claude-sonnet-5-5-thinking" }, manual: [] });
+  assert.equal(plan.choices["pr-second-reviewer"], "claude-opus-5-5");
 });

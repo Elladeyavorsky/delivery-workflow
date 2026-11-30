@@ -32,7 +32,7 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 
 ## Dos modelos para revisar pull requests
 
-La [revisión](REVIEW-PR.md) usa dos modelos distintos. La propuesta da a `pr-second-reviewer` un modelo diferente del que lleva `pr-reviewer`; si la herramienta no ofrece otro que encaje, lo deja sin modelo y las notas lo dicen. Puedes asignarlo a mano. Para ver qué llevan ahora los agentes de una herramienta, sin escribir nada:
+La [revisión](REVIEW-PR.md) usa dos modelos distintos. Dos versiones de un mismo modelo, como `composer-2.5` y `composer-2.5-fast` o `gpt-5` y `gpt-5-high`, no cuentan como distintos. La propuesta da a `pr-second-reviewer` un modelo diferente del que lleva `pr-reviewer`; si la herramienta no ofrece otro que encaje, lo deja sin modelo y las notas lo dicen. Puedes asignarlo a mano. Para ver qué llevan ahora los agentes de una herramienta, sin escribir nada:
 
 ```bash
 node .agents/skills/configure-models/scripts/configure-models.mjs review-models --target codex
@@ -42,7 +42,7 @@ node .agents/skills/configure-models/scripts/configure-models.mjs review-models 
 
 `apm install` elimina la línea `model` de los agentes sin avisar, y en opencode `apm install` y `apm update` reponen además `skills:`. La eliminación de `model` está verificada con `apm` 0.35.0 en Claude Code, Cursor y Codex. Por ello:
 
-- `check-status` muestra `Modelos: desincronizado (opencode 0/9)`; si ningún agente lleva modelo, muestra `configurado, pero ningún agente lleva modelo`.
+- `check-status` muestra `Modelos: desincronizado (opencode 0/12)`; si ningún agente lleva modelo, muestra `configurado, pero ningún agente lleva modelo`.
 - Si los agentes de opencode llevan `skills:`, `check-status` lo dice y pide ejecutar `/configure-models`.
 - `/configure-models` parte de lo guardado: con Enter (o `--yes`) se restaura. Sin la skill, `apply` sin argumentos lo hace sin preguntar. Un valor guardado se considera válido si el modelo sigue en la lista actual, si no se pudo leer la lista o si se escribió a mano (en este último caso se emite un aviso, pero se conserva). Si no había nada que proponer (herramienta no disponible, lista vacía), no se guarda nada y el siguiente `apply` vuelve a proponer. Solo `--set agente=inherit` registra «heredar».
 - `apm audit` marcará esos agentes como modificados. Es el comportamiento esperado.

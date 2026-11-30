@@ -43,10 +43,18 @@ export function normalizeChoice(value, tool) {
   return text;
 }
 
-// Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel, sin los de exclude.
+// El nombre sin lo que marca una versión del mismo modelo: los parámetros entre corchetes y los sufijos de
+// esfuerzo, velocidad o fecha. Dos nombres con la misma base no son dos modelos distintos.
+export function baseModel(id) {
+  return id?.replace(/\[.*\]$/, "").replace(/(-(low|medium|high|xhigh|max|fast|thinking|\d{8}))+$/, "") ?? null;
+}
+
+// Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel, sin los de exclude ni
+// sus otras versiones.
 export function resolveModel(profiles, tool, tier, models, exclude = []) {
   const patterns = profiles.tools?.[tool]?.patterns?.[tier] ?? [];
-  const ids = models.map((m) => (typeof m === "string" ? m : m.id)).filter((id) => !exclude.includes(id));
+  const excluded = new Set(exclude.filter(Boolean).map(baseModel));
+  const ids = models.map((m) => (typeof m === "string" ? m : m.id)).filter((id) => !excluded.has(baseModel(id)));
   for (const source of patterns) {
     const found = ids.find((id) => new RegExp(source).test(id));
     if (found) return found;
@@ -72,9 +80,11 @@ export function reviewPair(profiles, choices) {
       const models = agents.map((name) => choices[name] ?? null);
       const reason = models.includes(null)
         ? `${agents.filter((_, i) => models[i] === null).join(" y ")} sin modelo`
-        : models[0] === models[1]
-          ? `${agents.join(" y ")} usan el mismo modelo, ${models[0]}`
-          : null;
+        : baseModel(models[0]) !== baseModel(models[1])
+          ? null
+          : models[0] === models[1]
+            ? `${agents.join(" y ")} usan el mismo modelo, ${models[0]}`
+            : `${agents.join(" y ")} usan versiones del mismo modelo, ${models.join(" y ")}`;
       return { agents, models, distinct: reason === null, reason };
     })[0] ?? null;
 }
@@ -595,7 +605,7 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   }
   // La propuesta de quien tiene que diferir se calcula contra lo elegido, que puede no ser lo propuesto.
   for (const [agent, { tier, differsFrom }] of Object.entries(profiles.agents)) {
-    if (!differsFrom || !["propuesta", "reemplazado"].includes(source[agent]) || choices[agent] !== choices[differsFrom]) continue;
+    if (!differsFrom || !["propuesta", "reemplazado"].includes(source[agent]) || baseModel(choices[agent]) !== baseModel(choices[differsFrom])) continue;
     choices[agent] = resolveModel(profiles, tool, tier, detection.proposalModels ?? detection.models, [choices[differsFrom]]);
   }
   const pair = reviewPair(profiles, choices);

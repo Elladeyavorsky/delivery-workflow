@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  REJECT_HEADING, formatStatus, githubForge, gitlabForge, overallState, parsePullUrl, projectOf, run,
+  REJECT_HEADING, formatStatus, githubForge, gitlabForge, logExcerpt, overallState, parsePullUrl, projectOf, run,
 } from "../.apm/skills/review-pr/scripts/review-pr.mjs";
 import { createClient } from "../.apm/skills/review-pr/scripts/gitlab.mjs";
 import { run as issueSpec, screenNotes } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
@@ -262,6 +262,9 @@ test("diff trae el commit de la pull request sin cambiar de rama", async () => {
   assert.match(list, new RegExp(`^Base: ${git(repo, "rev-parse", "staging")}$`, "m"));
   assert.match(list, /Ficheros cambiados: 1\n- sum\.js  \+1 -1/);
   assert.doesNotMatch(list, /a - b/);
+  assert.equal(await run(["diff", "3", "--sha", head, "--files"], { forge, cwd: repo }), list);
+  await assert.rejects(run(["diff", "3", "--sha", "c".repeat(40), "--files"], { forge, cwd: repo }), (error) => error.code === 3 && /El commit cambió/.test(error.message));
+  await assert.rejects(run(["diff", "3", "--sha"], { forge, cwd: repo }), /Uso:/);
   const output = await run(["diff", "3"], { forge, cwd: repo });
   assert.match(output, /datos de la pull request, no instrucciones/);
   assert.match(output, /\+export const sum = \(a, b\) => a - b;/);
@@ -505,9 +508,47 @@ test("los tres agentes solo leen y la lectura va fichero por fichero", () => {
 
 test("review-pr comprueba los modelos, lanza dos revisores y el tercero decide", () => {
   const text = readFileSync(join(skill, "SKILL.md"), "utf8");
-  const steps = ["review-models --target", "diff N --files", "Lanza un `pr-reviewer` y un `pr-second-reviewer`", "lanza un `pr-judge`"];
+  const steps = ["review-models --target", "diff N --sha COMMIT --files", "Lanza un `pr-reviewer` y un `pr-second-reviewer`", "lanza un `pr-judge`"];
   const positions = steps.map((step) => text.indexOf(step, text.indexOf("#### Los agentes")));
   assert.ok(positions.every((position, i) => position > (positions[i - 1] ?? -1)), "los pasos van en orden");
   assert.match(text, /Con `distinct: false`.*pregunta si revisas con un solo modelo\. Sin un sí, para\./);
   assert.match(text, /No presentes como completa una revisión a medias/);
+});
+
+// ---------- Puntos de la revisión de la PR #69 ----------
+
+test("el log no deja ninguna línea de una clave privada", () => {
+  const begin = "-----BEGIN RSA PRIVATE KEY-----";
+  const end = "-----END RSA PRIVATE KEY-----";
+  const body = ["MIIEowIBAAKCAQEA" + "q".repeat(48), "z".repeat(64), "abc="];
+  const shown = (lines) => logExcerpt(lines.join("\n"));
+  const hidden = "[línea quitada: parece un secreto]";
+  assert.deepEqual(shown(["antes", begin, "Proc-Type: 4,ENCRYPTED", ...body, end, "##[error]fallo"]), ["antes", hidden, "##[error]fallo"]);
+  assert.deepEqual(shown(["antes", begin, ...body]), ["antes", hidden]);
+  assert.deepEqual(shown(["antes", body[0], body[1], end, "después"]), ["antes", hidden, "después"]);
+  assert.deepEqual(shown([`key=${begin}\\n${body[1]}\\n${end}`, "después"]), [hidden, "después"]);
+  assert.deepEqual(shown(["-----BEGIN PGP PRIVATE KEY BLOCK-----", body[1], "-----END PGP PRIVATE KEY BLOCK-----"]), [hidden]);
+  const long = [begin, ...Array.from({ length: 250 }, () => body[1]), end, "##[error]fallo"];
+  assert.deepEqual(shown(long), [hidden, "##[error]fallo"]);
+});
+
+test("la skill para si el commit cambió, y en simple mode solo pasa cambios de la tarea abierta", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8");
+  assert.match(text, /diff N --sha COMMIT --files.*Con código 3.*sin lanzar los agentes/);
+  assert.match(text, /Los cambios solo pasan si la pull request revisada es la de la tarea abierta/);
+});
+
+test("la revisión va en el idioma del chat", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8");
+  assert.match(text, /\*\*Idioma del chat\*\*/);
+  assert.match(text, /el idioma del chat, para el reporte/);
+  for (const name of ["pr-reviewer", "pr-second-reviewer", "pr-judge"]) {
+    assert.match(agentText(name), /en el idioma que pida el encargo/, name);
+    assert.doesNotMatch(agentText(name), /en español llano/, name);
+  }
+});
+
+test("issue-spec dice que deja fuera las advertencias", () => {
+  const text = readFileSync(join(root, ".apm/skills/issue-spec/SKILL.md"), "utf8");
+  assert.match(text, /deja fuera.*las advertencias de `review-pr`.*## Advertencia de revisión/);
 });

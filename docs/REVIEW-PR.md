@@ -23,7 +23,7 @@ En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». También 
 
 ## Checks
 
-La revisión empieza por los checks: los de GitHub Actions o los del pipeline de GitLab.
+La revisión empieza por los checks: los de GitHub Actions o los del pipeline de GitLab. Si alguien sube cambios antes de que empiecen los agentes, vuelve a leerlos.
 
 | Estado | Qué pasa |
 |---|---|
@@ -54,6 +54,8 @@ La comprobación compara los nombres escritos en los agentes. No puede saber qu�
 
 ## Resultado y decisión
 
+La revisión va en el idioma del chat. El código, las rutas y los encabezados de los comentarios no se traducen.
+
 1. Si hay ficheros sin revisar, los nombra. Dice cuántos puntos descartó `pr-judge` y da el motivo si lo pides.
 2. Enseña un resumen: qué puede pasarte, cómo se arregla y qué importancia tiene cada punto.
 3. Explica un problema cada vez, como a una persona junior: un ejemplo, qué pasa hoy y qué debería pasar, ficheros, líneas y arreglo.
@@ -65,7 +67,7 @@ Si un agente falla, la revisión lo dice y pregunta si lo repite. No presenta co
 ## Final
 
 - **Team mode:** si la pull request es de otra persona, ofrece un comentario con los puntos que elijas. Después te recomienda avisar a mano a la otra parte.
-- **Simple mode:** los cambios que aceptes siguen «La PR pide cambios» del [flujo](../README.md#uso).
+- **Simple mode:** si es la pull request de la tarea abierta, los cambios que aceptes siguen «La PR pide cambios» del [flujo](../README.md#uso). Los de otra pull request solo se listan.
 
 ## Límites
 

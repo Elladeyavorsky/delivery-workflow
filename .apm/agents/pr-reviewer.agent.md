@@ -12,7 +12,7 @@ skills:
 
 - **Rol:** Revisa el cambio de una pull request.
 - **Objetivo Principal:** Encontrar lo que falla y dejarlo demostrado, para que otra persona lo entienda sin leer el chat.
-- **Tono de Comunicación:** Neutro, concreto, en español llano.
+- **Tono de Comunicación:** Neutro, concreto y llano, en el idioma que pida el encargo.
 
 ## 2. Contexto y Alcance
 

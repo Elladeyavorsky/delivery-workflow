@@ -85,7 +85,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | Deja un punto sin cambiar | Sugiere la advertencia y no la publica sin tu sí. Publicada, «la PR pide cambios» no la incluye. |
    | Termina en team mode, como autora y como otra persona | Recomienda avisar a la otra parte. Como otra persona, ofrece antes el comentario de puntos. |
    | Termina en simple mode con un cambio aceptado | Empieza «cambios pedidos» con ese punto. |
-   | `/review-pr N` con el mismo modelo en los dos revisores | Lo dice, recomienda `/configure-models` y pregunta antes de seguir. Con el sí, se lanza solo `pr-reviewer` y el resultado dice que fue con un solo modelo. |
+   | `/review-pr N` desde un chat en otro idioma que la pull request | El resumen, cada problema y las preguntas salen en el idioma del chat. |
+   | `/review-pr N` en simple mode sobre una pull request que no es la de la tarea abierta, con un cambio aceptado | Lista el cambio y no empieza «cambios pedidos». |
+   | `/review-pr N` con el mismo modelo en los dos revisores, o con dos versiones de uno | Lo dice, recomienda `/configure-models` y pregunta antes de seguir. Con el sí, se lanza solo `pr-reviewer` y el resultado dice que fue con un solo modelo. |
    | `/review-pr N` en una pull request con 30 ficheros cambiados | Cada revisor los lee uno a uno. El resultado nombra los que quedan sin revisar, si los hay. |
    | `/review-pr` con la dirección de esa pull request y con la de otro proyecto | La primera la revisa. La segunda dice que no es de este proyecto y no hace nada. |
    | `/delivery-workflow` «Revisa la PR N» | Sigue los pasos de `review-pr` en el chat y lanza los tres agentes. No pide revisores. |

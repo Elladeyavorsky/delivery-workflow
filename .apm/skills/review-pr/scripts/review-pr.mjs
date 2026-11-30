@@ -23,7 +23,7 @@ export const REJECT_HEADING = "## Revisión rechazada: checks en rojo";
 export const COMMENT_HEADINGS = { advertencia: WARNING_HEADING, puntos: "## Puntos de la revisión" };
 
 const USAGE =
-  "Uso: status [N] | diff N [--files | FICHERO...] | log N ID | reject N --sha COMMIT FICHERO | comment N advertencia|puntos FICHERO. N es el número o la dirección de la pull request.";
+  "Uso: status [N] | diff N [--sha COMMIT] [--files | FICHERO...] | log N ID | reject N --sha COMMIT FICHERO | comment N advertencia|puntos FICHERO. N es el número o la dirección de la pull request.";
 
 // Códigos de salida: 2 los checks no están en rojo, 3 el commit cambió, 4 el texto parece un secreto,
 // 5 el rechazo quedó a medias, 6 GitLab ejecutaría una línea como comando.
@@ -394,8 +394,18 @@ async function sourceFor(cwd, url) {
   return found.includes("origin") ? "origin" : (found[0] ?? "origin");
 }
 
-async function diff(forge, id, paths, cwd) {
+async function diff(forge, id, args, cwd) {
+  const paths = [...args];
+  let expected = null;
+  if (paths[0] === "--sha") {
+    [, expected] = paths.splice(0, 2);
+    if (!expected) throw new ReviewError(USAGE);
+  }
   const info = await forge.read(id);
+  // Se revisa el commit cuyos checks se han leído, no uno subido después.
+  if (expected && info.sha !== expected) {
+    throw new ReviewError(`El commit cambió de ${expected} a ${info.sha}. Vuelve a leer los checks.`, 3);
+  }
   const remote = await sourceFor(cwd, info.url);
   await git(cwd, "fetch", "--quiet", "--no-tags", remote, `refs/heads/${info.base}`);
   const base = (await git(cwd, "rev-parse", "FETCH_HEAD")).trim();
@@ -430,10 +440,37 @@ async function diff(forge, id, paths, cwd) {
   ].join("\n\n");
 }
 
+const KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
+// Una línea que solo lleva el contenido codificado de una clave.
+const KEY_BODY = /(?:^|\s)[A-Za-z0-9+/]{32,}={0,2}\s*$/;
+const HIDDEN = "[línea quitada: parece un secreto]";
+
+// Las líneas sin secretos. Una clave privada ocupa varias: se quita entera, hasta su cierre o hasta el final
+// del log si no lo trae. Si el log empieza a mitad de la clave, se quita lo que precede al cierre.
+function hideSecrets(lines) {
+  const result = [];
+  let inside = false;
+  for (const line of lines) {
+    if (inside) {
+      inside = !KEY_END.test(line);
+    } else if (KEY_BEGIN.test(line)) {
+      result.push(HIDDEN);
+      inside = !KEY_END.test(line);
+    } else if (KEY_END.test(line)) {
+      while (result.length && KEY_BODY.test(result.at(-1))) result.pop();
+      result.push(HIDDEN);
+    } else {
+      result.push(findSecret(line) ? HIDDEN : line);
+    }
+  }
+  return result;
+}
+
 // Las líneas que explican el fallo. GitHub marca los errores y después sigue con la limpieza del runner: el
 // trozo acaba poco después de la última marca. Sin marcas, vale el final.
 export function logExcerpt(text) {
-  const lines = String(text ?? "")
+  const clean = String(text ?? "")
     // Fuera los códigos de color de la terminal.
     .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
     .replace(/\r/g, "\n")
@@ -441,11 +478,10 @@ export function logExcerpt(text) {
     // gh antepone el job, el paso y la hora a cada línea.
     .map((line) => line.replace(/^(?:[^\t]*\t[^\t]*\t)?\uFEFF?(?:\d{4}-\d\d-\d\dT[\d:.]+Z ?)?/, ""))
     .filter((line) => line.trim());
+  // Los secretos se quitan antes de recortar: un trozo podría empezar a mitad de una clave.
+  const lines = hideSecrets(clean);
   const error = lines.findLastIndex((line) => line.includes("##[error]"));
-  return lines
-    .slice(0, error < 0 ? lines.length : error + LINES_AFTER_ERROR + 1)
-    .slice(-LOG_LINES)
-    .map((line) => (findSecret(line) ? "[línea quitada: parece un secreto]" : line));
+  return lines.slice(0, error < 0 ? lines.length : error + LINES_AFTER_ERROR + 1).slice(-LOG_LINES);
 }
 
 async function log(forge, id, checkId) {
