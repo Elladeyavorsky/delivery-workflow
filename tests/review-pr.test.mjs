@@ -52,13 +52,16 @@ function github({ pr = {}, checks = [ghCheck("fail")], viewer = "ada", fail = {}
 
 const reject = (forge, file = textFile("Arregla el test."), sha = SHA) => run(["reject", "3", "--sha", sha, file], { forge });
 
-test("el estado de los checks: rojo, en curso, cancelado, sin ejecutar y verde", () => {
+test("el estado de los checks: rojo, en curso, bloqueado, cancelado, sin ejecutar y verde", () => {
   const state = (...states) => overallState(states.map((value) => ({ state: value })));
   assert.equal(state("verde", "en curso", "rojo"), "rojo");
   assert.equal(state("verde", "en curso"), "en curso");
   assert.equal(state("cancelado", "rojo"), "rojo");
   assert.equal(state("cancelado", "en curso"), "en curso");
   assert.equal(state("verde", "cancelado"), "cancelado");
+  assert.equal(state("verde", "cancelado", "bloqueado"), "bloqueado");
+  assert.equal(state("bloqueado", "en curso"), "en curso");
+  assert.equal(state("bloqueado", "rojo"), "rojo");
   assert.equal(state(), "sin ejecutar");
   assert.equal(state("saltado"), "sin ejecutar");
   assert.equal(state("saltado", "verde"), "verde");
@@ -326,6 +329,29 @@ test("GitLab: no valen los checks de un commit anterior, tampoco los de una mezc
     assert.match(await gitlabStatus(options(ref, { [merged]: [base, older] })), /^Checks: sin ejecutar$/m, ref);
     assert.match(await gitlabStatus(options(ref, {})), /^Checks: sin ejecutar$/m, ref);
   }
+});
+
+test("GitLab: parado en un paso manual, nombra el paso y no rechaza", async () => {
+  const head_pipeline = { id: 9, sha: SHA, ref: "7-feat", status: "manual", web_url: "https://p" };
+  const jobs = [
+    { id: 1, name: "lint", status: "success" },
+    { id: 2, name: "aprobar", status: "manual", allow_failure: false },
+    { id: 3, name: "opcional", status: "manual", allow_failure: true },
+    { id: 4, name: "tests", status: "created" },
+  ];
+  const output = await gitlabStatus({ mr: { head_pipeline }, jobs });
+  assert.match(output, /^Checks: bloqueado$/m);
+  assert.match(output, /- bloqueado {2}aprobar/);
+  assert.match(output, /- saltado {2}opcional/);
+  assert.match(output, /- saltado {2}tests/);
+  const stopped = gitlab({ mr: { head_pipeline }, jobs });
+  await assert.rejects(reject(stopped.forge), (error) => error.code === 2);
+  assert.deepEqual(stopped.written, []);
+  const failed = [...jobs, { id: 5, name: "build", status: "failed" }];
+  assert.match(await gitlabStatus({ mr: { head_pipeline }, jobs: failed }), /^Checks: rojo$/m);
+  assert.match(await gitlabStatus({ mr: { head_pipeline }, jobs: [jobs[0]] }), /- bloqueado {2}pipeline 9/);
+  const running = { ...head_pipeline, status: "running" };
+  assert.match(await gitlabStatus({ mr: { head_pipeline: running }, jobs }), /^Checks: en curso$/m);
 });
 
 test("GitLab: rechaza la de otra persona con un hilo y la propia con comentario y draft", async () => {

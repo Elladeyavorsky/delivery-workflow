@@ -34,11 +34,12 @@ export class ReviewError extends Error {
   }
 }
 
-// El estado del conjunto: manda un fallo, después lo que sigue en curso, después lo cancelado y después que
-// nada haya terminado bien. Un check cancelado no dice si habría fallado: detiene la revisión sin rechazar.
+// El estado del conjunto: manda un fallo, después lo que sigue en curso, lo que espera a un paso manual, lo
+// cancelado y que nada haya terminado bien. Solo el fallo rechaza: un check bloqueado o cancelado no dice si
+// habría fallado y detiene la revisión.
 export function overallState(checks) {
   const states = new Set(checks.map((check) => check.state));
-  const first = ["rojo", "en curso", "cancelado", "verde"].find((state) => states.has(state));
+  const first = ["rojo", "en curso", "bloqueado", "cancelado", "verde"].find((state) => states.has(state));
   return first ?? "sin ejecutar";
 }
 
@@ -148,8 +149,12 @@ export function githubForge(run = ghRunner()) {
 
 const RUNNING = new Set(["created", "pending", "running", "preparing", "waiting_for_resource", "waiting_for_callback", "scheduled", "canceling"]);
 
-function jobState(job) {
+// Con blocked, el pipeline está parado en un paso manual: nada avanza hasta que alguien lo lance.
+function jobState(job, blocked) {
   if (job.status === "success") return "verde";
+  // El paso que hay que lanzar. Lo que viene detrás sigue como creado y no está en marcha.
+  if (blocked && job.status === "manual") return job.allow_failure ? "saltado" : "bloqueado";
+  if (blocked && job.status === "created") return "saltado";
   // Un job que admite fallo se enseña, pero no decide.
   if (job.status === "failed") return job.allow_failure ? "saltado" : "rojo";
   if (job.status === "canceled") return job.allow_failure ? "saltado" : "cancelado";
@@ -184,11 +189,13 @@ export function gitlabForge(client) {
       // Los jobs que lanzan otro pipeline no salen entre los demás y no tienen log.
       ...(await client.paginate(path("bridges"))).map((job) => ({ job, id: null })),
     ];
-    const checks = jobs.map(({ job, id }) => ({ name: job.name, state: jobState(job), url: job.web_url ?? pipeline.web_url, id }));
+    const blocked = pipeline.status === "manual";
+    const checks = jobs.map(({ job, id }) => ({ name: job.name, state: jobState(job, blocked), url: job.web_url ?? pipeline.web_url, id }));
     const whole = (state) => ({ name: `pipeline ${pipeline.id}`, state, url: pipeline.web_url, id: null });
     // El estado del pipeline cuenta cuando ningún job lo explica.
     const missing = (state) => !checks.some((check) => check.state === state);
     if (pipeline.status === "failed" && missing("rojo")) checks.push(whole("rojo"));
+    if (blocked && missing("bloqueado")) checks.push(whole("bloqueado"));
     if (pipeline.status === "canceled" && missing("rojo") && missing("cancelado")) checks.push(whole("cancelado"));
     if (RUNNING.has(pipeline.status) && missing("en curso")) checks.push(whole("en curso"));
     return checks;

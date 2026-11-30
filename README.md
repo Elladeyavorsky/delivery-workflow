@@ -149,6 +149,7 @@ En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». Usa el mo
    |---|---|
    | Alguno falla | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
    | Alguno sin terminar | Lo dice y para. |
+   | GitLab está parado en un paso manual | No rechaza: nombra el paso, pide lanzarlo y para. |
    | Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
    | Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
    | En verde | Sigue con la revisión. |

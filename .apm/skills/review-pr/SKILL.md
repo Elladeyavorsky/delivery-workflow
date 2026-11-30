@@ -34,6 +34,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 2. **Mirar los checks**, según la línea `Checks:`:
    - **`rojo`**: ve a [Rechazar](#rechazar) y para. El código no se revisa.
    - **`en curso`**: di qué checks faltan, que la revisión se repite cuando terminen, y para sin publicar nada.
+   - **`bloqueado`** (GitLab): ningún check ha fallado, pero el pipeline está parado en un paso manual y lo que viene detrás no se ha ejecutado. Nombra los pasos marcados como bloqueados, pide que se lancen en GitLab y que se repita la revisión, y para sin publicar nada. No los lances tú.
    - **`cancelado`**: ningún check ha fallado, pero alguno se paró antes de terminar y no se sabe si habría pasado. Nómbralos, pide que se relancen en el forge y que se repita la revisión, y para sin publicar nada. No los relances tú.
    - **`sin ejecutar`**: dilo y para sin publicar nada. Si la pull request está en draft, di que puede que sus checks no corran hasta sacarla de draft; eso lo decide la persona.
    - **`verde`**: sigue con el paso 3. Si `Rechazo anterior puesto:` nombra una cuenta, avisa antes de revisar de que sigue puesto y de cómo se retira: en la pull request propia en draft, sacándola de draft; en GitHub, quien pidió cambios aprueba o descarta su revisión; en GitLab, se resuelve el hilo. La skill no lo retira. Si hay checks saltados o fallidos que no deciden, nómbralos.

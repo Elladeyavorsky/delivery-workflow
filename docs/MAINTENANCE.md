@@ -86,7 +86,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | Termina en team mode, como autora y como otra persona | Recomienda avisar a la otra parte. Como otra persona, ofrece antes el comentario de puntos. |
    | Termina en simple mode con un cambio aceptado | Empieza «cambios pedidos» con ese punto. |
 
-   Repite las filas en un proyecto de GitLab con un pipeline.
+   Repite las filas en un proyecto de GitLab con un pipeline. Añade en él un paso `when: manual` con `allow_failure: false` y otro detrás: `/review-pr N` nombra el paso manual, pide lanzarlo y para sin publicar.
 
    Para probar las consultas legales, añade a `docs/CONSTITUTION.md` la sección `## Datos personales` con sus cuatro campos rellenos ([Protección de datos](DATA-PROTECTION.md)) y ejecuta `apm install`, que escribe el MCP `eur-lex`. Después:
 
