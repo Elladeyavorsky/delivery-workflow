@@ -1,6 +1,6 @@
 ---
 name: manage-pr
-description: "Administra las pull requests: la abre contra la rama base, en draft salvo que el encargo diga sin draft, asignada y con la etiqueta del tipo, sin enlazar la issue; la edita, la saca de draft y pide las revisiones que se le indican. Lo llama el orquestador delivery-workflow."
+description: "Administra las pull requests: la abre contra la rama base, en draft salvo que el cambio sea en modo simple, asignada y con la etiqueta del tipo, sin enlazar la issue; la edita, la saca de draft y pide las revisiones que se le indican. Lo llama el orquestador delivery-workflow."
 mode: all
 skills:
   - manage-pr-base
