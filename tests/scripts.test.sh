@@ -243,7 +243,7 @@ status=$("${work}/solo/check-status/scripts/check-status.sh")
 check "check-status sin la skill configure-models sigue y lo dice" grep -q "^Modelos: no se pudo comprobar" <<<"$status"
 check "check-status sin la skill configure-models llega al final" grep -q "^Sin seguimiento:" <<<"$status"
 
-# Modo unipersonal: un clon aparte, para no mover la rama del repositorio de las demás pruebas.
+# Modo simple: un clon aparte, para no mover la rama del repositorio de las demás pruebas.
 git clone -q "${work}/origin.git" "${work}/solo-repo" 2>/dev/null
 cd "${work}/solo-repo"
 git config user.email test@example.com
@@ -271,49 +271,49 @@ set_config() {
 check "check-status sin fichero de modo dice equipo" test "$(mode_line)" = "Modo: equipo"
 set_config 'modo: equipo\n'
 check "check-status lee modo: equipo" test "$(mode_line)" = "Modo: equipo"
-set_config '# Trabajo solo.\r\n\r\nmodo: "unipersonal"  # una persona\r\n'
-check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Modo: unipersonal"
-set_config "modo: 'unipersonal'"
-check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Modo: unipersonal"
-check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Modo: unipersonal"
-for invalid in 'modo: solo\n' '' 'mode: unipersonal\n' 'modo:unipersonal\n' 'modo: unipersonal\nmodo: equipo\n' 'modo: unipersonal\notra: x\n' 'modo: "unipersonal\n' '  modo: unipersonal\n'; do
+set_config '# Trabajo solo.\r\n\r\nmodo: "simple"  # una persona\r\n'
+check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Modo: simple"
+set_config "modo: 'simple'"
+check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Modo: simple"
+check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Modo: simple"
+for invalid in 'modo: solo\n' '' 'mode: simple\n' 'modo:simple\n' 'modo: simple\nmodo: equipo\n' 'modo: simple\notra: x\n' 'modo: "simple\n' '  modo: simple\n'; do
   set_config "$invalid"
   check "check-status rechaza «${invalid}»" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
 done
 set_config --carpeta
 check "check-status rechaza una carpeta como fichero de modo" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
 set_config --sin
-printf 'modo: unipersonal\n' >"$config"
+printf 'modo: simple\n' >"$config"
 check "check-status avisa de un fichero de modo que no está en origin" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: equipo. .delivery-workflow.yml está en tu copia pero no en origin/staging'* ]]"
 rm "$config"
-set_config 'modo: unipersonal\n'
+set_config 'modo: simple\n'
 own='[{"number":12,"reviewDecision":"","body":"Closes #5","isCrossRepository":false}]'
 other='[{"number":13,"reviewDecision":"","body":"Closes #6","isCrossRepository":true}]'
 : >"$FAKE_GH_LOG"
 status=$(FAKE_GH_PR_URL=$own "$check_status")
-check "check-status unipersonal dice la rama por defecto" grep -qx "Rama por defecto: main" <<<"$status"
-check "check-status unipersonal nombra la pull request de staging y su issue" grep -qx "Pull request: #12 — issue #5" <<<"$status"
-check "check-status unipersonal la busca de staging a la rama por defecto" grep -q -- "pr list --head staging --base main --state open" "$FAKE_GH_LOG"
+check "check-status simple dice la rama por defecto" grep -qx "Rama por defecto: main" <<<"$status"
+check "check-status simple nombra la pull request de staging y su issue" grep -qx "Pull request: #12 — issue #5" <<<"$status"
+check "check-status simple la busca de staging a la rama por defecto" grep -q -- "pr list --head staging --base main --state open" "$FAKE_GH_LOG"
 status=$(FAKE_GH_PR_URL='[]' "$check_status")
-check "check-status unipersonal dice que no hay ninguna" grep -qx "Pull request: ninguna abierta de staging a main" <<<"$status"
+check "check-status simple dice que no hay ninguna" grep -qx "Pull request: ninguna abierta de staging a main" <<<"$status"
 status=$(FAKE_GH_PR_URL=$other "$check_status")
 check "check-status no cuenta la rama staging de un fork" grep -qx "Pull request: ninguna abierta de staging a main" <<<"$status"
 status=$(FAKE_GH_PR_FAIL=1 "$check_status")
-check "check-status unipersonal dice que no pudo consultar" grep -q "^Pull request: no se pudo consultar" <<<"$status"
-check "check-status unipersonal llega al final aunque falle la consulta" grep -q "^Sin seguimiento:" <<<"$status"
+check "check-status simple dice que no pudo consultar" grep -q "^Pull request: no se pudo consultar" <<<"$status"
+check "check-status simple llega al final aunque falle la consulta" grep -q "^Sin seguimiento:" <<<"$status"
 status=$(GIT_WORKFLOW_BASE=main "$check_status")
-check "check-status unipersonal rechaza otra rama base" grep -q "^Modo: unipersonal. La rama base es main" <<<"$status"
+check "check-status simple rechaza otra rama base" grep -q "^Modo: simple. La rama base es main" <<<"$status"
 git remote set-head origin staging
-check "check-status unipersonal rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Modo: unipersonal. La rama por defecto es staging'"
+check "check-status simple rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Modo: simple. La rama por defecto es staging'"
 git remote set-head origin main
 # Tras fusionar la primera pull request, el fichero está también en main: así se detecta si borran staging.
 git -C "${work}/solo-admin" push -q origin staging:main
 git fetch -q origin
 git update-ref -d refs/remotes/origin/staging
-check "check-status unipersonal avisa si falta staging" bash -c "'$check_status' | grep -q '^Modo: unipersonal. Falta la rama staging'"
+check "check-status simple avisa si falta staging" bash -c "'$check_status' | grep -q '^Modo: simple. Falta la rama staging'"
 git fetch -q origin
 
-# pull-changes --unipersonal: adelanta staging y cambia a ella.
+# pull-changes --simple: adelanta staging y cambia a ella.
 pull="${skills}/pull-changes/scripts/pull-changes.sh"
 git switch -q -c staging origin/staging 2>/dev/null || git switch -q staging
 git commit -q --allow-empty -m "chore: advance staging"
@@ -321,20 +321,20 @@ git push -q origin staging
 git reset -q --hard HEAD~1
 git switch -q main
 check "pull-changes rechaza un argumento desconocido" bash -c "! '$pull' --otro 2>/dev/null"
-check "pull-changes --unipersonal rechaza otra rama base" bash -c "! GIT_WORKFLOW_BASE=main '$pull' --unipersonal 2>/dev/null"
-check "pull-changes --unipersonal funciona" "$pull" --unipersonal
-check "pull-changes --unipersonal deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
-check "pull-changes --unipersonal adelanta staging" test "$(git rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+check "pull-changes --simple rechaza otra rama base" bash -c "! GIT_WORKFLOW_BASE=main '$pull' --simple 2>/dev/null"
+check "pull-changes --simple funciona" "$pull" --simple
+check "pull-changes --simple deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "pull-changes --simple adelanta staging" test "$(git rev-parse HEAD)" = "$(git rev-parse origin/staging)"
 
-# manage-empty-commit --unipersonal: solo en staging.
+# manage-empty-commit --simple: solo en staging.
 empty="${skills}/manage-empty-commit/scripts/manage-empty-commit.sh"
-check "manage-empty-commit --unipersonal hace el commit en staging" "$empty" 8 --unipersonal
+check "manage-empty-commit --simple hace el commit en staging" "$empty" 8 --simple
 check "el commit de staging es chore: open #8" test "$(git log -1 --format=%s)" = "chore: open #8"
 check "manage-empty-commit sin la opción sigue rechazando staging" bash -c "! '$empty' 8 2>/dev/null"
 git switch -q main
-check "manage-empty-commit --unipersonal se niega en main" bash -c "! '$empty' 8 --unipersonal 2>/dev/null"
+check "manage-empty-commit --simple se niega en main" bash -c "! '$empty' 8 --simple 2>/dev/null"
 git switch -q -c 8-feat-otra
-check "manage-empty-commit --unipersonal se niega en otra rama" bash -c "! '$empty' 8 --unipersonal 2>/dev/null"
+check "manage-empty-commit --simple se niega en otra rama" bash -c "! '$empty' 8 --simple 2>/dev/null"
 check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 8 --otra 2>/dev/null"
 
 # manage-pr-base --sin-draft: de staging a la rama por defecto, lista.

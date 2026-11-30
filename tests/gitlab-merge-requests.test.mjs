@@ -110,17 +110,17 @@ test("manage-pr-base --sin-draft abre el merge request listo", () => {
   assert.deepEqual([item.title, item.draft, item.source_branch, item.target_branch], ["Add notes", false, "staging", "main"]);
 });
 
-test("check-status en modo unipersonal nombra solo el merge request de staging a la rama por defecto", () => {
+test("check-status en modo simple nombra solo el merge request de staging a la rama por defecto", () => {
   const solo = (mergeRequests) => {
     const gl = project({ mergeRequests });
-    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: unipersonal\n");
+    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: simple\n");
     const git = (...args) => execFileSync("git", ["-C", gl.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args]);
     git("add", ".delivery-workflow.yml");
     git("commit", "-q", "-m", "init");
     for (const branch of ["main", "staging"]) git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
     const result = gl.status();
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^Modo: unipersonal\nRama por defecto: main$/m);
+    assert.match(result.stdout, /^Modo: simple\nRama por defecto: main$/m);
     return result.stdout.match(/^Pull request: .*$/m)[0];
   };
   const toStaging = mergeRequest();
