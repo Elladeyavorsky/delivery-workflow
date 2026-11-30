@@ -1,11 +1,11 @@
 ---
 name: setup-simple-mode
-description: "Activa o quita el modo simple del proyecto: deja .delivery-workflow.yml con modo: simple en staging y lo sube a origin, o lo borra para volver al modo equipo. Puede crear staging desde la rama por defecto. Úsala una vez, antes de la primera tarea, si la persona trabaja sola."
+description: "Activa o quita el simple mode del proyecto: deja .delivery-workflow.yml con modo: simple en staging y lo sube a origin, o lo borra para volver al modo equipo. Puede crear staging desde la rama por defecto. Úsala una vez, antes de la primera tarea, si la persona trabaja sola."
 ---
 
 ### Herramienta: SETUP_SIMPLE_MODE
 
-- **Descripción**: Úsala para activar el modo simple con la persona, o para volver al modo equipo. `check-status` lee el modo de `.delivery-workflow.yml` en `origin/staging`, así que el fichero tiene que estar commiteado en `staging` y subido. Esta skill lo deja ahí con un commit propio. Funciona igual en GitHub y en GitLab: solo usa git.
+- **Descripción**: Úsala para activar el simple mode con la persona, o para volver al modo equipo. `check-status` lee el modo de `.delivery-workflow.yml` en `origin/staging`, así que el fichero tiene que estar commiteado en `staging` y subido. Esta skill lo deja ahí con un commit propio. Funciona igual en GitHub y en GitLab: solo usa git.
 - **Comando de Terminal**: `bash "<carpeta de esta skill>/scripts/setup-simple-mode.sh" ORDEN [OPCIONES]`, desde la raíz del repositorio git.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/setup-simple-mode`; en Claude Code, `${CLAUDE_SKILL_DIR}`.
@@ -23,7 +23,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 1. Lanza `detect` y enseña a la persona el estado.
 2. Si hay cambios sin commit, pide que los guarde antes y para.
 3. Si falta `staging` en `origin`, pregunta si la creas desde la rama por defecto. Con su sí, `apply --crear-staging`; con su no, para.
-4. Lanza `apply`. Di que la deja en `staging`: en modo simple se trabaja ahí.
+4. Lanza `apply`. Di que la deja en `staging`: en simple mode se trabaja ahí.
 5. Lanza la skill `check-status`: la línea tiene que ser `Modo: simple`. Si añade un motivo, comunícalo.
 6. Pide a la persona que cambie dos ajustes del repositorio en el forge, porque el flujo no los toca:
    - Que `staging` no se pueda borrar. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. En GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida. Sin exigir pull request para subir a `staging`: el flujo sube ahí sus commits.

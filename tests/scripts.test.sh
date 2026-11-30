@@ -243,7 +243,7 @@ status=$("${work}/solo/check-status/scripts/check-status.sh")
 check "check-status sin la skill configure-models sigue y lo dice" grep -q "^Modelos: no se pudo comprobar" <<<"$status"
 check "check-status sin la skill configure-models llega al final" grep -q "^Sin seguimiento:" <<<"$status"
 
-# Modo simple: un clon aparte, para no mover la rama del repositorio de las demás pruebas.
+# Simple mode: un clon aparte, para no mover la rama del repositorio de las demás pruebas.
 git clone -q "${work}/origin.git" "${work}/solo-repo" 2>/dev/null
 cd "${work}/solo-repo"
 git config user.email test@example.com
@@ -367,12 +367,12 @@ check "setup-simple-mode apply --crear-staging funciona" "$setup" apply --crear-
 check "setup-simple-mode deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
 check "setup-simple-mode sube el fichero a origin/staging" test "$(git show origin/staging:.delivery-workflow.yml)" = "modo: simple"
 check "setup-simple-mode no toca la rama por defecto" bash -c "! git cat-file -e origin/main:.delivery-workflow.yml 2>/dev/null"
-check "check-status dice modo simple tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+check "check-status dice simple mode tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Modo: simple'"
 commits=$(git rev-list --count origin/staging)
 check "setup-simple-mode apply otra vez no hace commit" bash -c "'$setup' apply | grep -qx 'Fichero: sin cambios en origin/staging'"
 check "setup-simple-mode apply otra vez deja staging igual" test "$(git rev-list --count origin/staging)" = "$commits"
 git switch -q main
-check "check-status dice modo simple desde main" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+check "check-status dice simple mode desde main" bash -c "'$check_status' | grep -qx 'Modo: simple'"
 check "setup-simple-mode reset funciona" "$setup" reset
 check "setup-simple-mode reset borra el fichero de origin/staging" bash -c "! git cat-file -e origin/staging:.delivery-workflow.yml 2>/dev/null"
 check "check-status vuelve a modo equipo tras reset" bash -c "'$check_status' | grep -qx 'Modo: equipo'"
@@ -546,7 +546,7 @@ check "delivery-workflow comprueba el rastro antes de dar por pasada la spec" gr
 check "delivery-workflow corrige las observaciones de redacción sin gastar ronda" grep -qF 'se corrigen una sola vez, sin gastar ronda' "$dw"
 check "la plantilla de tasks no reserva una task al linter" bash -c "! grep -qi 'ejecutar el linter' '${skills}/issue-spec/assets/tasks.md'"
 check "delivery-workflow nombra legal-advisor en herramientas" grep -qF '**Subagente `legal-advisor`:**' "$dw"
-check "delivery-workflow acepta en modo simple los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
+check "delivery-workflow acepta en simple mode los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
 check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el encargo trae cambios pedidos en el chat, cuentan como pedidos' "${package}/.apm/agents/concept-developer.agent.md"
 
 # setup-discord-notifications: skill instalable y apagada por defecto.

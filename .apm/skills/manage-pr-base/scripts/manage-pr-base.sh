@@ -41,7 +41,7 @@ detect_base() {
   return 1
 }
 
-# El modo simple abre la pull request lista: --simple-mode va al final.
+# El simple mode abre la pull request lista: --simple-mode va al final.
 draft=yes
 if [[ $# -gt 0 && "${!#}" == --simple-mode ]]; then
   draft=no

@@ -57,7 +57,7 @@ fi
 current=$(git rev-parse --abbrev-ref HEAD)
 if [[ "$solo" == yes ]]; then
   if [[ "$current" != staging ]]; then
-    echo "En modo simple el commit vacío se hace en staging, no en ${current}." >&2
+    echo "En simple mode el commit vacío se hace en staging, no en ${current}." >&2
     exit 1
   fi
 else
