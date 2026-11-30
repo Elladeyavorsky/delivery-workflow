@@ -52,7 +52,7 @@ git fetch origin
 base=$(detect_base)
 
 if [[ "$solo" == yes && "$base" != staging ]]; then
-  echo "En modo simple la rama base es staging, no ${base}." >&2
+  echo "En simple mode la rama base es staging, no ${base}." >&2
   exit 1
 fi
 
@@ -77,7 +77,7 @@ fi
 
 echo "${base} quedó en $(git rev-parse --short "$base")."
 
-# En modo simple no hay rama de tarea: se trabaja en staging.
+# En simple mode no hay rama de tarea: se trabaja en staging.
 if [[ "$solo" == yes && $(git rev-parse --abbrev-ref HEAD) != "$base" ]]; then
   git switch "$base"
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Activa o quita el modo simple: deja o borra .delivery-workflow.yml en staging y lo sube a origin.
+# Activa o quita el simple mode: deja o borra .delivery-workflow.yml en staging y lo sube a origin.
 # Uso: setup-simple-mode.sh detect | apply [--crear-staging] | reset
 
 set -euo pipefail

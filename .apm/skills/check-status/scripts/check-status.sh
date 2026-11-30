@@ -125,7 +125,7 @@ else
   echo "Rama base: no detectada. Defínela con GIT_WORKFLOW_BASE."
 fi
 
-# solo_target queda con la rama de destino solo cuando el modo simple puede usarse.
+# solo_target queda con la rama de destino solo cuando el simple mode puede usarse.
 solo_target=""
 if ! mode=$(read_mode); then
   echo "Modo: no válido. .delivery-workflow.yml lleva una sola línea «modo: equipo» o «modo: simple»."
@@ -264,7 +264,7 @@ else
   echo "Último commit: todavía no hay commits"
 fi
 
-# En modo simple la pull request es la de staging a la rama por defecto, se esté en la rama que se esté.
+# En simple mode la pull request es la de staging a la rama por defecto, se esté en la rama que se esté.
 if [[ "$forge" == gitlab ]]; then
   if command -v node >/dev/null 2>&1; then
     pr_branches=("$branch")
@@ -296,7 +296,7 @@ elif [[ "$token" == yes ]] && command -v gh >/dev/null 2>&1; then
   else
     pr_line=$(printf '%s' "$pr_json" | node -e '
       const fs = require("fs");
-      // La lista del modo simple trae también las ramas staging de otros repositorios.
+      // La lista del simple mode trae también las ramas staging de otros repositorios.
       const p = [].concat(JSON.parse(fs.readFileSync(0, "utf8"))).find((item) => !item.isCrossRepository);
       if (!p) process.exit(0);
       const body = p.body || "";

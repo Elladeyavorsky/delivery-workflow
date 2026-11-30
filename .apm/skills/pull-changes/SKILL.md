@@ -14,7 +14,7 @@ El comando se lanza desde la raíz del repositorio git. La carpeta de esta skill
 
 Sin argumentos, adelanta la rama base local a la de `origin`. La rama base es `GIT_WORKFLOW_BASE` si está definida, si no `staging` si existe en `origin`, y si no la rama por defecto del remoto. Se queda en la rama en la que estaba.
 
-Con `--simple`, solo en modo simple: exige que la rama base sea `staging`, la adelanta y cambia a ella. Si git no puede cambiar de rama por cambios sin commit, comunica el error.
+Con `--simple`, solo en simple mode: exige que la rama base sea `staging`, la adelanta y cambia a ella. Si git no puede cambiar de rama por cambios sin commit, comunica el error.
 
 #### Reglas de Invocación Críticas
 

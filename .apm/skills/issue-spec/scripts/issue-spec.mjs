@@ -251,7 +251,7 @@ export function isBot(item) {
   return item.user?.type === "Bot" || login.endsWith("[bot]") || /^(project|group)_\d+_bot/.test(login);
 }
 
-// En modo simple nadie más pide cambios: los bots que comentan la pull request no cuentan ni como omitidos.
+// En simple mode nadie más pide cambios: los bots que comentan la pull request no cuentan ni como omitidos.
 function withoutBots(notes) {
   return Object.fromEntries(Object.entries(notes).map(([key, list]) => [key, list.filter((item) => !isBot(item))]));
 }
@@ -308,7 +308,7 @@ function screenedLines(reviewDecision, screened) {
 
 export const NOTHING_PENDING = "No hay cambios pedidos desde la última revisión.";
 
-// En modo simple nadie marca una decisión: o queda texto pendiente o se dice que no lo hay.
+// En simple mode nadie marca una decisión: o queda texto pendiente o se dice que no lo hay.
 function pendingLines(screened) {
   const withBody = (list) => list.filter((item) => item.body?.trim());
   const notes = {
@@ -326,7 +326,7 @@ function closesIssue(body, number) {
   );
 }
 
-// La revisión del merge request abierto que cierra la issue. En modo simple cuenta también quien lo creó.
+// La revisión del merge request abierto que cierra la issue. En simple mode cuenta también quien lo creó.
 async function gitlabReviewNotes(api, number, viewer, accepted, { solo = false, since = null } = {}) {
   const found = (await listOpenMergeRequests(api)).find((item) => closesIssue(item.description, number));
   if (!found) throw new IssueSpecError("No hay un merge request abierto que cierre esta issue.", 1);

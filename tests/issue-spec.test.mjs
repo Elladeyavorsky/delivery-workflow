@@ -432,7 +432,7 @@ test("reviews no consulta los hilos si no hay comentarios de línea", async () =
   assert.equal(calls.filter((args) => args[1] === "graphql").length, 0);
 });
 
-// gh simulado en modo simple: la issue 7 con sus revisiones y la pull request 9 que la cierra.
+// gh simulado en simple mode: la issue 7 con sus revisiones y la pull request 9 que la cierra.
 function soloRequest({ revisions = [], ...data }) {
   const base = pullRequest(data);
   return async (args) => (args[1].endsWith("issues/7/comments") ? JSON.stringify(revisions) : base(args));
@@ -503,7 +503,7 @@ test("reviews --simple no cuenta los bots, ni como omitidos", async () => {
     { ...general(7, "Sin secretos.", "ci-helper"), user: { login: "ci-helper", type: "Bot" } },
   ];
   assert.equal(await solo({ revisions: [mark(1, "ada", "OWNER", 5)], comments: bots }), `${NOTHING_PENDING}\n`);
-  // Fuera del modo simple se siguen nombrando entre las omitidas.
+  // Fuera del simple mode se siguen nombrando entre las omitidas.
   assert.match(await run(["reviews", "7"], { run: soloRequest({ comments: bots }) }), /Omitidos.*socket-security\[bot\]/);
 });
 

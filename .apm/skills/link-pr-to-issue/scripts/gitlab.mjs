@@ -592,7 +592,7 @@ export async function reviewStates(client, number) {
 }
 
 // Pide cambios quien lo marcó en su revisión o dejó un hilo sin resolver. El autor no cuenta.
-// Con withAuthor cuenta lo de cualquiera, también quien creó el merge request: es el modo simple.
+// Con withAuthor cuenta lo de cualquiera, también quien creó el merge request: es el simple mode.
 export async function reviewSummary(client, mergeRequest, { withAuthor = false } = {}) {
   const number = mergeRequest.iid;
   const states = await reviewStates(client, number);
