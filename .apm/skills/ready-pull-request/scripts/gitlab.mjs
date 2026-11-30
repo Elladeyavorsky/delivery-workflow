@@ -28,7 +28,7 @@ const LABELS = {
 const USAGE = [
   "Uso: gitlab.mjs forge | status | whoami | member check USUARIO | label ensure TIPO",
   "  issue create TITULO CUERPO TIPO | issue state N | issue close N [completed|not planned] | issue reopen N | issue assign-me N",
-  "  mr find RAMA BASE | mr create RAMA TITULO CUERPO TIPO BASE [--sin-draft] | mr status RAMA [BASE] | mr view N | mr edit N [--title T] [--body-file F]",
+  "  mr find RAMA BASE | mr create RAMA TITULO CUERPO TIPO BASE [--simple-mode] | mr status RAMA [BASE] | mr view N | mr edit N [--title T] [--body-file F]",
   "  mr draft N | mr ready N | mr assign-me N | mr request-review N USUARIO...",
 ].join("\n");
 // Los prefijos con los que GitLab marca un merge request como draft.
@@ -781,7 +781,7 @@ async function runMergeRequest(action, rest, options) {
   const filled = (count) => rest.length === count && rest.every(Boolean);
   if (action === "find" && filled(2)) return (await findMergeRequest(await connect(options), ...rest))?.web_url ?? "";
   if (action === "status" && (filled(1) || filled(2))) return statusLine(await connect(options), ...rest);
-  const ready = rest.length === 6 && rest[5] === "--sin-draft";
+  const ready = rest.length === 6 && rest[5] === "--simple-mode";
   if (action === "create" && (filled(5) || (ready && filled(6)))) {
     const [branch, title, file, type, base] = rest;
     const body = await readBody(file, options);
