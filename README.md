@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Así funciona el modo equipo, el de por defecto. Si lo prefieres, puedes configurar el simple mode en [este apartado](#simple-mode).
+Puedes configurar el simple mode en [este apartado](#simple-mode).
 
 ## Requisitos
 
