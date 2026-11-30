@@ -342,6 +342,44 @@ check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 
 check "manage-pr-base --sin-draft abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --sin-draft
 check "la PR va de staging a main, sin draft, asignada y con etiqueta" grep -q -- "pr create --base main --head staging --title Add notes --body-file ${work}/body.md --assignee @me --label feat" "$FAKE_GH_LOG"
 check "la PR sin draft no lleva --draft" bash -c "! grep -q -- '--draft' '$FAKE_GH_LOG'"
+
+# setup-simple-mode: un remoto nuevo sin staging, para probar también que la crea.
+setup="${skills}/setup-simple-mode/scripts/setup-simple-mode.sh"
+git init -q --bare -b main "${work}/setup-origin.git"
+git clone -q "${work}/setup-origin.git" "${work}/setup-repo" 2>/dev/null
+cd "${work}/setup-repo"
+git config user.email test@example.com
+git config user.name Test
+echo .env >.gitignore
+git add .gitignore
+git commit -q -m init
+git push -q origin main
+git remote set-head origin main
+echo "GITHUB_TOKEN=token-del-env" >.env
+check "setup-simple-mode detect dice que falta staging" bash -c "'$setup' detect | grep -qx 'Staging en origin: no'"
+check "setup-simple-mode rechaza una orden desconocida" bash -c "! '$setup' otra 2>/dev/null"
+check "setup-simple-mode apply sin staging para" bash -c "! '$setup' apply 2>/dev/null"
+check "setup-simple-mode apply sin staging no la crea" bash -c "! git ls-remote --exit-code origin refs/heads/staging >/dev/null"
+echo cambio >>.gitignore
+check "setup-simple-mode apply con cambios sin commit para" bash -c "! '$setup' apply --crear-staging 2>/dev/null"
+git checkout -q -- .gitignore
+check "setup-simple-mode apply --crear-staging funciona" "$setup" apply --crear-staging
+check "setup-simple-mode deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "setup-simple-mode sube el fichero a origin/staging" test "$(git show origin/staging:.delivery-workflow.yml)" = "modo: simple"
+check "setup-simple-mode no toca la rama por defecto" bash -c "! git cat-file -e origin/main:.delivery-workflow.yml 2>/dev/null"
+check "check-status dice modo simple tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+commits=$(git rev-list --count origin/staging)
+check "setup-simple-mode apply otra vez no hace commit" bash -c "'$setup' apply | grep -qx 'Fichero: sin cambios en origin/staging'"
+check "setup-simple-mode apply otra vez deja staging igual" test "$(git rev-list --count origin/staging)" = "$commits"
+git switch -q main
+check "check-status dice modo simple desde main" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+check "setup-simple-mode reset funciona" "$setup" reset
+check "setup-simple-mode reset borra el fichero de origin/staging" bash -c "! git cat-file -e origin/staging:.delivery-workflow.yml 2>/dev/null"
+check "check-status vuelve a modo equipo tras reset" bash -c "'$check_status' | grep -qx 'Modo: equipo'"
+check "setup-simple-mode reset sin fichero no hace nada" bash -c "'$setup' reset | grep -q 'El modo ya es equipo'"
+git remote set-head origin staging
+check "setup-simple-mode rechaza staging como rama por defecto" bash -c "! '$setup' apply 2>/dev/null"
+git remote set-head origin main
 cd "${work}/repo"
 rm -rf .cursor
 

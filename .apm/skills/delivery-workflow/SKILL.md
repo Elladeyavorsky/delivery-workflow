@@ -52,7 +52,7 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
 
 ### Modo simple
 
-Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella. La rama por defecto es la de la línea `Rama por defecto:` de `check-status`. Los momentos son los de arriba, con estas diferencias:
+Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella. La rama por defecto es la de la línea `Rama por defecto:` de `check-status`. El modo se activa y se quita con la skill `setup-simple-mode`: si la persona lo pide, usa esa skill y no escribas `.delivery-workflow.yml` a mano. Los momentos son los de arriba, con estas diferencias:
 
 - **Una tarea cada vez:** antes de crear la issue, mira la línea `Pull request:`. Si nombra una abierta de `staging`, o dice que no se pudo consultar, para y dilo: la tarea nueva espera a que la abierta se fusione o se cierre.
 - **Dejarla escrita:** los pasos 1 y 2 son iguales. Después:
