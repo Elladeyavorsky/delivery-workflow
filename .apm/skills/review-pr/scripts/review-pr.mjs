@@ -156,12 +156,28 @@ function jobState(job) {
   return RUNNING.has(job.status) ? "en curso" : "saltado";
 }
 
+// Las referencias de los pipelines que prueban el merge request mezclado con la rama base.
+const MERGE_REF = /^refs\/merge-requests\/\d+\/(?:merge|train)$/;
+
 export function gitlabForge(client) {
   const mrPath = (number, suffix = "") => client.scoped(`merge_requests/${number}${suffix}`);
+  // El pipeline dice algo del commit actual si lo prueba directamente o mezclado: la mezcla es un commit
+  // temporal que lo tiene de padre. Sin poder comprobarlo, no cuenta.
+  const testsHead = async (pipeline, sha) => {
+    if (pipeline.sha === sha) return true;
+    if (!MERGE_REF.test(String(pipeline.ref))) return false;
+    try {
+      const { data } = await client.request("GET", client.scoped(`repository/commits/${pipeline.sha}`));
+      return Boolean(data?.parent_ids?.includes(sha));
+    } catch (error) {
+      if (error.status === 404) return false;
+      throw error;
+    }
+  };
   const readChecks = async (mr) => {
     const pipeline = mr.head_pipeline;
-    // Un pipeline de otro commit no dice nada del actual. El de merge request corre sobre su propia referencia.
-    if (!pipeline || (pipeline.sha !== mr.sha && !String(pipeline.ref).startsWith("refs/merge-requests/"))) return [];
+    // Un pipeline de un commit anterior no dice nada del actual.
+    if (!pipeline || !(await testsHead(pipeline, mr.sha))) return [];
     const path = (suffix) => client.scoped(`pipelines/${pipeline.id}/${suffix}`);
     const jobs = [
       ...(await client.paginate(path("jobs"))).map((job) => ({ job, id: String(job.id) })),

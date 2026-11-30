@@ -233,7 +233,7 @@ const ADA = { id: 1, username: "ada" };
 const BOB = { id: 2, username: "bob" };
 
 // Un curl simulado: contesta como la API de GitLab y anota lo que se escribe.
-function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], bridges = [], discussions = [], trace = "fallo en sum.js:1" } = {}) {
+function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], bridges = [], discussions = [], trace = "fallo en sum.js:1", commits = {} } = {}) {
   const written = [];
   const item = {
     iid: 3, state: "opened", title: "Add notes", description: "Closes #7", draft: false, sha: SHA, target_branch: "staging",
@@ -250,6 +250,7 @@ function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], 
     const body = data ? JSON.parse(readFileSync(data.slice(1), "utf8")) : undefined;
     let payload;
     let raw;
+    let status = 200;
     if (method !== "GET") {
       written.push({ method, path, body });
       if (method === "PUT") Object.assign(item, { title: body.title, draft: body.title.startsWith("Draft:") });
@@ -261,9 +262,14 @@ function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], 
     else if (path === "pipelines/9/bridges") payload = bridges;
     else if (path === "jobs/5/trace") raw = trace;
     else if (path === "members/all/2") payload = { access_level: 30 };
-    writeFileSync(option("--dump-header"), "HTTP/2 200\r\n\r\n");
+    else if (path.startsWith("repository/commits/")) {
+      const parents = commits[path.split("/").at(-1)];
+      status = parents ? 200 : 404;
+      payload = parents ? { parent_ids: parents } : { message: "404 Commit Not Found" };
+    }
+    writeFileSync(option("--dump-header"), `HTTP/2 ${status}\r\n\r\n`);
     writeFileSync(option("--output"), raw ?? JSON.stringify(payload));
-    return "200";
+    return String(status);
   };
   const client = createClient({ url: "https://gitlab.com", project: "grupo/proyecto", token: "glpat-prueba" }, { run: curl });
   return { forge: gitlabForge(client), written };
@@ -289,6 +295,25 @@ test("GitLab: el estado sale del pipeline y sus jobs", async () => {
   const stopped = gitlab(canceled);
   await assert.rejects(reject(stopped.forge), (error) => error.code === 2);
   assert.deepEqual(stopped.written, []);
+});
+
+test("GitLab: no valen los checks de un commit anterior, tampoco los de una mezcla antigua", async () => {
+  const merged = "e".repeat(40);
+  const older = "b".repeat(40);
+  const base = "f".repeat(40);
+  const options = (ref, commits) => ({
+    mr: { head_pipeline: { id: 9, sha: merged, ref, status: "success", web_url: "https://p" } },
+    jobs: [{ id: 5, name: "tests", status: "success" }],
+    commits,
+  });
+  for (const ref of ["refs/merge-requests/3/head", "7-feat"]) {
+    assert.match(await gitlabStatus(options(ref, { [merged]: [base, SHA] })), /^Checks: sin ejecutar$/m, ref);
+  }
+  for (const ref of ["refs/merge-requests/3/merge", "refs/merge-requests/3/train"]) {
+    assert.match(await gitlabStatus(options(ref, { [merged]: [base, SHA] })), /^Checks: verde$/m, ref);
+    assert.match(await gitlabStatus(options(ref, { [merged]: [base, older] })), /^Checks: sin ejecutar$/m, ref);
+    assert.match(await gitlabStatus(options(ref, {})), /^Checks: sin ejecutar$/m, ref);
+  }
 });
 
 test("GitLab: rechaza la de otra persona con un hilo y la propia con comentario y draft", async () => {
