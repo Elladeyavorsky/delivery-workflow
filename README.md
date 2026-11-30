@@ -153,8 +153,8 @@ En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». Usa el mo
    | Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
    | En verde | Sigue con la revisión. |
 
-2. **Revisión.** El agente comprueba que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto, y explica cada punto como a una persona junior: qué falla, por qué importa, ficheros, líneas y arreglo.
-3. **Decisión.** Preguntas lo que no entiendas y decides punto por punto. Por lo que se quede sin cambiar, sugiere un comentario `## Advertencia de revisión`, que no cuenta como cambio pedido.
+2. **Revisión.** El agente comprueba que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto. Primero enseña un resumen: qué puede pasarte, cómo se arregla y qué importancia tiene cada punto.
+3. **Decisión.** Después explica un problema cada vez, como a una persona junior: un ejemplo, qué pasa hoy y qué debería pasar, ficheros, líneas y arreglo. Preguntas lo que no entiendas y decides punto por punto. Por lo que se quede sin cambiar, sugiere un comentario `## Advertencia de revisión`, que no cuenta como cambio pedido.
 4. **Final.** En team mode, si la pull request es de otra persona, ofrece un comentario con los puntos que elijas, y te recomienda avisar a mano a la otra parte. En simple mode, los cambios que aceptes siguen «La PR pide cambios».
 
 Los comentarios de advertencia y de puntos se publican solo si los confirmas. La revisión no aprueba, no retira un rechazo, no edita código y no avisa a nadie. Un rechazo lo retira la persona: saca su pull request de draft, aprueba o descarta la revisión en GitHub, o resuelve el hilo en GitLab.

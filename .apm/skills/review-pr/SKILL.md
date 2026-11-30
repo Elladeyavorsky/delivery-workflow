@@ -46,14 +46,8 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
    1. **Responde a la issue.** Hace lo que piden la issue y, si las tiene, su spec, su plan y sus tasks. Lo que falta o hace otra cosa es un punto. Una pull request sin issue enlazada es un punto.
    2. **Calidad del código.** Bugs, código poco claro, duplicación, código muerto, lógica nueva sin tests y secretos.
    3. **Coherencia con el proyecto.** Patrones, nombres y estructura de la documentación y del código vecino.
-4. **Explicar el resultado en el chat**, como a una persona junior. Empieza por una lista numerada de los puntos, una línea cada uno: primero los que hay que arreglar y después, como máximo, 3 sugerencias marcadas como opcionales. Después, cada punto con:
-   - **Qué falla**, sin jerga; si un término técnico hace falta, explícalo.
-   - **Por qué importa**, con un ejemplo de lo que pasaría.
-   - **Ficheros afectados** y **dónde**, como `fichero:línea` del commit revisado.
-   - **Cómo arreglarlo**, con un ejemplo corto si ayuda.
-
-   No listes lo que está bien ni comentes estilo que no afecta a la claridad. Sin puntos, dilo y salta al paso 7.
-5. **Conversar y decidir.** Pregunta si se entiende cada punto, contesta las dudas con el código delante y pide la decisión **punto por punto**: se cambia o se queda. Espera la respuesta: la decisión es de la persona.
+4. **Enseñar el resumen**, como a una persona junior. Una tabla con todos los puntos y la forma de [Cómo se presenta](#cómo-se-presenta): primero los que hay que arreglar y después, como máximo, 3 opcionales. Sin puntos, dilo y salta al paso 7.
+5. **Explicar y decidir, punto por punto.** Debajo del resumen enseña solo el primer problema. Espera la decisión: se cambia o se queda. Si hay dudas, explícalo de otra manera, con el código delante, y vuelve a preguntar. Con la decisión tomada, pasa al siguiente. La decisión es de la persona: sin respuesta, no avances ni la supongas. Si la persona pide verlos o decidirlos todos juntos, hazlo así.
 6. **Advertencias.** Por cada punto que se queda sin cambiar y lo necesita (un fallo, un riesgo o algo que otra persona debe saber), sugiere dejar la advertencia en la pull request. Enseña el texto y publícalo con `comment N advertencia FICHERO` solo si la persona dice que sí. Un solo comentario puede reunir varios puntos. La advertencia no cuenta como cambio pedido: `issue-spec reviews` no la entrega.
 7. **Cerrar según el modo.**
    - **`Mode: team`**:
@@ -62,6 +56,46 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
    - **`Mode: simple`**:
      - Si la persona decidió hacer cambios, pásalos al momento «cambios pedidos» de la skill `delivery-workflow`: «La PR pide cambios:» y cada punto aceptado con las palabras de la persona, sus ficheros y líneas. Desde ahí manda esa skill.
      - Sin cambios, dilo: la persona fusiona cuando quiera.
+
+#### Cómo se presenta
+
+El resumen:
+
+| Nº | Qué puede pasarte | Cómo se arregla | Importancia |
+| --- | --- | --- | --- |
+| 1 | La consecuencia, en una frase | El arreglo, en una frase | Hay que arreglar u Opcional |
+
+Cada problema, con estos apartados y en este orden:
+
+```markdown
+## Problema N de TOTAL: el fallo en pocas palabras
+
+**El problema**
+Qué falla, en una o dos frases.
+
+**Un ejemplo**
+1. Los pasos concretos con los que ocurre.
+
+| Qué hace hoy | Qué debería hacer |
+| --- | --- |
+| El resultado actual | El resultado esperado |
+
+**Por qué ocurre**
+La causa. Ficheros afectados y `fichero:línea` del commit revisado.
+
+**Cómo se arregla**
+La explicación y, si ayuda, un ejemplo corto de código: hoy y propuesta.
+
+**Qué falta comprobar**
+Solo si algo del problema es una suposición o no se ha reproducido.
+
+**¿Qué hacemos?** Cambiarlo, dejarlo o explicarlo de otra manera. Di cuál recomiendas.
+```
+
+- **Lenguaje:** Sin jerga. Si un término técnico hace falta, explícalo la primera vez.
+- **Concreto:** El resumen y el título dicen lo que le pasa a quien usa el código, no el nombre de una función.
+- **Corto:** Una idea por frase y solo el código necesario para entender el arreglo.
+- **Solo lo que falla:** No listes lo que está bien ni comentes estilo que no afecta a la claridad.
 
 #### Rechazar
 

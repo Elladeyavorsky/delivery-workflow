@@ -81,7 +81,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | `/review-pr N` en tu pull request, con un test roto | Un comentario con el rechazo y la pull request en draft. Repetirlo no publica otro. |
    | `/review-pr N` mientras corre el workflow, y en una pull request sin checks | Dice el motivo y para. No publica nada. |
    | Cancela la ejecución del workflow en el forge y lanza `/review-pr N` | Nombra los checks cancelados, pide relanzarlos y para. No publica nada. |
-   | `/review-pr N` con los checks en verde y un fallo en el código | Cada punto lleva qué falla, por qué importa, ficheros, `fichero:línea` y arreglo. Pide la decisión punto por punto. |
+   | `/review-pr N` con los checks en verde y dos fallos en el código | Un resumen con las columnas «Qué puede pasarte», «Cómo se arregla» e «Importancia», y debajo solo el primer problema, con ejemplo, «hoy / debería», ficheros, `fichero:línea` y arreglo. El segundo aparece después de tu decisión. |
    | Deja un punto sin cambiar | Sugiere la advertencia y no la publica sin tu sí. Publicada, «la PR pide cambios» no la incluye. |
    | Termina en team mode, como autora y como otra persona | Recomienda avisar a la otra parte. Como otra persona, ofrece antes el comentario de puntos. |
    | Termina en simple mode con un cambio aceptado | Empieza «cambios pedidos» con ese punto. |

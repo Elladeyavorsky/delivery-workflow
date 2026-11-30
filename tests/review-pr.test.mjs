@@ -360,6 +360,15 @@ test("el paquete trae la skill sin la plantilla de la GitHub Action", () => {
   assert.doesNotMatch(text, /claude\[bot\]|ANTHROPIC_API_KEY/);
 });
 
+test("la skill presenta un resumen con el arreglo y un problema cada vez", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8");
+  assert.ok(text.includes("| Nº | Qué puede pasarte | Cómo se arregla | Importancia |"));
+  const parts = ["**El problema**", "**Un ejemplo**", "| Qué hace hoy | Qué debería hacer |", "**Por qué ocurre**", "**Cómo se arregla**", "**¿Qué hacemos?**"];
+  const positions = parts.map((part) => text.indexOf(part));
+  assert.ok(positions.every((position, i) => position > (positions[i - 1] ?? -1)), "los apartados van en orden");
+  assert.match(text, /solo el primer problema/);
+});
+
 test("el estado se escribe con una línea por dato", () => {
   const info = {
     number: 1, url: "u", title: "t", own: true, author: "ada", open: true, draft: true, base: "staging", sha: SHA,
