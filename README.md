@@ -132,7 +132,16 @@ La prosa de issues, spec, pull requests y documentación del ciclo sigue la skil
 
 ### Revisar una pull request
 
-`/review-pr 12` revisa la pull request 12, tuya o de otra persona. Sin número, la de la rama actual. En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». Usa el modelo de tu agente y el token del `.env`, en GitHub y en [GitLab](docs/GITLAB.md).
+Escribe `/review-pr` para revisar una pull request, tuya o de otra persona. El número es opcional:
+
+| Escribes | Qué revisa |
+|---|---|
+| `/review-pr` | La pull request de la rama en la que estás. |
+| `/review-pr N` | La pull request número `N`. Cambia `N` por el número de la tuya. |
+
+Por ejemplo, si quieres revisar la pull request #12, escribe `/review-pr 12`. El 12 es solo un ejemplo.
+
+En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». Usa el modelo de tu agente y el token del `.env`, en GitHub y en [GitLab](docs/GITLAB.md).
 
 1. **Checks.** Cuentan los de GitHub Actions o los del pipeline de GitLab.
 
