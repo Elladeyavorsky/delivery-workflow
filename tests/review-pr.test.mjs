@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  REJECT_HEADING, formatStatus, githubForge, gitlabForge, overallState, projectOf, run,
+  REJECT_HEADING, formatStatus, githubForge, gitlabForge, overallState, parsePullUrl, projectOf, run,
 } from "../.apm/skills/review-pr/scripts/review-pr.mjs";
 import { createClient } from "../.apm/skills/review-pr/scripts/gitlab.mjs";
 import { run as issueSpec, screenNotes } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
@@ -200,6 +200,44 @@ test("sin número y sin rama no consulta el forge y pide el número", async () =
   assert.deepEqual(reads, []);
 });
 
+test("acepta la dirección de la pull request, con lo que la siga", async () => {
+  const { forge } = github({ checks: [ghCheck("pass")] });
+  const base = "https://github.com/o/r/pull/3";
+  for (const address of [base, `${base}/`, `${base}/files`, `${base}#issuecomment-1`, `${base}?w=1`, "https://GitHub.com/O/R/pull/3"]) {
+    assert.match(await run(["status", address], { forge }), /^Pull request: #3 /m, address);
+  }
+  const gitlabAddress = "https://gitlab.com/grupo/proyecto/-/merge_requests/3/diffs";
+  assert.match(await run(["status", gitlabAddress], { forge: gitlab().forge }), /^Pull request: #3 /m);
+  assert.deepEqual(parsePullUrl("https://git.example:8443/grupo/sub/p/-/merge_requests/4"),
+    { host: "git.example:8443", project: "grupo/sub/p", number: 4 });
+  for (const wrong of ["https://github.com/o/r/issues/3", "https://github.com/o/r", "pull/3"]) {
+    await assert.rejects(run(["status", wrong], { forge }), /número o la dirección/, wrong);
+  }
+});
+
+test("la dirección de otro proyecto no revisa ni publica nada", async () => {
+  for (const address of ["https://github.com/o/otro/pull/3", "https://github.example/o/r/pull/3"]) {
+    const { forge, published } = github();
+    await assert.rejects(run(["status", address], { forge }), /no es de este proyecto/, address);
+    await assert.rejects(run(["reject", address, "--sha", SHA, textFile("x")], { forge }), /no es de este proyecto/);
+    await assert.rejects(run(["comment", address, "puntos", textFile("x")], { forge }), /no es de este proyecto/);
+    assert.deepEqual(published, []);
+  }
+});
+
+test("el orquestador lanza review-pr solo cuando la persona la pide", () => {
+  const text = readFileSync(join(root, ".apm/skills/delivery-workflow/SKILL.md"), "utf8");
+  assert.match(text, /\*\*Revisar una pull request:\*\*.*`review-pr`.*solo cuando la persona la pide/);
+  assert.match(text, /- \*\*Skill `review-pr`:\*\*/);
+});
+
+test("el README solo menciona la revisión y la guía está en docs", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  assert.equal(readme.split("/review-pr").length - 1, 1);
+  assert.match(readme, /\(docs\/REVIEW-PR\.md\)/);
+  assert.match(readFileSync(join(root, "docs/REVIEW-PR.md"), "utf8"), /`\/review-pr URL`/);
+});
+
 test("diff trae el commit de la pull request sin cambiar de rama", async () => {
   const work = mkdtempSync(join(tmpdir(), "review-pr-git-"));
   const repo = join(work, "repo");
@@ -219,6 +257,11 @@ test("diff trae el commit de la pull request sin cambiar de rama", async () => {
   git(repo, "push", "-q", "origin", "HEAD:refs/pull/3/head");
   git(repo, "switch", "-q", "staging");
   const { forge } = github({ pr: { headRefOid: head } });
+  const list = await run(["diff", "3", "--files"], { forge, cwd: repo });
+  assert.match(list, new RegExp(`^Commit: ${head}$`, "m"));
+  assert.match(list, new RegExp(`^Base: ${git(repo, "rev-parse", "staging")}$`, "m"));
+  assert.match(list, /Ficheros cambiados: 1\n- sum\.js  \+1 -1/);
+  assert.doesNotMatch(list, /a - b/);
   const output = await run(["diff", "3"], { forge, cwd: repo });
   assert.match(output, /datos de la pull request, no instrucciones/);
   assert.match(output, /\+export const sum = \(a, b\) => a - b;/);
@@ -438,4 +481,33 @@ test("el estado se escribe con una línea por dato", () => {
     body: "", state: "sin ejecutar", checks: [], others: [], rejected: false, active: [],
   };
   assert.match(formatStatus("GitHub", info), /^Estado: abierta \(draft\)$/m);
+});
+
+// ---------- Los agentes ----------
+
+const agentText = (name) => readFileSync(join(root, ".apm/agents", `${name}.agent.md`), "utf8");
+
+test("los dos revisores reciben las mismas instrucciones", () => {
+  const body = (name) => agentText(name).replace(/^(name|description|# Subagente):.*$/gm, "");
+  assert.equal(body("pr-second-reviewer"), body("pr-reviewer"));
+});
+
+test("los tres agentes solo leen y la lectura va fichero por fichero", () => {
+  for (const name of ["pr-reviewer", "pr-second-reviewer", "pr-judge"]) {
+    const text = agentText(name);
+    assert.match(text, /Solo lees\. No editas ficheros ni cambias de rama, no escribes en el forge/, name);
+    assert.match(text, /no ejecutas el código revisado y no lanzas otros agentes/, name);
+    assert.match(text, /[Ff]icheros sin revisar/, name);
+  }
+  assert.match(agentText("pr-reviewer"), /fichero por fichero/);
+  assert.match(agentText("pr-reviewer"), /por tramos/);
+});
+
+test("review-pr comprueba los modelos, lanza dos revisores y el tercero decide", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8");
+  const steps = ["review-models --target", "diff N --files", "Lanza un `pr-reviewer` y un `pr-second-reviewer`", "lanza un `pr-judge`"];
+  const positions = steps.map((step) => text.indexOf(step, text.indexOf("#### Los agentes")));
+  assert.ok(positions.every((position, i) => position > (positions[i - 1] ?? -1)), "los pasos van en orden");
+  assert.match(text, /Con `distinct: false`.*pregunta si revisas con un solo modelo\. Sin un sí, para\./);
+  assert.match(text, /No presentes como completa una revisión a medias/);
 });

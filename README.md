@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Además, [`/review-pr`](#revisar-una-pull-request) revisa una pull request contigo cuando lo pides.
+Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
 Puedes configurar el simple mode en [este apartado](#simple-mode).
 
@@ -129,36 +129,6 @@ Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la sk
 **Cierre de la issue:** la pull request lleva `Closes #N`, y la issue se cierra cuando se fusiona en la rama por defecto del repositorio. Si la rama base es otra, como `staging` con `main` por defecto, fusionar en ella deja la issue abierta. La cierra una pull request hacia la rama por defecto que lleve esa línea, o una persona a mano.
 
 La prosa de issues, spec, pull requests y documentación del ciclo sigue la skill `say-it-straight` (español declarativo); los commits siguen en inglés con `commit-changes`.
-
-### Revisar una pull request
-
-Escribe `/review-pr` para revisar una pull request, tuya o de otra persona. El número es opcional:
-
-| Escribes | Qué revisa |
-|---|---|
-| `/review-pr` | La pull request de la rama en la que estás. Si no estás en ninguna, pide el número. |
-| `/review-pr N` | La pull request número `N`. Cambia `N` por el número de la tuya. |
-
-Por ejemplo, si quieres revisar la pull request #12, escribe `/review-pr 12`. El 12 es solo un ejemplo.
-
-En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». Usa el modelo de tu agente y el token del `.env`, en GitHub y en [GitLab](docs/GITLAB.md).
-
-1. **Checks.** Cuentan los de GitHub Actions o los del pipeline de GitLab.
-
-   | Estado | Qué pasa |
-   |---|---|
-   | Alguno falla | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
-   | Alguno sin terminar | Lo dice y para. |
-   | GitLab está parado en un paso manual | No rechaza: nombra el paso, pide lanzarlo y para. |
-   | Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
-   | Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
-   | En verde | Sigue con la revisión. |
-
-2. **Revisión.** El agente comprueba que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto. Primero enseña un resumen: qué puede pasarte, cómo se arregla y qué importancia tiene cada punto.
-3. **Decisión.** Después explica un problema cada vez, como a una persona junior: un ejemplo, qué pasa hoy y qué debería pasar, ficheros, líneas y arreglo. Preguntas lo que no entiendas y decides punto por punto. Por lo que se quede sin cambiar, sugiere un comentario `## Advertencia de revisión`, que no cuenta como cambio pedido.
-4. **Final.** En team mode, si la pull request es de otra persona, ofrece un comentario con los puntos que elijas, y te recomienda avisar a mano a la otra parte. En simple mode, los cambios que aceptes siguen «La PR pide cambios».
-
-Los comentarios de advertencia y de puntos se publican solo si los confirmas. La revisión no aprueba, no retira un rechazo, no edita código y no avisa a nadie. Un rechazo lo retira la persona: saca su pull request de draft, aprueba o descarta la revisión en GitHub, o resuelve el hilo en GitLab.
 
 ### Trabajo en equipo
 

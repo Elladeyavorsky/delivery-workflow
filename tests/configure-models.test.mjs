@@ -9,6 +9,7 @@ import {
   parseCursorModels,
   normalizeChoice,
   isModelShape,
+  reviewPair,
 } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
 
 const FIXTURES = new URL("./fixtures/configure-models/", import.meta.url).pathname;
@@ -64,7 +65,7 @@ test("cada nivel elige el primer patrón que coincide", () => {
 
 test("sin modelos detectados no se propone ninguno y todos heredan", () => {
   const proposal = proposeAll(profiles, "cursor", []);
-  assert.equal(proposal.length, 9);
+  assert.equal(proposal.length, 12);
   assert.ok(proposal.every((p) => p.model === null));
 });
 
@@ -169,7 +170,7 @@ test("solo se detectan las herramientas con carpeta de agentes", () => {
 test("detect junta modelos y propuesta por herramienta", async () => {
   const [r] = await detect({ tools: ["cursor"], run: fake({ "cursor-agent --list-models": { status: "ok", stdout: cursorOutput } }) });
   assert.equal(r.tool, "cursor");
-  assert.equal(r.proposal.length, 9);
+  assert.equal(r.proposal.length, 12);
   assert.equal(r.proposal.find((p) => p.agent === "manage-branch").model, "composer-2.5");
 });
 
@@ -181,7 +182,7 @@ test("sin modelos detectados ninguna propuesta lleva modelo", async () => {
 // --- Escribir y deshacer ---
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync, statSync } from "node:fs";
 import {
   setModelMd,
   getModelMd,
@@ -265,7 +266,7 @@ test("--set pisa lo guardado, avisa si no está en la lista y rechaza agentes de
   assert.throws(() => planChoices({ profiles, tool: "cursor", detection, saved: null, overrides: { fantasma: "x" } }), /desconocido/);
 });
 
-// Un proyecto desechable con git y los 9 agentes copiados como los despliega apm.
+// Un proyecto desechable con git y los 12 agentes copiados como los despliega apm.
 function project({ commit = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "cm-proj-"));
   const sh = (...a) => execFileSync("git", a, { cwd: root, stdio: "ignore" });
@@ -288,10 +289,10 @@ const snapshot = (root) =>
 const withModels = fake({ "cursor-agent --list-models": { status: "ok", stdout: cursorOutput } });
 const exec = async (root, args, runner = withModels) => JSON.parse(await run([...args, "--root", root], { run: runner }));
 
-test("apply escribe el modelo en los 9 agentes y dos veces da los mismos archivos", async () => {
+test("apply escribe el modelo en los 12 agentes y dos veces da los mismos archivos", async () => {
   const root = project();
   const [r1] = await exec(root, ["apply"]);
-  assert.equal(r1.agents.length, 9);
+  assert.equal(r1.agents.length, 12);
   const first = snapshot(root);
   assert.equal(getModelMd(first["concept-developer.md"]), "composer-2.5");
   assert.equal(getModelMd(first["manage-branch.md"]), "composer-2.5");
@@ -358,11 +359,11 @@ test("status: sin configurar, configurado y desincronizado", async () => {
   const root = project();
   assert.match(statusLine({ profiles, root }), /^sin configurar/);
   await exec(root, ["apply"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 9/9)");
+  assert.equal(statusLine({ profiles, root }), "configurado (cursor 12/12)");
   copyFileSync(join(AGENTS, "manage-pr.agent.md"), join(root, ".cursor", "agents", "manage-pr.md"));
-  assert.match(statusLine({ profiles, root }), /^desincronizado \(cursor 8\/9\)/);
+  assert.match(statusLine({ profiles, root }), /^desincronizado \(cursor 11\/12\)/);
   await exec(root, ["apply"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 9/9)");
+  assert.equal(statusLine({ profiles, root }), "configurado (cursor 12/12)");
 });
 
 test("status no falla sin repo, sin carpeta de agentes ni fichero de elecciones", () => {
@@ -376,7 +377,7 @@ test("detect por la CLI devuelve la propuesta en JSON", async () => {
   const [r] = await exec(project(), ["detect"]);
   assert.equal(r.tool, "cursor");
   assert.equal(r.status, "ok");
-  assert.equal(r.proposal.length, 9);
+  assert.equal(r.proposal.length, 12);
 });
 
 test("detect parte de lo guardado: tras guardar, la propuesta es lo guardado", async () => {
@@ -575,7 +576,7 @@ test("con las tres herramientas, apply y status las cubren a todas", async () =>
   assert.deepEqual(toolsPresent(profiles, root), ["cursor", "claude", "codex"]);
   const results = await exec(root, ["apply"], allRuns);
   assert.deepEqual(results.map((r) => r.tool), ["cursor", "claude", "codex"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 9/9, claude 9/9, codex 9/9)");
+  assert.equal(statusLine({ profiles, root }), "configurado (cursor 12/12, claude 12/12, codex 12/12)");
   const only = await exec(root, ["apply", "--target", "claude"], allRuns);
   assert.equal(only.length, 1);
   await assert.rejects(exec(project(), ["apply", "--target", "codex"], allRuns), /codex/);
@@ -603,7 +604,7 @@ test("mini no coincide con gemini: un Gemini Pro no cae en el nivel ligero", () 
 test("status: si ningún agente lleva modelo no dice «configurado» a secas", async () => {
   const root = project();
   await exec(root, ["apply", "--set", "code-developer=inherit"], fake({}));
-  assert.match(statusLine({ profiles, root }), /^configurado, pero ningún agente lleva modelo \(cursor 9\/9\)/);
+  assert.match(statusLine({ profiles, root }), /^configurado, pero ningún agente lleva modelo \(cursor 12\/12\)/);
 });
 
 test("Claude: la nota enseña el plan y cómo cambiar un alias", async () => {
@@ -740,13 +741,13 @@ test("sin cursor-agent, detect con --models propone por nivel y no dice que fall
   assert.ok(!d.notes.some((n) => n.includes("No se pudo leer")));
 });
 
-test("sin cursor-agent, apply con --models escribe los 9 agentes y lo guarda", async () => {
+test("sin cursor-agent, apply con --models escribe los 12 agentes y lo guarda", async () => {
   const root = project();
   const [r] = await exec(root, ["apply", "--models", SESSION_MODELS], noCursor);
-  assert.equal(r.agents.length, 9);
+  assert.equal(r.agents.length, 12);
   assert.ok(r.agents.every((a) => a.model !== null && a.result === "cambiado"));
   assert.equal(getModelMd(snapshot(root)["code-developer.md"]), "claude-sonnet-5-5-high");
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 9/9)");
+  assert.equal(statusLine({ profiles, root }), "configurado (cursor 12/12)");
 });
 
 test("--models con --set fuera de la lista avisa; sin --models nada cambia", async () => {
@@ -762,4 +763,68 @@ test("--models con varias herramientas exige --target", async () => {
   const root = projectFor("cursor");
   mkdirSync(join(root, ".claude", "agents"), { recursive: true });
   await assert.rejects(exec(root, ["apply", "--models", SESSION_MODELS], noCursor), /--target/);
+});
+
+// --- Revisión de pull requests: dos modelos distintos ---
+
+const picked = (tool, ids) => {
+  const proposal = proposeAll(profiles, tool, ids);
+  return Object.fromEntries(proposal.filter((item) => item.agent.startsWith("pr-")).map((item) => [item.agent, item.model]));
+};
+
+test("la propuesta da modelos distintos a los dos revisores cuando la herramienta los ofrece", () => {
+  const cases = {
+    claude: [["opus", "sonnet", "haiku"], "opus", "sonnet"],
+    codex: [["gpt-5.1", "gpt-5.1-codex", "gpt-5.1-mini"], "gpt-5.1-codex", "gpt-5.1"],
+    cursor: [["claude-opus-5-5", "gpt-5-high", "composer-2.5"], "claude-opus-5-5", "gpt-5-high"],
+    opencode: [["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"], "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"],
+  };
+  for (const [tool, [ids, first, second]] of Object.entries(cases)) {
+    const models = picked(tool, ids);
+    assert.equal(models["pr-reviewer"], first, tool);
+    assert.equal(models["pr-second-reviewer"], second, tool);
+    assert.equal(models["pr-judge"], first, tool);
+  }
+});
+
+test("con un solo modelo el segundo revisor se queda sin él y la pareja no vale", () => {
+  const models = picked("claude", ["opus"]);
+  assert.equal(models["pr-reviewer"], "opus");
+  assert.equal(models["pr-second-reviewer"], null);
+  assert.match(reviewPair(profiles, models).reason, /pr-second-reviewer sin modelo/);
+  const same = reviewPair(profiles, { "pr-reviewer": "opus", "pr-second-reviewer": "opus" });
+  assert.equal(same.distinct, false);
+  assert.match(same.reason, /mismo modelo, opus/);
+  assert.equal(reviewPair(profiles, { "pr-reviewer": "opus", "pr-second-reviewer": "sonnet" }).distinct, true);
+});
+
+test("la propuesta del segundo revisor evita el modelo que la persona dio al primero, y avisa si quedan iguales", () => {
+  const detection = { status: "ok", models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) };
+  const plan = planChoices({ profiles, tool: "claude", detection, saved: { "pr-reviewer": "sonnet" }, manual: [] });
+  assert.equal(plan.choices["pr-second-reviewer"], "opus");
+  assert.ok(!plan.notes.some((note) => note.includes("dos modelos distintos")));
+  const forced = planChoices({ profiles, tool: "claude", detection, saved: null, overrides: { "pr-second-reviewer": "opus" } });
+  assert.equal(forced.choices["pr-second-reviewer"], "opus");
+  assert.ok(forced.notes.some((note) => note.includes("dos modelos distintos")));
+});
+
+test("review-models lee los modelos de los agentes de la herramienta y no escribe", async () => {
+  const root = project();
+  const ask = async () => JSON.parse(await run(["review-models", "--target", "cursor", "--root", root]));
+  const none = await ask();
+  assert.equal(none.distinct, false);
+  assert.match(none.reason, /sin modelo/);
+  await exec(root, ["apply", "--set", "pr-reviewer=composer-2.5", "--set", "pr-second-reviewer=grok-4.7-high"]);
+  const before = snapshot(root);
+  const both = await ask();
+  assert.equal(both.distinct, true);
+  assert.equal(both.reason, null);
+  assert.equal(both.models["pr-second-reviewer"], "grok-4.7-high");
+  assert.deepEqual(snapshot(root), before);
+  rmSync(join(root, ".cursor", "agents", "pr-judge.md"));
+  const missing = await ask();
+  assert.deepEqual(missing.missing, ["pr-judge"]);
+  assert.equal(missing.distinct, false);
+  assert.match(missing.reason, /apm install/);
+  await assert.rejects(run(["review-models", "--root", root]), /--target/);
 });

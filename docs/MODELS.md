@@ -25,8 +25,18 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 |---|---|---|
 | `concept-developer` | pesado | Redacta la especificación y el plan: un error se propaga a todas las rondas posteriores. |
 | `legal-advisor` | pesado | Responde las consultas legales con su fuente: una respuesta mal leída acaba como requisito en la especificación. |
+| `pr-reviewer`, `pr-judge` | pesado | Revisan la pull request y deciden el resultado: un fallo que no ven puede llegar a fusionarse. |
+| `pr-second-reviewer` | segunda opinión | Revisa la misma pull request con un modelo distinto del de `pr-reviewer`, que ve otros fallos. |
 | `code-developer`, `code-tester`, `concept-tester` | estándar | Escriben código y pruebas y comparan la documentación con el código: un modelo insuficiente puede dar aprobaciones erróneas. |
 | `manage-issue`, `manage-pr`, `manage-branch`, `manage-commit` | ligero | Completan una plantilla o ejecutan uno o dos scripts. |
+
+## Dos modelos para revisar pull requests
+
+La [revisión](REVIEW-PR.md) usa dos modelos distintos. La propuesta da a `pr-second-reviewer` un modelo diferente del que lleva `pr-reviewer`; si la herramienta no ofrece otro que encaje, lo deja sin modelo y las notas lo dicen. Puedes asignarlo a mano. Para ver qué llevan ahora los agentes de una herramienta, sin escribir nada:
+
+```bash
+node .agents/skills/configure-models/scripts/configure-models.mjs review-models --target codex
+```
 
 ## Después de `apm install` o `apm update`
 

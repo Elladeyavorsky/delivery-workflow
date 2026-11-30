@@ -43,10 +43,10 @@ export function normalizeChoice(value, tool) {
   return text;
 }
 
-// Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel.
-export function resolveModel(profiles, tool, tier, models) {
+// Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel, sin los de exclude.
+export function resolveModel(profiles, tool, tier, models, exclude = []) {
   const patterns = profiles.tools?.[tool]?.patterns?.[tier] ?? [];
-  const ids = models.map((m) => (typeof m === "string" ? m : m.id));
+  const ids = models.map((m) => (typeof m === "string" ? m : m.id)).filter((id) => !exclude.includes(id));
   for (const source of patterns) {
     const found = ids.find((id) => new RegExp(source).test(id));
     if (found) return found;
@@ -54,13 +54,29 @@ export function resolveModel(profiles, tool, tier, models) {
   return null;
 }
 
+// Un agente con differsFrom recibe un modelo distinto del de ese otro, o ninguno si no queda otro.
 export function proposeAll(profiles, tool, models) {
-  return Object.entries(profiles.agents).map(([agent, { tier, why }]) => ({
-    agent,
-    tier,
-    why,
-    model: resolveModel(profiles, tool, tier, models),
-  }));
+  const chosen = {};
+  return Object.entries(profiles.agents).map(([agent, { tier, why, differsFrom }]) => {
+    chosen[agent] = resolveModel(profiles, tool, tier, models, differsFrom ? [chosen[differsFrom]] : []);
+    return { agent, tier, why, model: chosen[agent] };
+  });
+}
+
+// La pareja de agentes que revisan: vale como revisión doble si los dos llevan un modelo y es distinto.
+export function reviewPair(profiles, choices) {
+  return Object.entries(profiles.agents)
+    .filter(([, profile]) => profile.differsFrom)
+    .map(([agent, { differsFrom }]) => {
+      const agents = [differsFrom, agent];
+      const models = agents.map((name) => choices[name] ?? null);
+      const reason = models.includes(null)
+        ? `${agents.filter((_, i) => models[i] === null).join(" y ")} sin modelo`
+        : models[0] === models[1]
+          ? `${agents.join(" y ")} usan el mismo modelo, ${models[0]}`
+          : null;
+      return { agents, models, distinct: reason === null, reason };
+    })[0] ?? null;
 }
 
 // `cursor-agent models` imprime «id - Nombre (current, default)». Si no hay cabecera, no se fía.
@@ -577,6 +593,15 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
       notes.push(`«${model}» (${agent}) no está en la lista de ${profiles.tools[tool].name}: si no lo reconoce, usará el modelo del chat sin avisar o fallará al llamar al agente.`);
     }
   }
+  // La propuesta de quien tiene que diferir se calcula contra lo elegido, que puede no ser lo propuesto.
+  for (const [agent, { tier, differsFrom }] of Object.entries(profiles.agents)) {
+    if (!differsFrom || !["propuesta", "reemplazado"].includes(source[agent]) || choices[agent] !== choices[differsFrom]) continue;
+    choices[agent] = resolveModel(profiles, tool, tier, detection.proposalModels ?? detection.models, [choices[differsFrom]]);
+  }
+  const pair = reviewPair(profiles, choices);
+  if (pair && !pair.distinct) {
+    notes.push(`La revisión de pull requests usa dos modelos distintos y ahora no puede: ${pair.reason}.`);
+  }
   if (detection.ask) notes.push(detection.ask);
   if (detection.note) notes.push(detection.note);
   if (!known) {
@@ -641,10 +666,11 @@ export function parseArgs(argv) {
 }
 
 export const USAGE = [
-  "Uso: configure-models.mjs <detect|apply|reset|status> [opciones]",
+  "Uso: configure-models.mjs <detect|apply|reset|status|review-models> [opciones]",
   "  detect                 Muestra los modelos detectados y la propuesta por agente (JSON).",
   "  apply                  Escribe el modelo en cada agente. Sin --set usa lo guardado o la propuesta.",
   "  reset                  Quita la línea model de los agentes y borra lo guardado.",
+  "  review-models          Dice los modelos de los agentes de la revisión y si son distintos. Pide --target.",
   "  status                 Una línea para check-status.",
   "Opciones: --yes|-y  --target opencode|cursor|claude|codex  --provider nombre (solo opencode)  --set agente=modelo (inherit = sin modelo)  --models id1,id2,... (lista de modelos si la herramienta no la da)  --root RUTA",
 ].join("\n");
@@ -668,7 +694,11 @@ export async function run(argv, { run: runner, profiles = loadProfiles() } = {})
   const opts = parseArgs(argv);
   const root = await resolveRoot(opts);
   if (opts.command === "status") return statusLine({ profiles, root });
-  if (!["detect", "apply", "reset"].includes(opts.command)) throw new ConfigureModelsError(USAGE, 2);
+  if (!["detect", "apply", "reset", "review-models"].includes(opts.command)) throw new ConfigureModelsError(USAGE, 2);
+  if (opts.command === "review-models") {
+    if (!opts.target) throw new ConfigureModelsError("review-models pide --target opencode|cursor|claude|codex: la herramienta en la que se revisa.", 2);
+    return JSON.stringify(reviewModels({ profiles, root, tool: selectTools(opts, profiles, root)[0] }), null, 2);
+  }
   const tools = selectTools(opts, profiles, root);
   if (tools.length === 0) {
     throw new ConfigureModelsError("No hay carpetas de agentes en este proyecto (.opencode/agents, .cursor/agents, .claude/agents, .codex/agents). Ejecuta apm install antes.", 3);
@@ -775,6 +805,21 @@ async function resetOne({ profiles, root, tool, state }) {
     agents: files.map((f) => ({ agent: f.agent, result: f.result })),
     notes: ["Los agentes vuelven a heredar el modelo del chat."],
   };
+}
+
+// Los modelos que llevan ahora los agentes de la revisión en una herramienta, leídos de sus archivos.
+export function reviewModels({ profiles, root, tool }) {
+  const names = Object.keys(profiles.agents).filter((agent) => agent.startsWith("pr-"));
+  const missing = [];
+  const models = {};
+  for (const agent of names) {
+    const file = agentPath(profiles, root, tool, agent);
+    if (!existsSync(file)) missing.push(agent);
+    else models[agent] = getModel(readFileSync(file, "utf8"), profiles.tools[tool].extension);
+  }
+  if (missing.length) return { tool, models, distinct: false, missing, reason: `faltan ${missing.join(", ")}: ejecuta apm install` };
+  const { distinct, reason } = reviewPair(profiles, models);
+  return { tool, models, distinct, missing, reason };
 }
 
 // Una línea para check-status: sin configurar, configurado o desincronizado.

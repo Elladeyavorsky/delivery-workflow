@@ -5,7 +5,7 @@ El paquete lleva una tarea desde que se piensa hasta que se pide su revisión: l
 ## Momentos
 
 **Momento**:
-Cada punto del trabajo en el que el orquestador interviene. Hay seis: pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, cambios pedidos y otra pasada.
+Cada punto del trabajo en el que el orquestador interviene. Hay siete: pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos y otra pasada.
 _Evitar_: paso, fase, etapa
 
 **Pensar la tarea**:
@@ -20,6 +20,10 @@ Momento en que una parte del trabajo queda en un commit y en el remoto, a petici
 **Que la revisen**:
 Momento en que la pull request recibe revisores y sale de draft.
 
+**Revisar una pull request**:
+Momento en que la persona pide que el agente revise el contenido de una pull request. La skill [`review-pr`](.apm/skills/review-pr/SKILL.md) mira los checks, lanza a los revisores y al juez, explica cada problema y la persona decide. Pedir revisión a otras personas es «que la revisen».
+_Evitar_: code review, revisión automática
+
 **Cambios pedidos**:
 Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. En GitLab basta un hilo sin resolver de alguien distinto del autor. En simple mode es cuando la persona los pide en el chat. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
 
@@ -29,9 +33,12 @@ El comentario de la issue que empieza por `<!-- Revisión N -->` y lleva las pla
 **Cuenta aceptada**:
 La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuáles son lo dice la skill [`issue-spec`](.apm/skills/issue-spec/SKILL.md).
 
-**Revisión de la pull request**:
-Lo que hace la skill [`review-pr`](.apm/skills/review-pr/SKILL.md) cuando la persona la pide: mira los checks, revisa el cambio, lo explica y la persona decide. No es un momento del orquestador ni el comentario de revisión de la issue.
-_Evitar_: code review, revisión automática
+**Revisor**:
+Cada uno de los dos subagentes, `pr-reviewer` y `pr-second-reviewer`, que revisan una pull request con modelos distintos. La persona a la que se pide revisión en el forge no es este revisor.
+
+**Juez**:
+El subagente `pr-judge`, que contrasta lo que encuentran los dos revisores con el código y entrega el resultado.
+_Evitar_: árbitro, tercer revisor
 
 **Rechazo**:
 El comentario que `/review-pr` publica con un check en rojo. Empieza por `## Revisión rechazada: checks en rojo` y nombra el commit.

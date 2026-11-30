@@ -1,12 +1,12 @@
 ---
 name: review-pr
-description: "Revisa una pull request o un merge request cuando la persona lo pide con /review-pr: con un check fallido la rechaza y explica cómo repararlo; con los checks en verde explica cada fallo como a una persona junior y decide con ella qué cambiar. Úsala solo si la persona pide revisar el contenido de una pull request. Para pedir revisión a otras personas está assign-reviewers."
+description: "Revisa una pull request o un merge request cuando la persona lo pide con /review-pr: con un check fallido la rechaza y explica cómo repararlo; con los checks en verde la revisan dos agentes con modelos distintos, un tercero decide el resultado y se explica cada fallo como a una persona junior para decidir qué cambiar. Úsala solo si la persona pide revisar el contenido de una pull request. Para pedir revisión a otras personas está assign-reviewers."
 ---
 
 ### Herramienta: REVIEW_PR
 
-- **Descripción**: Revisión de una pull request que lanza la persona, sobre la suya o sobre la de otra. Primero miran los checks y después el agente revisa el cambio, lo explica y conversa hasta que la persona decide.
-- **Cómo se lanza**: `/review-pr [N]`. En Codex, `$review-pr`. En opencode 2.x, «usa la skill review-pr».
+- **Descripción**: Revisión de una pull request que lanza la persona, sobre la suya o sobre la de otra. Primero miran los checks; después revisan dos agentes con modelos distintos, un tercero decide el resultado y esta skill lo explica y conversa hasta que la persona decide.
+- **Cómo se lanza**: `/review-pr [N o dirección]`. En Codex, `$review-pr`. En opencode 2.x, «usa la skill review-pr».
 - **Comando de Terminal**: `node "<carpeta de esta skill>/scripts/review-pr.mjs" ORDEN ...`, desde la raíz del repositorio git.
 - **Forge**: GitHub o GitLab, según el proyecto. El script elige el camino. En GitLab, la pull request es el merge request y los checks son los jobs de su pipeline. Los forks de GitLab no se admiten.
 - **Cuenta**: Lo que va por la API del forge se lee y se publica con el token del `.env` del proyecto, a nombre de esa cuenta. El `git fetch` de `diff` usa tus credenciales de git.
@@ -15,14 +15,17 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 #### Especificación de Argumentos
 
-1. **Pull request** _(Opcional)_: El número. Sin número, la pull request abierta de la rama actual; si no hay rama actual, pide el número. Si la persona da una dirección, comprueba que es del proyecto de este repositorio y pasa su número.
+1. **Pull request** _(Opcional)_: El número o la dirección (URL). Sin ninguno, la pull request abierta de la rama actual; si no hay rama actual, pide el número. Pasa al script lo que dio la persona, en todas las órdenes: con una dirección, comprueba que es de este proyecto y, si no, no hace nada.
 
 #### Órdenes
+
+En todas las órdenes, `N` es el número o la dirección, entre comillas.
 
 | Orden | Qué hace | Escribe en el forge |
 | --- | --- | --- |
 | `status [N]` | Autoría, estado, commit, issues, checks y rechazos | No |
-| `diff N [FICHERO...]` | Título, descripción y diff del último commit contra la base. Hace `git fetch`; no cambia de rama | No |
+| `diff N --files` | Commit, base, título, descripción y lista de ficheros cambiados. Hace `git fetch`; no cambia de rama | No |
+| `diff N [FICHERO...]` | Lo mismo con el diff, entero o de esos ficheros | No |
 | `log N ID` | Las líneas del log de un check hasta su error, con el `id` que da `status` | No |
 | `reject N --sha COMMIT FICHERO` | Publica el rechazo con la explicación del fichero | Sí |
 | `comment N advertencia FICHERO` | Publica un comentario `## Advertencia de revisión` | Sí |
@@ -38,16 +41,8 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
    - **`cancelado`**: ningún check ha fallado, pero alguno se paró antes de terminar y no se sabe si habría pasado. Nómbralos, pide que se relancen en el forge y que se repita la revisión, y para sin publicar nada. No los relances tú.
    - **`sin ejecutar`**: dilo y para sin publicar nada. Si la pull request está en draft, di que puede que sus checks no corran hasta sacarla de draft; eso lo decide la persona.
    - **`verde`**: sigue con el paso 3. Si `Rechazo anterior puesto:` nombra una cuenta, avisa antes de revisar de que sigue puesto y de cómo se retira: en la pull request propia en draft, sacándola de draft; en GitHub, quien pidió cambios aprueba o descarta su revisión; en GitLab, se resuelve el hilo. La skill no lo retira. Si hay checks saltados o fallidos que no deciden, nómbralos.
-3. **Revisar.** Lee, en este orden:
-   - `diff N`. Para ver un fichero entero, `git show COMMIT:RUTA`, que da las líneas del commit revisado aunque la copia de trabajo esté en otra rama.
-   - Cada issue de la línea `Issues:`, con `node "<carpeta de la skill issue-spec>/scripts/issue-spec.mjs" read NUMERO`. Si la tarea tiene un comentario de revisión, léelo también con `--revision`.
-   - `README.md`, `CONTRIBUTING.md` y `GLOSSARY.md` si existen, y el código vecino de los ficheros cambiados.
-
-   Comprueba tres cosas:
-   1. **Responde a la issue.** Hace lo que piden la issue y, si las tiene, su spec, su plan y sus tasks. Lo que falta o hace otra cosa es un punto. Una pull request sin issue enlazada es un punto.
-   2. **Calidad del código.** Bugs, código poco claro, duplicación, código muerto, lógica nueva sin tests y secretos.
-   3. **Coherencia con el proyecto.** Patrones, nombres y estructura de la documentación y del código vecino.
-4. **Enseñar el resumen**, como a una persona junior. Una tabla con todos los puntos y la forma de [Cómo se presenta](#cómo-se-presenta): primero los que hay que arreglar y después, como máximo, 3 opcionales. Sin puntos, dilo y salta al paso 7.
+3. **Revisar con los agentes.** No revises tú el cambio: lo hacen los agentes de [Los agentes](#los-agentes). Su resultado es lo que enseñas.
+4. **Enseñar el resumen**, como a una persona junior. Encima, nombra los ficheros sin revisar, di cuántos puntos se descartaron (el motivo, si la persona lo pide) y, si revisó un solo agente, que fue con un solo modelo. Después, una tabla con todos los puntos y la forma de [Cómo se presenta](#cómo-se-presenta): primero los que hay que arreglar y después, como máximo, 3 opcionales. No añadas ni quites puntos. Sin puntos, dilo y salta al paso 7.
 5. **Explicar y decidir, punto por punto.** Debajo del resumen enseña solo el primer problema. Espera la decisión: se cambia o se queda. Si hay dudas, explícalo de otra manera, con el código delante, y vuelve a preguntar. Con la decisión tomada, pasa al siguiente. La decisión es de la persona: sin respuesta, no avances ni la supongas. Si la persona pide verlos o decidirlos todos juntos, hazlo así.
 6. **Advertencias.** Por cada punto que se queda sin cambiar y lo necesita (un fallo, un riesgo o algo que otra persona debe saber), sugiere dejar la advertencia en la pull request. Enseña el texto y publícalo con `comment N advertencia FICHERO` solo si la persona dice que sí. Un solo comentario puede reunir varios puntos. La advertencia no cuenta como cambio pedido: `issue-spec reviews` no la entrega.
 7. **Cerrar según el modo.**
@@ -57,6 +52,18 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
    - **`Mode: simple`**:
      - Si la persona decidió hacer cambios, pásalos al momento «cambios pedidos» de la skill `delivery-workflow`: «La PR pide cambios:» y cada punto aceptado con las palabras de la persona, sus ficheros y líneas. Desde ahí manda esa skill.
      - Sin cambios, dilo: la persona fusiona cuando quiera.
+
+#### Los agentes
+
+`pr-reviewer` y `pr-second-reviewer` revisan lo mismo con modelos distintos. `pr-judge` contrasta sus reportes con el código y entrega el resultado.
+
+1. **Modelos.** Lanza `node "<carpeta de la skill configure-models>/scripts/configure-models.mjs" review-models --target HERRAMIENTA`, con la herramienta en la que estás (`opencode`, `claude`, `cursor` o `codex`).
+   - Si `missing` trae agentes, o el comando dice que no hay carpeta de agentes, pide `apm install` y para.
+   - Con `distinct: false`, di el motivo de `reason`, recomienda `/configure-models` y pregunta si revisas con un solo modelo. Sin un sí, para. Con el sí, lanza solo `pr-reviewer` y no lances `pr-judge`: su reporte es el resultado.
+2. **Preparar el encargo.** Lanza `diff N --files`. El encargo lleva el número, `Commit:`, `Base:`, las issues de `status`, el título, la descripción y la lista de ficheros. No lleva el chat.
+3. **Revisar.** Lanza un `pr-reviewer` y un `pr-second-reviewer` nuevos con el mismo encargo, a la vez si la herramienta lo permite. Ninguno recibe nada del otro. Si la herramienta los lanza en segundo plano (opencode 2), termina el turno y espera el aviso.
+4. **Decidir.** Con los dos reportes, lanza un `pr-judge` nuevo con el encargo y los dos reportes completos, sin resumirlos.
+5. **Si un agente falla** o no devuelve su reporte, dilo y pregunta si lo repites. No presentes como completa una revisión a medias ni revises tú en su lugar.
 
 #### Cómo se presenta
 
