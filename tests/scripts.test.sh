@@ -251,7 +251,7 @@ git config user.name Test
 echo "GITHUB_TOKEN=token-del-env" >.env
 check_status="${skills}/check-status/scripts/check-status.sh"
 config=.delivery-workflow.yml
-mode_line() { "$check_status" | grep "^Modo:"; }
+mode_line() { "$check_status" | grep "^Mode:"; }
 # check-status lee el modo de origin/staging. Otro clon lo sube, como haría la persona.
 git clone -q "${work}/origin.git" "${work}/solo-admin" 2>/dev/null
 git -C "${work}/solo-admin" switch -q staging
@@ -268,25 +268,25 @@ set_config() {
       git push -q origin staging
   ) && git fetch -q origin
 }
-check "check-status sin fichero de modo dice equipo" test "$(mode_line)" = "Modo: equipo"
-set_config 'modo: equipo\n'
-check "check-status lee modo: equipo" test "$(mode_line)" = "Modo: equipo"
-set_config '# Trabajo solo.\r\n\r\nmodo: "simple"  # una persona\r\n'
-check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Modo: simple"
-set_config "modo: 'simple'"
-check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Modo: simple"
-check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Modo: simple"
-for invalid in 'modo: solo\n' '' 'mode: simple\n' 'modo:simple\n' 'modo: simple\nmodo: equipo\n' 'modo: simple\notra: x\n' 'modo: "simple\n' '  modo: simple\n'; do
+check "check-status sin fichero de modo dice team" test "$(mode_line)" = "Mode: team"
+set_config 'mode: team\n'
+check "check-status lee mode: team" test "$(mode_line)" = "Mode: team"
+set_config '# Trabajo solo.\r\n\r\nmode: "simple"  # una persona\r\n'
+check "check-status admite comillas, comentarios y retorno de carro" test "$(mode_line)" = "Mode: simple"
+set_config "mode: 'simple'"
+check "check-status admite comillas simples sin salto final" test "$(mode_line)" = "Mode: simple"
+check "check-status lee el modo de origin/staging estando en main" test "$(git rev-parse --abbrev-ref HEAD) $(mode_line)" = "main Mode: simple"
+for invalid in 'mode: solo\n' '' 'modo: simple\n' 'mode: equipo\n' 'mode:simple\n' 'mode: simple\nmode: team\n' 'mode: simple\notra: x\n' 'mode: "simple\n' '  mode: simple\n'; do
   set_config "$invalid"
-  check "check-status rechaza «${invalid}»" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
+  check "check-status rechaza «${invalid}»" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: no válido.'* ]]"
 done
 set_config --carpeta
-check "check-status rechaza una carpeta como fichero de modo" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: no válido.'* ]]"
+check "check-status rechaza una carpeta como fichero de modo" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: no válido.'* ]]"
 set_config --sin
-printf 'modo: simple\n' >"$config"
-check "check-status avisa de un fichero de modo que no está en origin" bash -c "[[ \$('$check_status' | grep '^Modo:') == 'Modo: equipo. .delivery-workflow.yml está en tu copia pero no en origin/staging'* ]]"
+printf 'mode: simple\n' >"$config"
+check "check-status avisa de un fichero de modo que no está en origin" bash -c "[[ \$('$check_status' | grep '^Mode:') == 'Mode: team. .delivery-workflow.yml está en tu copia pero no en origin/staging'* ]]"
 rm "$config"
-set_config 'modo: simple\n'
+set_config 'mode: simple\n'
 own='[{"number":12,"reviewDecision":"","body":"Closes #5","isCrossRepository":false}]'
 other='[{"number":13,"reviewDecision":"","body":"Closes #6","isCrossRepository":true}]'
 : >"$FAKE_GH_LOG"
@@ -302,15 +302,15 @@ status=$(FAKE_GH_PR_FAIL=1 "$check_status")
 check "check-status simple dice que no pudo consultar" grep -q "^Pull request: no se pudo consultar" <<<"$status"
 check "check-status simple llega al final aunque falle la consulta" grep -q "^Sin seguimiento:" <<<"$status"
 status=$(GIT_WORKFLOW_BASE=main "$check_status")
-check "check-status simple rechaza otra rama base" grep -q "^Modo: simple. La rama base es main" <<<"$status"
+check "check-status simple rechaza otra rama base" grep -q "^Mode: simple. La rama base es main" <<<"$status"
 git remote set-head origin staging
-check "check-status simple rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Modo: simple. La rama por defecto es staging'"
+check "check-status simple rechaza staging como rama por defecto" bash -c "'$check_status' | grep -q '^Mode: simple. La rama por defecto es staging'"
 git remote set-head origin main
 # Tras fusionar la primera pull request, el fichero está también en main: así se detecta si borran staging.
 git -C "${work}/solo-admin" push -q origin staging:main
 git fetch -q origin
 git update-ref -d refs/remotes/origin/staging
-check "check-status simple avisa si falta staging" bash -c "'$check_status' | grep -q '^Modo: simple. Falta la rama staging'"
+check "check-status simple avisa si falta staging" bash -c "'$check_status' | grep -q '^Mode: simple. Falta la rama staging'"
 git fetch -q origin
 
 # pull-changes --simple: adelanta staging y cambia a ella.
@@ -365,18 +365,18 @@ check "setup-simple-mode apply con cambios sin commit para" bash -c "! '$setup' 
 git checkout -q -- .gitignore
 check "setup-simple-mode apply --crear-staging funciona" "$setup" apply --crear-staging
 check "setup-simple-mode deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
-check "setup-simple-mode sube el fichero a origin/staging" test "$(git show origin/staging:.delivery-workflow.yml)" = "modo: simple"
+check "setup-simple-mode sube el fichero a origin/staging" test "$(git show origin/staging:.delivery-workflow.yml)" = "mode: simple"
 check "setup-simple-mode no toca la rama por defecto" bash -c "! git cat-file -e origin/main:.delivery-workflow.yml 2>/dev/null"
-check "check-status dice simple mode tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+check "check-status dice simple mode tras setup-simple-mode" bash -c "'$check_status' | grep -qx 'Mode: simple'"
 commits=$(git rev-list --count origin/staging)
 check "setup-simple-mode apply otra vez no hace commit" bash -c "'$setup' apply | grep -qx 'Fichero: sin cambios en origin/staging'"
 check "setup-simple-mode apply otra vez deja staging igual" test "$(git rev-list --count origin/staging)" = "$commits"
 git switch -q main
-check "check-status dice simple mode desde main" bash -c "'$check_status' | grep -qx 'Modo: simple'"
+check "check-status dice simple mode desde main" bash -c "'$check_status' | grep -qx 'Mode: simple'"
 check "setup-simple-mode reset funciona" "$setup" reset
 check "setup-simple-mode reset borra el fichero de origin/staging" bash -c "! git cat-file -e origin/staging:.delivery-workflow.yml 2>/dev/null"
-check "check-status vuelve a team mode tras reset" bash -c "'$check_status' | grep -qx 'Modo: equipo'"
-check "setup-simple-mode reset sin fichero no hace nada" bash -c "'$setup' reset | grep -q 'El modo ya es equipo'"
+check "check-status vuelve a team mode tras reset" bash -c "'$check_status' | grep -qx 'Mode: team'"
+check "setup-simple-mode reset sin fichero no hace nada" bash -c "'$setup' reset | grep -q 'Ya está en team mode'"
 git remote set-head origin staging
 check "setup-simple-mode rechaza staging como rama por defecto" bash -c "! '$setup' apply 2>/dev/null"
 git remote set-head origin main

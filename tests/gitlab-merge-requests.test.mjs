@@ -113,14 +113,14 @@ test("manage-pr-base --simple-mode abre el merge request listo", () => {
 test("check-status en simple mode nombra solo el merge request de staging a la rama por defecto", () => {
   const solo = (mergeRequests) => {
     const gl = project({ mergeRequests });
-    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: simple\n");
+    writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "mode: simple\n");
     const git = (...args) => execFileSync("git", ["-C", gl.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args]);
     git("add", ".delivery-workflow.yml");
     git("commit", "-q", "-m", "init");
     for (const branch of ["main", "staging"]) git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
     const result = gl.status();
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^Modo: simple\nRama por defecto: main$/m);
+    assert.match(result.stdout, /^Mode: simple\nRama por defecto: main$/m);
     return result.stdout.match(/^Pull request: .*$/m)[0];
   };
   const toStaging = mergeRequest();

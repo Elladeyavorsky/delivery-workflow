@@ -65,14 +65,14 @@ mode_ref() {
   fi
 }
 
-# Modo de .delivery-workflow.yml en mode_ref: una sola línea «modo: equipo» o «modo: simple».
-# Sin fichero, equipo. Se lee de origin y no de la copia local, así da igual la rama en la que se esté.
+# Modo de .delivery-workflow.yml en mode_ref: una sola línea «mode: team» o «mode: simple».
+# Sin fichero, team. Se lee de origin y no de la copia local, así da igual la rama en la que se esté.
 read_mode() {
   local file=.delivery-workflow.yml ref line value="" found=0
   local blank='^[[:space:]]*(#.*)?$'
-  local entry='^modo:[[:space:]]+("(equipo|simple)"|'\''(equipo|simple)'\''|(equipo|simple))([[:space:]]+#.*)?[[:space:]]*$'
+  local entry='^mode:[[:space:]]+("(team|simple)"|'\''(team|simple)'\''|(team|simple))([[:space:]]+#.*)?[[:space:]]*$'
   if ! ref=$(mode_ref) || ! git cat-file -e "${ref}:${file}" 2>/dev/null; then
-    echo equipo
+    echo team
     return
   fi
   # Un fichero normal: ni carpeta ni enlace simbólico.
@@ -128,14 +128,14 @@ fi
 # solo_target queda con la rama de destino solo cuando el simple mode puede usarse.
 solo_target=""
 if ! mode=$(read_mode); then
-  echo "Modo: no válido. .delivery-workflow.yml lleva una sola línea «modo: equipo» o «modo: simple»."
-elif [[ "$mode" == equipo ]]; then
+  echo "Mode: no válido. .delivery-workflow.yml lleva una sola línea «mode: team» o «mode: simple»."
+elif [[ "$mode" == team ]]; then
   # Un fichero que solo está en la copia local no cuenta: se avisa para que no se pierda en silencio.
   if [[ -e .delivery-workflow.yml || -L .delivery-workflow.yml ]] && ref=$(mode_ref) &&
     ! git cat-file -e "${ref}:.delivery-workflow.yml" 2>/dev/null; then
-    echo "Modo: equipo. .delivery-workflow.yml está en tu copia pero no en ${ref}: haz commit en staging y súbelo."
+    echo "Mode: team. .delivery-workflow.yml está en tu copia pero no en ${ref}: haz commit en staging y súbelo."
   else
-    echo "Modo: equipo"
+    echo "Mode: team"
   fi
 else
   target=$(default_branch) || target=""
@@ -150,9 +150,9 @@ else
     problem="La rama por defecto es staging y tiene que ser otra, como main."
   fi
   if [[ -n "$problem" ]]; then
-    echo "Modo: simple. ${problem}"
+    echo "Mode: simple. ${problem}"
   else
-    echo "Modo: simple"
+    echo "Mode: simple"
     echo "Rama por defecto: ${target}"
     solo_target=$target
   fi
