@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: "Revisa una pull request o un merge request cuando la persona lo pide con /review-pr: con un check en rojo la rechaza y explica cómo repararlo; con los checks en verde explica cada fallo como a una persona junior y decide con ella qué cambiar. Úsala solo si la persona pide revisar el contenido de una pull request. Para pedir revisión a otras personas está assign-reviewers."
+description: "Revisa una pull request o un merge request cuando la persona lo pide con /review-pr: con un check fallido la rechaza y explica cómo repararlo; con los checks en verde explica cada fallo como a una persona junior y decide con ella qué cambiar. Úsala solo si la persona pide revisar el contenido de una pull request. Para pedir revisión a otras personas está assign-reviewers."
 ---
 
 ### Herramienta: REVIEW_PR
@@ -34,6 +34,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 2. **Mirar los checks**, según la línea `Checks:`:
    - **`rojo`**: ve a [Rechazar](#rechazar) y para. El código no se revisa.
    - **`en curso`**: di qué checks faltan, que la revisión se repite cuando terminen, y para sin publicar nada.
+   - **`cancelado`**: ningún check ha fallado, pero alguno se paró antes de terminar y no se sabe si habría pasado. Nómbralos, pide que se relancen en el forge y que se repita la revisión, y para sin publicar nada. No los relances tú.
    - **`sin ejecutar`**: dilo y para sin publicar nada. Si la pull request está en draft, di que puede que sus checks no corran hasta sacarla de draft; eso lo decide la persona.
    - **`verde`**: sigue con el paso 3. Si `Rechazo anterior puesto:` nombra una cuenta, avisa antes de revisar de que sigue puesto y de cómo se retira: en la pull request propia en draft, sacándola de draft; en GitHub, quien pidió cambios aprueba o descarta su revisión; en GitLab, se resuelve el hilo. La skill no lo retira. Si hay checks saltados o fallidos que no deciden, nómbralos.
 3. **Revisar.** Lee, en este orden:

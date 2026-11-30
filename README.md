@@ -138,8 +138,9 @@ La prosa de issues, spec, pull requests y documentación del ciclo sigue la skil
 
    | Estado | Qué pasa |
    |---|---|
-   | Alguno falla o se cancela | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
+   | Alguno falla | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
    | Alguno sin terminar | Lo dice y para. |
+   | Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
    | Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
    | En verde | Sigue con la revisión. |
 

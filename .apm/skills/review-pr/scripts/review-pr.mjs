@@ -34,12 +34,12 @@ export class ReviewError extends Error {
   }
 }
 
-// El estado del conjunto: manda un fallo, después lo que sigue en curso y después que nada haya terminado bien.
+// El estado del conjunto: manda un fallo, después lo que sigue en curso, después lo cancelado y después que
+// nada haya terminado bien. Un check cancelado no dice si habría fallado: detiene la revisión sin rechazar.
 export function overallState(checks) {
   const states = new Set(checks.map((check) => check.state));
-  if (states.has("rojo")) return "rojo";
-  if (states.has("en curso")) return "en curso";
-  return states.has("verde") ? "verde" : "sin ejecutar";
+  const first = ["rojo", "en curso", "cancelado", "verde"].find((state) => states.has(state));
+  return first ?? "sin ejecutar";
 }
 
 const firstLine = (body) => String(body ?? "").replace(/\r\n/g, "\n").trim().split("\n")[0].trim();
@@ -53,7 +53,7 @@ function linkedIssues(body) {
 
 // ---------- GitHub ----------
 
-const BUCKETS = { pass: "verde", fail: "rojo", cancel: "rojo", pending: "en curso", skipping: "saltado" };
+const BUCKETS = { pass: "verde", fail: "rojo", cancel: "cancelado", pending: "en curso", skipping: "saltado" };
 const PR_FIELDS = "number,url,title,body,author,isDraft,state,headRefOid,baseRefName,reviews,comments";
 
 function ghRunner() {
@@ -150,8 +150,9 @@ const RUNNING = new Set(["created", "pending", "running", "preparing", "waiting_
 
 function jobState(job) {
   if (job.status === "success") return "verde";
-  // Un job que admite fallo se enseña, pero no rechaza.
-  if (job.status === "failed" || job.status === "canceled") return job.allow_failure ? "saltado" : "rojo";
+  // Un job que admite fallo se enseña, pero no decide.
+  if (job.status === "failed") return job.allow_failure ? "saltado" : "rojo";
+  if (job.status === "canceled") return job.allow_failure ? "saltado" : "cancelado";
   return RUNNING.has(job.status) ? "en curso" : "saltado";
 }
 
@@ -169,8 +170,11 @@ export function gitlabForge(client) {
     ];
     const checks = jobs.map(({ job, id }) => ({ name: job.name, state: jobState(job), url: job.web_url ?? pipeline.web_url, id }));
     const whole = (state) => ({ name: `pipeline ${pipeline.id}`, state, url: pipeline.web_url, id: null });
-    if (["failed", "canceled"].includes(pipeline.status) && !checks.some((check) => check.state === "rojo")) checks.push(whole("rojo"));
-    if (RUNNING.has(pipeline.status) && !checks.some((check) => check.state === "en curso")) checks.push(whole("en curso"));
+    // El estado del pipeline cuenta cuando ningún job lo explica.
+    const missing = (state) => !checks.some((check) => check.state === state);
+    if (pipeline.status === "failed" && missing("rojo")) checks.push(whole("rojo"));
+    if (pipeline.status === "canceled" && missing("rojo") && missing("cancelado")) checks.push(whole("cancelado"));
+    if (RUNNING.has(pipeline.status) && missing("en curso")) checks.push(whole("en curso"));
     return checks;
   };
 
@@ -292,7 +296,7 @@ async function reject(forge, id, sha, file, cwd) {
   if (info.sha !== sha) {
     throw new ReviewError(`El commit cambió de ${sha} a ${info.sha}. No se publica nada: vuelve a leer los checks.`, 3);
   }
-  if (info.state !== "rojo") throw new ReviewError(`Los checks están ${info.state}, no en rojo. No se rechaza.`, 2);
+  if (info.state !== "rojo") throw new ReviewError(`El estado de los checks es «${info.state}», no «rojo». No se rechaza.`, 2);
   if (info.rejected) return `El commit ${sha} ya está rechazado. No se publica nada más.`;
   const red = info.checks.filter((check) => check.state === "rojo").map((check) => `- ${check.name}: ${check.url ?? "sin dirección"}`);
   const body = [REJECT_HEADING, `Commit: ${info.sha}`, ["Checks en rojo:", ...red].join("\n"), explanation].join("\n\n");

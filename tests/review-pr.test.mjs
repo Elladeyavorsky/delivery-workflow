@@ -52,16 +52,19 @@ function github({ pr = {}, checks = [ghCheck("fail")], viewer = "ada", fail = {}
 
 const reject = (forge, file = textFile("Arregla el test."), sha = SHA) => run(["reject", "3", "--sha", sha, file], { forge });
 
-test("el estado de los checks: rojo, en curso, sin ejecutar y verde", () => {
+test("el estado de los checks: rojo, en curso, cancelado, sin ejecutar y verde", () => {
   const state = (...states) => overallState(states.map((value) => ({ state: value })));
   assert.equal(state("verde", "en curso", "rojo"), "rojo");
   assert.equal(state("verde", "en curso"), "en curso");
+  assert.equal(state("cancelado", "rojo"), "rojo");
+  assert.equal(state("cancelado", "en curso"), "en curso");
+  assert.equal(state("verde", "cancelado"), "cancelado");
   assert.equal(state(), "sin ejecutar");
   assert.equal(state("saltado"), "sin ejecutar");
   assert.equal(state("saltado", "verde"), "verde");
 });
 
-test("GitHub: solo deciden los checks de Actions y un cancelado es un fallo", async () => {
+test("GitHub: solo deciden los checks de Actions y un cancelado no es un fallo", async () => {
   const external = { name: "externo", workflow: "", bucket: "fail", link: "https://ci.example" };
   const green = await run(["status", "3"], { forge: github({ checks: [ghCheck("pass"), external] }).forge });
   assert.match(green, /^Checks: verde$/m);
@@ -69,8 +72,13 @@ test("GitHub: solo deciden los checks de Actions y un cancelado es un fallo", as
   assert.match(green, /^Autoría: de otra persona \(bob\)$/m);
   assert.match(green, /^Issues: #7$/m);
   const cancelled = await run(["status", "3"], { forge: github({ checks: [ghCheck("cancel")] }).forge });
-  assert.match(cancelled, /^Checks: rojo$/m);
-  assert.match(cancelled, /- rojo {2}CI \/ tests {2}id=20/);
+  assert.match(cancelled, /^Checks: cancelado$/m);
+  assert.match(cancelled, /- cancelado {2}CI \/ tests {2}id=20/);
+  const both = [ghCheck("cancel"), ghCheck("fail", { name: "ci" })];
+  const failed = github({ checks: both });
+  await reject(failed.forge);
+  assert.match(failed.published[0].body, /- CI \/ ci:/);
+  assert.doesNotMatch(failed.published[0].body, /- CI \/ tests:/);
 });
 
 test("GitHub: una pull request sin checks está sin ejecutar", async () => {
@@ -124,7 +132,7 @@ test("un rechazo falso de una cuenta sin rol no frena el rechazo", async () => {
 });
 
 test("Escenario 4: sin checks en rojo no se rechaza, ni si el commit cambió", async () => {
-  for (const checks of [[ghCheck("pending")], [], [ghCheck("pass")]]) {
+  for (const checks of [[ghCheck("pending")], [ghCheck("cancel")], [], [ghCheck("pass")]]) {
     const { forge, published } = github({ checks });
     await assert.rejects(reject(forge), (error) => error.code === 2);
     assert.deepEqual(published, []);
@@ -274,6 +282,13 @@ test("GitLab: el estado sale del pipeline y sus jobs", async () => {
   const allowed = [{ id: 1, name: "lint", status: "failed", allow_failure: true }, { id: 2, name: "deploy", status: "manual" }, { id: 3, name: "tests", status: "success" }];
   assert.match(await gitlabStatus({ mr: { head_pipeline: pipeline("success") }, jobs: allowed }), /^Checks: verde$/m);
   assert.match(await gitlabStatus({ jobs: job("success") }), /- rojo {2}pipeline 9/);
+  const canceled = { mr: { head_pipeline: pipeline("canceled") }, jobs: job("canceled") };
+  assert.match(await gitlabStatus(canceled), /^Checks: cancelado$/m);
+  assert.match(await gitlabStatus({ ...canceled, jobs: job("success") }), /- cancelado {2}pipeline 9/);
+  assert.match(await gitlabStatus({ ...canceled, jobs: [...job("canceled"), { id: 6, name: "lint", status: "failed" }] }), /^Checks: rojo$/m);
+  const stopped = gitlab(canceled);
+  await assert.rejects(reject(stopped.forge), (error) => error.code === 2);
+  assert.deepEqual(stopped.written, []);
 });
 
 test("GitLab: rechaza la de otra persona con un hilo y la propia con comentario y draft", async () => {
