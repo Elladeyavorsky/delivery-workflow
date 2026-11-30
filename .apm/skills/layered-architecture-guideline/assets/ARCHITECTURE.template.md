@@ -43,6 +43,16 @@ Una línea por módulo, ligera o completa según «Intensidad y variante».
 
 Por decidir (clases o funciones fábrica). El estilo es único en todos los módulos (R-PAR-08).
 
+## Vocabulario de operaciones
+
+Verbos del negocio con los que se nombran casos de uso, métodos, rutas y clientes de API (R-EST-09, R-EST-10). Antes de nombrar una operación, busca aquí su término; si no está, añádelo. Sin nombres genéricos de CRUD ni verbos del protocolo cuando el negocio tiene un término propio.
+
+- Verbo de lectura: Por decidir (si no se decide, `find`)
+
+| Módulo | Operación | Qué significa en el negocio | Caso de uso y ruta |
+| --- | --- | --- | --- |
+| Por decidir | Por decidir | Por decidir | Por decidir |
+
 ## Errores de dominio
 
 - Cómo se entregan (excepciones o valores de error): Por decidir
