@@ -40,8 +40,9 @@ La forma de dejar la tarea escrita que para con la pull request enlazada, sin ci
 **Modo**:
 La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml` en `origin/staging`: equipo o simple.
 
-**Modo equipo**:
+**Team mode**:
 El modo por defecto. Cada tarea tiene su rama de trabajo y su pull request, en draft hasta que sale a revisión.
+_Evitar_: modo equipo
 
 **Simple mode**:
 Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella.
@@ -59,7 +60,7 @@ El nombre que GitLab da a la pull request. El flujo dice pull request para los d
 ## Tarea
 
 **Tarea**:
-Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una pull request y, en modo equipo, una rama de trabajo.
+Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una pull request y, en team mode, una rama de trabajo.
 _Evitar_: ticket, historia
 
 **Tipo**:

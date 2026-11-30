@@ -117,7 +117,7 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 
 ## Simple mode
 
-Para un proyecto de una sola persona. Vale para todo el proyecto. Actívalo con `/setup-simple-mode`: deja en `staging` el fichero `.delivery-workflow.yml` con la línea `modo: simple`, lo sube a `origin` y, si falta, crea `staging` desde la rama por defecto. Para volver al modo equipo, pídele que lo quite.
+Para un proyecto de una sola persona. Vale para todo el proyecto. Actívalo con `/setup-simple-mode`: deja en `staging` el fichero `.delivery-workflow.yml` con la línea `modo: simple`, lo sube a `origin` y, si falta, crea `staging` desde la rama por defecto. Para volver al team mode, pídele que lo quite.
 
 El flujo lee el fichero de `origin/staging`, así que da igual la rama en la que estés. Sin fichero, el modo es equipo. Con otro contenido que `modo: equipo` o `modo: simple`, el flujo para y lo dice. Necesita una rama por defecto distinta de `staging`, como `main`.
 
