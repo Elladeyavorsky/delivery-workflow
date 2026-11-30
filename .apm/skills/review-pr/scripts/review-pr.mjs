@@ -428,6 +428,8 @@ export async function run(args, { forge, cwd = process.cwd() } = {}) {
     const chosen = forge ?? (await chooseForge());
     if (command === "status" && !rest.length) {
       const branch = target ? undefined : (await git(cwd, "branch", "--show-current")).trim();
+      // Con un nombre vacío, el forge podría contestar con la pull request de otra rama.
+      if (branch === "") throw new ReviewError("No estás en ninguna rama. Indica el número de la pull request.");
       return formatStatus(chosen.name, await chosen.read(target, branch));
     }
     if (command === "diff") return await diff(chosen, target, rest, cwd);

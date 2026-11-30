@@ -15,7 +15,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 #### Especificación de Argumentos
 
-1. **Pull request** _(Opcional)_: El número. Sin número, la pull request abierta de la rama actual. Si la persona da una dirección, comprueba que es del proyecto de este repositorio y pasa su número.
+1. **Pull request** _(Opcional)_: El número. Sin número, la pull request abierta de la rama actual; si no hay rama actual, pide el número. Si la persona da una dirección, comprueba que es del proyecto de este repositorio y pasa su número.
 
 #### Órdenes
 

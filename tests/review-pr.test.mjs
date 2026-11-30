@@ -185,6 +185,18 @@ test("CB-04: el log sale sin secretos y, si no se puede leer, con su dirección"
   await assert.rejects(run(["log", "3", "99"], { forge }), /no tiene un check/);
 });
 
+test("sin número y sin rama no consulta el forge y pide el número", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "review-pr-suelto-"));
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  git("checkout", "-q", "--detach");
+  const reads = [];
+  const forge = { name: "GitLab", read: async (...args) => reads.push(args) };
+  await assert.rejects(run(["status"], { forge, cwd: repo }), /No estás en ninguna rama\. Indica el número/);
+  assert.deepEqual(reads, []);
+});
+
 test("diff trae el commit de la pull request sin cambiar de rama", async () => {
   const work = mkdtempSync(join(tmpdir(), "review-pr-git-"));
   const repo = join(work, "repo");

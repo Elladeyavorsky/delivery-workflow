@@ -136,7 +136,7 @@ Escribe `/review-pr` para revisar una pull request, tuya o de otra persona. El n
 
 | Escribes | Qué revisa |
 |---|---|
-| `/review-pr` | La pull request de la rama en la que estás. |
+| `/review-pr` | La pull request de la rama en la que estás. Si no estás en ninguna, pide el número. |
 | `/review-pr N` | La pull request número `N`. Cambia `N` por el número de la tuya. |
 
 Por ejemplo, si quieres revisar la pull request #12, escribe `/review-pr 12`. El 12 es solo un ejemplo.
