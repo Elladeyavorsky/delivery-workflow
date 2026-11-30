@@ -52,7 +52,7 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
 
 ### Modo simple
 
-Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella. La rama por defecto es la de la línea `Rama por defecto:` de `check-status`. Los momentos son los de arriba, con estas diferencias:
+Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella. La rama por defecto es la de la línea `Rama por defecto:` de `check-status`. El modo se activa y se quita con la skill `setup-simple-mode`: si la persona lo pide, usa esa skill y no escribas `.delivery-workflow.yml` a mano. Los momentos son los de arriba, con estas diferencias:
 
 - **Una tarea cada vez:** antes de crear la issue, mira la línea `Pull request:`. Si nombra una abierta de `staging`, o dice que no se pudo consultar, para y dilo: la tarea nueva espera a que la abierta se fusione o se cierre.
 - **Dejarla escrita:** los pasos 1 y 2 son iguales. Después:
@@ -65,7 +65,7 @@ Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la
 - **Si el ciclo falla:** la pull request sigue abierta. Di que no se fusiona hasta que otra pasada lo resuelva.
 - **Cambios pedidos:** la persona los pide en el chat («la PR pide cambios»); no se espera `CHANGES_REQUESTED`. Puede describirlos en el mismo mensaje («la PR pide cambios: añade un test con decimales»), dejarlos en la pull request o las dos cosas. La línea `Pull request:` tiene que nombrar la abierta de `staging` y su issue. Con la pull request ya fusionada, o si el cambio afecta a varias tareas, va en una issue nueva: dilo. Lanza `pull-changes` con `--simple` y sigue los pasos de «Cambios pedidos», con estas diferencias:
   - paso 1: `issue-spec reviews N --simple`, que deja los hilos sin resolver y lo general posterior a la última revisión, también lo que escribió quien abrió la pull request. Si no hay cambios pedidos, no nombra cuentas omitidas y el mensaje no describe ninguno, para y dilo;
-  - paso 2: el encargo de `concept-developer` dice además simple y, si el mensaje describe cambios, los lleva con las palabras de la persona;
+  - paso 2: el encargo de `concept-developer` dice además modo simple y, si el mensaje describe cambios, los lleva con las palabras de la persona;
   - paso 5: no se llama a `manage-pr` y su task de la fase Pull request queda sin marcar. Pide a la persona que resuelva los hilos atendidos y di que fusiona con merge commit.
 - **Guardar un trozo y otra pasada:** los commits van en `staging`. Antes del commit, comprueba que `check-status` dice esa rama; si dice otra, lanza `pull-changes` con `--simple`.
 

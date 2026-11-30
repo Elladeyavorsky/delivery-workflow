@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Así funciona el modo equipo, el de por defecto. Si trabajas solo, configura antes el [modo simple](#modo-simple).
+Así funciona el modo equipo, el de por defecto. Si lo prefieres, puedes configurar el modo simple en [este apartado](#modo-simple).
 
 ## Requisitos
 
@@ -92,13 +92,7 @@ Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez,
 
 ### Configurar antes de empezar
 
-Con el paquete [instalado](#instalación), crea en la raíz de `staging` el fichero `.delivery-workflow.yml` con esta línea:
-
-```yaml
-modo: simple
-```
-
-Haz commit y súbelo a `origin`. El flujo lo lee de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Modo: simple`; si añade un motivo, corrígelo antes de pedir una tarea.
+Con el paquete [instalado](#instalación), lanza `/setup-simple-mode`. Deja en `staging` el fichero `.delivery-workflow.yml` con la línea `modo: simple` y lo sube a `origin`; si falta `staging`, pregunta si la crea desde la rama por defecto. El flujo lee el fichero de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Modo: simple`; si añade un motivo, corrígelo antes de pedir una tarea.
 
 En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida) y deja solo el merge commit. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits.
 
@@ -109,7 +103,7 @@ En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una re
 - **Cambios:** escribe «La PR pide cambios» y descríbelos en el mismo mensaje, en comentarios de la pull request o en los dos. El flujo corrige en la misma pull request. Resuelve los hilos atendidos.
 - **Fusión:** con merge commit, para que `staging` y `main` no diverjan. La issue se cierra.
 
-Sin el fichero, el modo es equipo. Un cambio posterior a la fusión va en una issue nueva.
+Sin el fichero, el modo es equipo: para volver a él, pide a `/setup-simple-mode` que lo quite. Un cambio posterior a la fusión va en una issue nueva.
 
 ## Uso
 
