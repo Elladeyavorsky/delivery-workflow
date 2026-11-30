@@ -1,20 +1,22 @@
-name: Discord PR notification trigger
+name: "Discord: capture confirmation"
 
 on:
-  pull_request:
-    branches: [staging]
-    types: [opened, review_requested, ready_for_review]
+  issue_comment:
+    types: [created, edited]
 
 permissions: {}
 
 jobs:
   capture:
+    if: >-
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/discord-map ')
     runs-on: ubuntu-latest
     steps:
-      # Solo se guarda el número; el emisor verificará la PR antes de usar secretos.
+      # El comentario es no confiable: solo se entrega el número de PR al emisor protegido.
       - name: Save PR number
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.issue.number }}
         run: |
           mkdir -p pr-event
           printf '%s' "$PR_NUMBER" > pr-event/pr-number

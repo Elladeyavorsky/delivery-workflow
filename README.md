@@ -1,157 +1,115 @@
 # delivery-workflow
 
-Paquete [APM](https://github.com/microsoft/apm) para **Claude Code, Cursor y Codex** que lleva una tarea de GitHub desde la idea hasta la revisión, sin salir del chat del agente.
+Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una tarea desde la idea hasta la revisión en el forge de tu proyecto, sin salir del chat del agente.
 
 ## Qué hace
 
 1. **Piensa la tarea contigo** con preguntas, cada una con su respuesta recomendada.
-2. **La deja escrita en GitHub:** issue con etiqueta, rama, commit `chore: open #N` y pull request en draft.
+2. **La deja escrita en el forge:** issue con etiqueta, rama, commit `chore: open #N` y pull request en draft.
 3. **Escribe la spec, el plan y las tasks** en la propia issue.
-4. **La implementa en hasta nueve rondas** de código, tests y revisión de la documentación. Cada ronda deja un comentario en la issue.
+4. **La implementa en hasta nueve rondas** de código y tests, y comprueba la documentación al cerrar el bloque. Cada ronda y cada cierre dejan un comentario en la issue.
 5. **La cierra** con el commit final, el push y la petición de revisión.
 6. **Si la revisión pide cambios**, escribe spec, plan y tasks en un comentario de la misma issue y repite el ciclo.
 
-Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda.
+Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Cada proyecto puede añadir una [revisión automática de PR](#revisión-automática-de-pr) que comenta cada PR al salir de draft o al abrirse ya lista.
-
-## Avisos opcionales de PR en Discord
-
-Un proyecto puede activar los [workflows de aviso](docs/DISCORD-PR-NOTIFICATIONS.md) para sus PR hacia `staging`. APM no los instala y los agentes no intervienen. Cuando la PR tiene al menos dos revisores solicitados, el bot la publica en Discord aunque no conozca sus cuentas: muestra los logins de GitHub y menciona solo a quienes pueda verificar.
-
-Si falta una mención, el autor de la PR o un miembro autorizado del repositorio puede escribir **en un comentario de esa PR**:
-
-```text
-/discord-map LOGIN_GITHUB ID_DISCORD
-```
-
-Sustituye `LOGIN_GITHUB` por el login de un revisor solicitado y `ID_DISCORD` por su ID numérico. Para copiarlo, activa el modo desarrollador de Discord, abre el menú de esa persona y elige «Copiar ID de usuario». El workflow comprueba que el login sea revisor y que el ID pertenezca al servidor; después guarda la relación cifrada durante 48 horas y envía una mención adicional solo a esa persona. El comentario es visible en la PR: escribe únicamente el login y el ID, nunca el token del bot.
-
-El comentario es opcional. Si alguien no está en Discord o nadie confirma la relación, la revisión en GitHub y el aviso de la PR continúan sin esa mención.
-
-## Revisión automática de PR
-
-Un proyecto puede activar una primera revisión de cada pull request. Cuando la PR sale de draft o se abre ya lista, el workflow `review.yml` lanza `anthropics/claude-code-action` con la skill `review-pr`. El bot `claude[bot]` publica un comentario en español que empieza por `## Revisión automática`: comprueba que la PR hace lo que pide la issue enlazada con `Closes #N`, busca fallos en el código y lo compara con lo que ya hay en el proyecto. Solo comenta: no aprueba ni pide cambios. Cada salida de draft deja un comentario nuevo.
-
-Puesta en marcha, una vez por proyecto:
-
-1. Copia la plantilla `review.yml` de la skill en `.github/workflows/` y haz commit. Después de `apm install` está en `.claude/skills/review-pr/assets/review.yml` (Claude Code) o en `.agents/skills/review-pr/assets/review.yml` (Cursor y Codex).
-2. Añade el secreto `ANTHROPIC_API_KEY` al repositorio, en *Settings › Secrets and variables › Actions*, con tu clave de Anthropic.
-3. Instala la [Claude GitHub App](https://github.com/apps/claude) en el repositorio.
-
-Las PR que llegan desde un fork no se revisan: el job aparece como saltado y la ejecución no falla. El workflow usa `pull_request` y no `pull_request_target`, así que una ejecución con código ajeno nunca recibe los secretos.
-
-El workflow descarga la skill de la rama `main` de este repositorio, que solo cambia en cada versión. Para usar la misma versión que tienes instalada, cambia ese `ref: main` por la etiqueta, por ejemplo `ref: v0.5.0`. `anthropics/claude-code-action` va fijada a `@v1`; si prefieres un SHA, sustitúyela por el de la versión que quieras.
+Puedes configurar el simple mode en [este apartado](#simple-mode).
 
 ## Requisitos
 
-- Un proyecto con git y un remoto `origin` en GitHub en el que puedas escribir.
-- [GitHub CLI](https://cli.github.com) (`gh`), Node 20 o superior y APM. `gh` no necesita sesión.
-- **Un `.env` en la raíz del proyecto con tu token de GitHub**, y `.env` en `.gitignore`. Sin eso, el flujo no arranca.
+- Un proyecto con git y un remoto `origin` en un forge compatible, GitHub o [GitLab](docs/GITLAB.md), en el que puedas escribir.
+- APM y Node 24 o superior. En GitHub, además, [GitHub CLI](https://cli.github.com) (`gh`), que no necesita sesión.
+- Uno de estos agentes: opencode (1.x o 2.x), Claude Code, Cursor o Codex.
+- Un `.env` en la raíz del proyecto con el token de tu forge ([GitHub](#el-token-de-github) o [GitLab](docs/GITLAB.md#token-y-forge)). Sin eso, el flujo no arranca.
 
-## El token de GitHub
+## Instalación
 
-El flujo de entrega que ejecutan los agentes en GitHub (issues, pull requests, etiquetas, revisiones) usa el token del `.env`; la sesión de `gh` y las variables de tu terminal no entran en el flujo. El aviso de Discord usa el `github.token` del workflow y los secretos del entorno protegido. Por eso no hace falta abrir tu herramienta desde la terminal: basta con que encuentre `gh` y `node`, y `/check-status` lo comprueba.
+### Preparar el equipo
 
-1. Crea un token **clásico** con el permiso `repo` en <https://github.com/settings/tokens/new?scopes=repo>. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
-2. En la raíz del proyecto, crea o abre el fichero `.env` con tu editor y añade esta línea, con tu token:
+Una sola vez. Elige tu sistema.
+
+**macOS y Linux:**
+
+```bash
+brew install gh node apm          # sin Homebrew: curl -sSL https://aka.ms/apm-unix | sh
+```
+
+**Windows:** los scripts del paquete son de `bash`, así que hace falta un entorno de tipo Unix.
+
+- **WSL (recomendada, vale para todos los agentes).** En PowerShell como administrador, `wsl --install`, y reinicia. Abre **Ubuntu**, clona el proyecto dentro de WSL (por ejemplo, en `~/proyectos`) e instala las herramientas. Después sigue desde [Instalar el paquete](#instalar-el-paquete) y abre tu agente desde la terminal de Ubuntu (por ejemplo, con `opencode`; con `cursor .`, Cursor abre el proyecto conectado a WSL). El `.env` va en la raíz del proyecto, dentro de WSL.
+
+  ```bash
+  sudo apt update && sudo apt install -y gh
+  curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+  source ~/.bashrc && nvm install 24      # el Node de apt puede ser demasiado antiguo
+  curl -sSL https://aka.ms/apm-unix | sh
+  ```
+
+- **Git Bash (para agentes que lanzan sus comandos con él).** Instala [Git for Windows](https://git-scm.com/download/win), que trae Git Bash. Instala en PowerShell las herramientas. Después abre **Git Bash** y sigue desde [Instalar el paquete](#instalar-el-paquete).
+
+  ```powershell
+  winget install --id GitHub.cli
+  winget install --id OpenJS.NodeJS.LTS     # comprueba con `node -v` que es 24 o superior
+  winget install --id Microsoft.APM --exact --source winget
+  ```
+
+### Instalar el paquete
+
+Desde la raíz del proyecto en el que vas a usar el flujo. Para cambiar delivery-workflow, sigue [Trabajar en este repositorio](CONTRIBUTING.md#trabajar-en-este-repositorio). En `--target` pon tu agente: `opencode`, `claude`, `cursor`, `codex` o varios separados por comas.
+
+```bash
+apm install venturars/delivery-workflow --target opencode
+```
+
+Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin publicar. Para una versión publicada, añade `#` y la etiqueta de la [última release](https://github.com/venturars/delivery-workflow/releases/latest) al nombre del paquete.
+
+Haz commit de `apm.yml` y `apm.lock.yaml`. Las skills quedan en la carpeta que APM crea para tu agente. Con opencode, las skills van en `.agents/skills/`, los agentes en `.opencode/agents/` y APM escribe `opencode.json`.
+
+**Con opencode**, ejecuta `/configure-models` antes de usar el flujo y después de cada `apm install` o `apm update`: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar.
+
+### El fichero `.env`
+
+El token de tu forge va en el fichero `.env`, en la raíz del proyecto. Añádelo a `.gitignore` (`echo .env >> .gitignore`): sin eso, el flujo no usa el token. El `.env` se queda en tu equipo: no lo subas al repositorio. El push sigue usando tus credenciales de git. [`.env.example`](.env.example) trae todas las variables que el paquete lee de ese fichero.
+
+### El token de GitHub
+
+Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, pull requests, etiquetas, revisiones). La sesión de `gh` y las variables de tu terminal no entran en el flujo, así que no hace falta abrir tu herramienta desde la terminal: basta con que encuentre `gh` y `node`, y `/check-status` lo comprueba.
+
+1. Crea un token **clásico** con los permisos `repo` y `read:org` en <https://github.com/settings/tokens/new?scopes=repo,read:org>. Sin `read:org`, GitHub CLI no deja editar una pull request, y eso incluye enlazarla con su issue, ni leer sus revisores. Que sea de tu cuenta: todo lo que haga el flujo aparecerá a tu nombre. Los tokens *fine-grained* no sirven en repositorios personales de otra persona.
+2. Añade al `.env` esta línea, con tu token:
 
    ```
    GITHUB_TOKEN=ghp_tu_token
    ```
 
-3. Comprueba que `.env` está en `.gitignore`. Si no, añádelo: `echo .env >> .gitignore`.
+### GitLab
 
-Cada persona tiene su propio `.env` con su propio token. El `.env` se queda en tu equipo: no lo subas al repositorio. El push sigue usando tus credenciales de git.
+Para usar el flujo con GitLab, sigue [docs/GITLAB.md](docs/GITLAB.md): requisitos, token y diferencias con GitHub.
 
-## Instalación en macOS y Linux
+## Simple mode
 
-1. Prepara el equipo, una sola vez:
+Para un proyecto de una sola persona: trabajas en `staging`, una tarea cada vez, sin ramas de tarea, draft ni revisores.
 
-   ```bash
-   brew install gh node apm          # sin Homebrew: curl -sSL https://aka.ms/apm-unix | sh
-   ```
+### Configurar antes de empezar
 
-2. Instala el paquete desde la raíz del proyecto. En `--target` pon tu herramienta: `claude`, `cursor`, `codex` o varias separadas por comas.
+Con el paquete [instalado](#instalación), lanza `/setup-simple-mode`. Deja en `staging` el fichero `.delivery-workflow.yml` con la línea `mode: simple` y lo sube a `origin`; si falta `staging`, pregunta si la crea desde la rama por defecto. El flujo lee el fichero de `origin/staging`, así que da igual la rama en la que estés. `/check-status` tiene que decir `Mode: simple`; si añade un motivo, corrígelo antes de pedir una tarea.
 
-   ```bash
-   apm install venturars/delivery-workflow#v0.1.0 --target claude
-   ```
+En los ajustes del repositorio, impide que se borre `staging` (en GitHub, una regla de rama con «Restrict deletions»; en GitLab, una rama protegida) y deja solo el merge commit. Al fusionar, GitHub ofrece borrar la rama, y el ajuste «Automatically delete head branches» la borra solo. No exijas pull request para subir a `staging`: el flujo sube ahí sus commits.
 
-   Mientras no exista `v0.1.0`, usa `#staging`.
+### Cómo funciona
 
-3. Haz commit de `apm.yml` y `apm.lock.yaml`.
+- **Una tarea cada vez:** con la pull request de `staging` a `main` abierta, el flujo no empieza otra.
+- **Pull request:** sin draft ni revisores. Fusiónala cuando el flujo diga que está lista.
+- **Cambios:** escribe «La PR pide cambios» y descríbelos en el mismo mensaje, en comentarios de la pull request o en los dos. El flujo corrige en la misma pull request. Resuelve los hilos atendidos.
+- **Fusión:** con merge commit, para que `staging` y `main` no diverjan. La issue se cierra.
 
-4. Crea el `.env` con tu token, como explica [El token de GitHub](#el-token-de-github).
-
-5. (Opcional) Elige el modelo de cada agente con `/configure-models`, según se describe en [Modelos de los agentes](#modelos-de-los-agentes). Repítelo después de cada `apm install` o `apm update`.
-
-6. (Opcional) Configura Context7 con `/setup-context7`, según se describe en [Context7](#context7).
-
-## Context7
-
-[Context7](https://context7.com) da a los agentes la documentación actual y de la versión concreta de cada librería, para que no escriban código para versiones antiguas.
-
-`/setup-context7` lee las dependencias de tu proyecto (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`), en la raíz y en cualquier subcarpeta. En un repositorio git los busca con `git ls-files`, así que respeta `.gitignore` (sin `node_modules` ni `dist`) y no tiene límite de profundidad; sin git recorre hasta 3 niveles. Propone todas salvo los tipos y las utilidades de build, y pide confirmación una sola vez: quita las que no quieras. Después escribe el MCP en `.cursor/mcp.json`, `.mcp.json` o `.codex/config.toml`, según tus herramientas, sin tocar otros MCP, y deja una regla con tus librerías en `AGENTS.md` o `CLAUDE.md`.
-
-**La clave es opcional.** Context7 funciona sin ella, con un límite menor de peticiones. Si quieres más, crea una clave gratis en context7.com/dashboard y añádela a tu `.env`, junto al token de GitHub:
-
-```dotenv
-CONTEXT7_API_KEY=tu-clave
-```
-
-Los editores no leen el `.env` solos. Antes de abrir el editor, cárgalo en la terminal y ábrelo desde ahí:
-
-```bash
-set -a; source .env; set +a
-cursor .      # o claude, o codex
-```
-
-## Modelos de los agentes
-
-Cada agente puede ejecutarse con un modelo acorde a su tarea (uno de mayor capacidad para el que redacta la especificación y uno ligero para el que lanza un script), y cada persona dispone de una suscripción distinta. Por ello el modelo no se incluye en el paquete. Es un paso opcional: tras `apm install`, ejecuta `/configure-models` en el chat. La skill detecta los modelos disponibles en tu cuenta, propone uno por agente indicando el motivo y solicita confirmación una sola vez para aceptarlos o cambiar alguno.
-
-Compatible con **Cursor, Claude Code y Codex**. Qué tener en cuenta:
-
-- `apm install` y `apm update` eliminan la línea `model` de los agentes: vuelve a ejecutar `/configure-models`, que conserva tus elecciones anteriores. `check-status` lo señala con `Modelos: desincronizado`.
-- La línea `model` es personal: no la incluyas en los commits.
-
-Funcionamiento, cambio de modelo y verificación en cada herramienta: [docs/MODELS.md](docs/MODELS.md).
-
-## Instalación en Windows
-
-Los scripts del paquete son de `bash`, así que en Windows hacen falta una terminal y un entorno de tipo Unix. Elige una opción.
-
-### Opción A: WSL (recomendada, vale para las tres herramientas)
-
-1. En PowerShell como administrador: `wsl --install`, y reinicia.
-2. Abre **Ubuntu**, clona el proyecto dentro de WSL (por ejemplo, en `~/proyectos`) y sigue [Instalación en macOS y Linux](#instalación-en-macos-y-linux). Sin Homebrew:
-
-   ```bash
-   sudo apt update && sudo apt install -y gh
-   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-   source ~/.bashrc && nvm install 22      # el Node de apt puede ser anterior a 20
-   curl -sSL https://aka.ms/apm-unix | sh
-   ```
-
-3. Abre la herramienta desde la terminal de Ubuntu: `claude`, `codex` o `cursor .` (Cursor abre el proyecto conectado a WSL). El `.env` va en la raíz del proyecto, dentro de WSL.
-
-### Opción B: Git Bash (solo Claude Code)
-
-1. Instala [Git for Windows](https://git-scm.com/download/win), que trae Git Bash. Claude Code lo usa para lanzar comandos.
-2. En PowerShell:
-
-   ```powershell
-   winget install --id GitHub.cli
-   winget install --id OpenJS.NodeJS.LTS
-   winget install --id Microsoft.APM --exact --source winget
-   ```
-
-3. Abre **Git Bash** y sigue los pasos de [Instalación en macOS y Linux](#instalación-en-macos-y-linux) desde el paso 2.
+Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setup-simple-mode` que lo quite. Un cambio posterior a la fusión va en una issue nueva.
 
 ## Uso
 
-Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras:
+Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
+
+Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
 
 | Pide | Qué pasa |
 |---|---|
@@ -166,41 +124,53 @@ Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y
 
 **Rama base:** `GIT_WORKFLOW_BASE` si está definida, si no `staging` si existe, y si no la rama por defecto.
 
+**Cierre de la issue:** la pull request lleva `Closes #N`, y la issue se cierra cuando se fusiona en la rama por defecto del repositorio. Si la rama base es otra, como `staging` con `main` por defecto, fusionar en ella deja la issue abierta. La cierra una pull request hacia la rama por defecto que lleve esa línea, o una persona a mano.
+
 La prosa de issues, spec, pull requests y documentación del ciclo sigue la skill `say-it-straight` (español declarativo); los commits siguen en inglés con `commit-changes`.
 
-## Permisos
+### Trabajo en equipo
 
-La primera vez que el flujo lanza `bash`, `node`, `git` o `gh`, la herramienta pide permiso. En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, solo en proyectos en los que confíes:
+- **Una persona por issue.** Una sola persona lleva cada issue de principio a fin. Dos personas no trabajan juntas en la misma.
+- **Identidad personal.** Cada persona usa su propio token en su [`.env`](#el-fichero-env). En el forge, el flujo actúa con esa cuenta, no con una de servicio ni con un bot.
+- **Resultados según la herramienta.** La misma tarea puede dar resultados distintos en Claude Code, Cursor, Codex y opencode. Es lo esperado.
+- **Documentos del proyecto.** Los aporta el proyecto y los agentes leen los que existan. Si falta `docs/ARCHITECTURE.md`, `concept-developer` lo crea desde una plantilla al escribir la spec; lo que no puede deducir queda como hueco y el flujo pregunta.
+
+### Permisos
+
+Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar, y el paquete no trae configuración de sandbox para opencode: úsalo solo en proyectos en los que confíes.
+
+En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, solo en proyectos en los que confíes:
 
 ```json
 { "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
 ```
 
+## Recomendado
+
+Tras instalar, estos pasos mejoran el resultado.
+
+- **Modelos de los agentes:** `/configure-models` elige el modelo de cada agente según tu suscripción, para no usar uno que no te conviene. `apm install` y `apm update` borran la línea `model` de los agentes: repite el comando después. Ver [docs/MODELS.md](docs/MODELS.md).
+- **Documentación de las dependencias:** para que los agentes lean la documentación de la versión que usas y no escriban código para versiones antiguas. Elige uno de estos dos canales, porque solo puede haber uno activo ([comparación de los canales](docs/DEPENDENCY-DOCS.md#canales-de-documentación)):
+  - **RAG local (recomendado):** `/setup-docs-rag`. Tus consultas no salen de tu ordenador. Necesita Docker, Ollama y `uv` (en Windows con opencode, también `bash`: WSL o Git Bash). Ver [docs/RAG-LOCAL.md](docs/RAG-LOCAL.md).
+  - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
+- **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
+- **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+
+En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-context7` para que cargue el MCP.
+
+**Opcional:** los avisos de PR en Discord solo funcionan en GitHub y están apagados por defecto. `/setup-discord-notifications` los activa y necesita un token con permiso de administración sobre el repositorio. Ver [docs/DISCORD-PR-NOTIFICATIONS.md](docs/DISCORD-PR-NOTIFICATIONS.md).
+
 ## Actualizar y desinstalar
 
-- **Actualizar:** cambia la versión en `apm.yml` (por ejemplo, `#v0.2.0`), lanza `apm install` y haz commit.
+- **Actualizar:** `apm update` y haz commit de `apm.yml` y `apm.lock.yaml`. En opencode, repite además el paso de [Instalar el paquete](#instalar-el-paquete).
 - **Desinstalar:** `apm uninstall venturars/delivery-workflow`. El `.env` es tuyo: bórralo o déjalo.
-
-## Trabajar en este repositorio
-
-Para cambiar delivery-workflow, instala antes el propio paquete con APM. Así tienes los agentes y las skills del flujo (`/delivery-workflow`, `/check-status`, `say-it-straight`…) y trabajas en este repositorio con la misma herramienta que lo usa.
-
-1. Clona el repositorio y entra en su raíz.
-2. Instala el paquete para tu herramienta (`claude`, `cursor`, `codex` o varias separadas por comas):
-
-   ```bash
-   apm install --target claude
-   ```
-
-3. Crea el `.env` con tu token, como explica [El token de GitHub](#el-token-de-github).
-4. Abre tu herramienta en la raíz y llama a `/delivery-workflow` (en Codex, `$delivery-workflow`) para abrir la issue, la rama y la pull request de tu cambio.
-
-`apm install` genera `apm_modules/`, `apm.lock.yaml` y los directorios de tu herramienta. No los edites a mano. Las normas del cambio (issues, ramas, commits y pull requests) están en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Más información
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): cómo proponer un cambio: issues, ramas, commits y pull requests.
+- [CONTRIBUTING.md](CONTRIBUTING.md): cómo proponer un cambio y cómo trabajar en este repositorio.
+- [docs/MAINTENANCE.md](docs/MAINTENANCE.md): cómo se prueba y se publica una versión.
 - [CHANGES.md](CHANGES.md): de dónde sale el paquete y qué cambia respecto al original.
-- [docs/MODELS.md](docs/MODELS.md): criterio de elección del modelo de cada agente y motivo por el que no se versiona.
-- [docs/MAINTENANCE.md](docs/MAINTENANCE.md): tests, prueba en un repositorio desechable y cómo publicar una versión.
 - [GLOSSARY.md](GLOSSARY.md): vocabulario del flujo.
+- [docs/](docs/): el resto de la documentación.
+
+El paquete tiene licencia Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).

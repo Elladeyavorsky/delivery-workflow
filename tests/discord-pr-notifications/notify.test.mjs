@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { buildMessage, notifyReviewers, resolveReviewers } from '../../.github/actions/discord-pr-notifications/notify.mjs';
 import { readRelations, writeRelations } from '../../.github/actions/discord-pr-notifications/state.mjs';
+import { ACTION_COPIES, INVALID_BASE_BRANCHES, VALID_BASE_BRANCHES } from './base-branches.mjs';
 
 const secret = randomBytes(32).toString('base64');
 const aliceId = '123456789012345678';
 const bobId = '223456789012345678';
 const carolId = '323456789012345678';
 const reviewers = [{ login: 'alice', id: 101 }, { login: 'bob', id: 202 }];
+const notifierCopies = await Promise.all(ACTION_COPIES.map((directory) => import(new URL('notify.mjs', directory))));
 
 function mappingComment(login, discordId) {
   return {
@@ -510,6 +512,79 @@ test('avisa del estado incierto si Discord acepta pero falla el registro', async
   assert.equal(messages, 1);
 });
 
+test('publica con un solo revisor cuando el mínimo es uno', async (t) => {
+  const { config, pr } = setup(t);
+  config.minimumReviewers = 1;
+  pr.requested_reviewers = [reviewers[0]];
+  const comments = [];
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/pulls/40')) return response(pr);
+    if (url.includes('/issues/40/comments?')) return response(comments);
+    if (url.includes('/members/search?')) return response([{ user: { username: 'alice', id: aliceId } }]);
+    if (url.includes('/messages')) {
+      posts.push(JSON.parse(options.body));
+      return response({ id: '999999999999999999' });
+    }
+    if (url.endsWith('/issues/40/comments') && options.method === 'POST') {
+      comments.push({ id: 77, body: JSON.parse(options.body).body });
+      return response(comments[0], 201);
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  assert.equal(await notifyReviewers(config), 'notified');
+  assert.deepEqual(posts[0].allowed_mentions.users, [aliceId]);
+  assert.match(posts[0].content, /alice/);
+  await assert.rejects(notifyReviewers({ ...config, minimumReviewers: 2 }), /distinct reviewers/);
+});
+
+test('vuelve a publicar tras cambios pedidos y no en un push posterior sin otro pedido', async (t) => {
+  const { config, pr } = setup(t);
+  const headA = 'a'.repeat(40);
+  const headB = 'b'.repeat(40);
+  const headC = 'c'.repeat(40);
+  pr.head = { sha: headA };
+  const comments = [];
+  const posts = [];
+  let reviews = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.includes('/pulls/40/reviews')) return response(reviews);
+    if (url.endsWith('/pulls/40')) return response(pr);
+    if (url.includes('/issues/40/comments?')) return response(comments);
+    if (url.includes('/members/search?')) {
+      const login = new URL(url).searchParams.get('query');
+      return response([{ user: { username: login, id: login === 'alice' ? aliceId : bobId } }]);
+    }
+    if (url.includes('/messages')) {
+      posts.push(JSON.parse(options.body));
+      return response({ id: '999999999999999999' });
+    }
+    if (url.endsWith('/issues/40/comments') && options.method === 'POST') {
+      comments.push({ id: 77, body: JSON.parse(options.body).body, updated_at: new Date().toISOString() });
+      return response(comments[0], 201);
+    }
+    if (url.endsWith('/issues/comments/77') && options.method === 'PATCH') {
+      comments[0].body = JSON.parse(options.body).body;
+      comments[0].updated_at = new Date().toISOString();
+      return response(comments[0]);
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  assert.equal(await notifyReviewers(config), 'notified');
+  pr.head.sha = headB;
+  assert.equal(await notifyReviewers(config), 'already-notified');
+  reviews = [{ state: 'CHANGES_REQUESTED', submitted_at: new Date(Date.now() + 60_000).toISOString() }];
+  assert.equal(await notifyReviewers(config), 'notified');
+  assert.match(posts[1].content, /Actualización tras cambios pedidos/);
+  assert.match(posts[1].content, /alice/);
+  assert.match(posts[1].content, /bob/);
+  assert.notEqual(posts[0].nonce, posts[1].nonce);
+  reviews = [{ state: 'CHANGES_REQUESTED', submitted_at: '2020-01-01T00:00:00.000Z' }];
+  pr.head.sha = headC;
+  assert.equal(await notifyReviewers(config), 'already-notified');
+  assert.equal(posts.length, 2);
+});
+
 test('rechaza configuración incompleta antes de consultar GitHub o Discord', async (t) => {
   const { config } = setup(t);
   let requests = 0;
@@ -519,6 +594,127 @@ test('rechaza configuración incompleta antes de consultar GitHub o Discord', as
     { guildId: '' }, { channelId: '' }, { relationsFile: '' },
   ]) {
     await assert.rejects(notifyReviewers({ ...config, ...change }), /configuration is incomplete/);
+  }
+  assert.equal(requests, 0);
+});
+
+test('registra en el log el login y el motivo de una mención fallida', async (t) => {
+  const { config, pr } = setup(t);
+  pr.requested_reviewers = [reviewers[0], { login: 'ChangVictor', id: 303 }];
+  config.botToken = 'known-bot-token';
+  config.userMap = JSON.stringify({ alice: aliceId });
+  const comments = [];
+  const posts = [];
+  const warnings = [];
+  const logs = [];
+  t.mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')); });
+  t.mock.method(console, 'log', (...args) => { logs.push(args.join(' ')); });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/pulls/40')) return response(pr);
+    if (url.includes('/issues/40/comments?')) return response(comments);
+    if (url.includes('/guilds/111111111111111111/members/') && !url.includes('/search?')) {
+      return response({ user: { id: url.split('/').at(-1) } });
+    }
+    if (url.includes('/members/search?')) return response([]);
+    if (url.endsWith('/channels/222222222222222222/messages')) {
+      posts.push(JSON.parse(options.body));
+      return response({ id: '999999999999999999' });
+    }
+    if (url.endsWith('/issues/40/comments') && options.method === 'POST') {
+      comments.push({ id: 77, body: JSON.parse(options.body).body });
+      return response(comments[0], 201);
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  assert.equal(await notifyReviewers(config), 'notified');
+  assert.deepEqual(posts[0].allowed_mentions.users, [aliceId]);
+  assert.match(posts[0].content, /ChangVictor \(sin mención de Discord\)/);
+  assert.deepEqual(warnings, ['PR #40: no Discord mention for ChangVictor: no unique exact match']);
+  for (const line of [...warnings, ...logs]) {
+    assert.ok(!line.includes(aliceId), 'the log must not include the mapped Discord ID');
+    assert.ok(!line.includes(config.botToken), 'the log must not include the bot token');
+    assert.ok(!line.includes(config.userMap), 'the log must not include the user map');
+  }
+});
+
+test('no escribe avisos de mención cuando todos los revisores se resuelven', async (t) => {
+  const { config, pr } = setup(t);
+  const comments = [];
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')); });
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/pulls/40')) return response(pr);
+    if (url.includes('/issues/40/comments?')) return response(comments);
+    if (url.includes('/members/search?')) {
+      const login = new URL(url).searchParams.get('query');
+      return response([{ user: { username: login, id: login === 'alice' ? aliceId : bobId } }]);
+    }
+    if (url.endsWith('/channels/222222222222222222/messages')) {
+      return response({ id: '999999999999999999' });
+    }
+    if (url.endsWith('/issues/40/comments') && options.method === 'POST') {
+      comments.push({ id: 77, body: JSON.parse(options.body).body });
+      return response(comments[0], 201);
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  assert.equal(await notifyReviewers(config), 'notified');
+  assert.equal(console.warn.mock.callCount(), 0);
+  assert.deepEqual(warnings, []);
+});
+
+test('admite una rama base con barra', async (t) => {
+  const { config, pr } = setup(t);
+  let comments = [];
+  let posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/pulls/40')) return response(pr);
+    if (url.includes('/issues/40/comments?')) return response(comments);
+    if (url.includes('/members/search?')) {
+      const login = new URL(url).searchParams.get('query');
+      return response([{ user: { username: login, id: login === 'alice' ? aliceId : bobId } }]);
+    }
+    if (url.endsWith('/channels/222222222222222222/messages')) {
+      posts.push(JSON.parse(options.body));
+      return response({ id: '999999999999999999' });
+    }
+    if (url.endsWith('/issues/40/comments') && options.method === 'POST') {
+      comments.push({ id: 77, body: JSON.parse(options.body).body });
+      return response(comments[0], 201);
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  for (const notifier of notifierCopies) {
+    for (const base of VALID_BASE_BRANCHES) {
+      comments = [];
+      posts = [];
+      writeRelations(config.relationsFile, [], secret);
+      config.baseBranch = base;
+      pr.base.ref = base;
+      assert.equal(await notifier.notifyReviewers(config), 'notified', base);
+      assert.equal(posts.length, 1, base);
+      assert.deepEqual(posts[0].allowed_mentions.users, [aliceId, bobId], base);
+    }
+    // Hacia otra base no se publica.
+    posts = [];
+    comments = [];
+    config.baseBranch = 'release/1.0';
+    pr.base.ref = 'release/1.1';
+    await assert.rejects(notifier.notifyReviewers(config));
+    assert.equal(posts.length, 0);
+  }
+});
+
+test('rechaza una rama base no válida', async (t) => {
+  const { config } = setup(t);
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => { requests += 1; throw new Error('unexpected'); });
+  for (const notifier of notifierCopies) {
+    for (const baseBranch of INVALID_BASE_BRANCHES) {
+      await assert.rejects(notifier.notifyReviewers({ ...config, baseBranch }),
+        { message: 'Notification configuration is incomplete.' }, JSON.stringify(baseBranch) ?? 'ausente');
+    }
   }
   assert.equal(requests, 0);
 });

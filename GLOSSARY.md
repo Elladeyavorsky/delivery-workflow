@@ -12,7 +12,7 @@ _Evitar_: paso, fase, etapa
 Momento en que una entrevista afila la idea hasta que se puede dejar escrita.
 
 **Dejarla escrita**:
-Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo.
+Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En simple mode no hay rama nueva y la pull request no queda en draft.
 
 **Guardar un trozo**:
 Momento en que una parte del trabajo queda en un commit y en el remoto, a petición de la persona.
@@ -21,25 +21,46 @@ Momento en que una parte del trabajo queda en un commit y en el remoto, a petici
 Momento en que la pull request recibe revisores y sale de draft.
 
 **Cambios pedidos**:
-Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
+Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. En GitLab basta un hilo sin resolver de alguien distinto del autor. En simple mode es cuando la persona los pide en el chat. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
 
 **Revisión** (comentario):
 El comentario de la issue que empieza por `<!-- Revisión N -->` y lleva las plantillas de spec, plan y tasks de lo que pidió la persona revisora.
 
-**Revisión automática**:
-El comentario que `claude[bot]` publica en la pull request cuando sale de draft o se abre ya lista, y que empieza por `## Revisión automática`. Lo escribe la skill `review-pr` desde el workflow `review.yml` del proyecto. No aprueba ni pide cambios, y no alimenta «cambios pedidos».
-_Evitar_: revisión (a secas, es el comentario de la issue), code review
+**Cuenta aceptada**:
+La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuáles son lo dice la skill [`issue-spec`](.apm/skills/issue-spec/SKILL.md).
 
 **Otra pasada**:
-Momento en que la persona confirma que el ciclo vuelve a empezar después de que la novena ronda falle.
+Momento en que la persona confirma que el ciclo vuelve a empezar después de que falle la novena ronda o su cierre.
 
 **Solo git**:
-La forma de dejar la tarea escrita que para con la pull request en draft enlazada, sin ciclo, para trabajar a mano.
+La forma de dejar la tarea escrita que para con la pull request enlazada, sin ciclo, para trabajar a mano. La pull request queda en draft, salvo en simple mode.
+
+## Modos
+
+**Modo**:
+La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-workflow.yml` en `origin/staging`: team o simple.
+
+**Team mode**:
+El modo por defecto. Cada tarea tiene su rama de trabajo y su pull request, en draft hasta que sale a revisión.
+_Evitar_: team mode
+
+**Simple mode**:
+Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella.
+_Evitar_: modo simple, modo solo, modo individual, modo unipersonal
+
+## Forge
+
+**Forge**:
+El servicio donde viven las issues y las pull requests del proyecto: GitHub o GitLab.
+_Evitar_: proveedor, plataforma
+
+**Merge request**:
+El nombre que GitLab da a la pull request. El flujo dice pull request para los dos forges.
 
 ## Tarea
 
 **Tarea**:
-Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una rama de trabajo y una pull request.
+Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una pull request y, en team mode, una rama de trabajo.
 _Evitar_: ticket, historia
 
 **Tipo**:
@@ -47,7 +68,7 @@ La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `know
 _Evitar_: categoría
 
 **Etiqueta**:
-La marca de GitHub que lleva el nombre exacto del tipo, en la issue y en la pull request.
+La marca del forge que lleva el nombre exacto del tipo, en la issue y en la pull request.
 _Evitar_: label (en español), tag
 
 **Spec**:
@@ -66,22 +87,32 @@ _Evitar_: tareas (se confunde con la tarea), checklist
 Un dato que la spec necesita y que el proyecto no responde. Para el ciclo hasta que la persona lo contesta.
 _Evitar_: duda, TODO
 
+**Consulta legal**:
+Una duda de protección de datos que la guía `data-protection-guideline` no resuelve. La devuelven `concept-developer` o `concept-tester` con un id `CL-NN`, la responde `legal-advisor` en un comentario de la issue con su fuente, y lo que decide entra en la spec como requisito. Si no tiene respuesta, pasa a ser un hueco. No gasta ronda.
+_Evitar_: consulta jurídica, dictamen
+
 ## Ciclo
 
 **Ciclo**:
-La sucesión de rondas que convierte la spec en código comprobado. Lo abre `concept-developer` y termina cuando una ronda pasa o la novena falla.
+La sucesión de rondas y cierres que convierte la spec en código comprobado. Lo abre `concept-developer` y termina cuando un cierre pasa sin tasks pendientes o falla la novena ronda o su cierre.
 _Evitar_: bucle, pipeline
 
 **Ronda**:
-Una vuelta del ciclo: una task de código, sus tests y la comprobación de la documentación. Hay nueve como máximo.
+Una vuelta del ciclo: una task de código y sus tests. Hay nueve como máximo.
 _Evitar_: iteración, intento
 
 **Pasada**:
 Un ciclo completo de hasta nueve rondas. Una pasada nueva solo empieza con la confirmación de la persona.
 _Evitar_: ejecución, run
 
+**Bloque**:
+Las tasks de código de la issue, que se comprueban juntas contra la documentación.
+
+**Cierre del bloque**:
+Lo que sigue a la última task de código: `concept-developer` actualiza la documentación pendiente y `concept-tester` comprueba el bloque. Las observaciones de redacción se corrigen y se vuelven a comprobar una vez. No gasta ronda.
+
 **Veredicto**:
-Lo que concluye un tester en una ronda: pasa o falla, con las comprobaciones que fallaron.
+Lo que concluye un tester: pasa o falla, con las comprobaciones que fallaron. `concept-tester` puede concluir que pasa con observaciones de redacción.
 _Evitar_: resultado
 
 ## Piezas
@@ -98,12 +129,16 @@ _Evitar_: cambio, parte, chunk
 La rama de la que salen las ramas de trabajo y contra la que se abren las pull requests.
 _Evitar_: staging (cuando se habla en general), rama principal
 
+**Rama por defecto**:
+La rama que el repositorio tiene como predeterminada en el forge. Fusionar en ella una pull request con `Closes #N` cierra la issue. Puede ser la rama base u otra.
+_Evitar_: rama principal
+
 **Rama de trabajo**:
 La rama `número-tipo-descripcion` de una issue.
 _Evitar_: feature branch
 
 **Commit vacío**:
-El primer commit de una rama de trabajo, `chore: open #N`, que permite abrir la pull request antes de tener cambios.
+El primer commit de una tarea, `chore: open #N`, que permite abrir la pull request antes de tener cambios.
 _Evitar_: commit inicial
 
 **Entrevista**:
@@ -117,6 +152,12 @@ _Evitar_: ronda (es del ciclo)
 **Documentos que mandan**:
 Los ficheros de documentación del proyecto que el cambio tiene que obedecer y contra los que se compara el código.
 _Evitar_: referencias, fuentes
+
+**Mapa de capas**:
+El fichero `docs/ARCHITECTURE.md` del proyecto, que dice dónde va cada capa y qué reglas de fronteras comprueba.
+
+**Verificación de fronteras**:
+La comprobación automática de que los imports respetan las capas del mapa. La herramienta y el comando los elige cada proyecto y se anotan en `docs/ARCHITECTURE.md`.
 
 **Say it straight**:
 Skill del paquete que fija la prosa en español de issues, spec, PRs y docs: declarativa, sin relleno defensivo. No rige commits ni el chat del orquestador. **Fuera de esto** en una issue es alcance, no disclaimer.

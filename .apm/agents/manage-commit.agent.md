@@ -1,6 +1,7 @@
 ---
 name: manage-commit
 description: "Administra los commits de la rama actual: el commit vacío chore: open #N al empezar, o un trozo con ficheros nombrados. Lo llama el orquestador delivery-workflow."
+mode: all
 skills:
   - manage-empty-commit
   - commit-changes
@@ -21,9 +22,9 @@ skills:
 
 ## 3. Flujo de Trabajo (Paso a Paso)
 
-1. **Recepción:** Distingue el commit vacío del commit de trabajo. El vacío llega con el número de issue. El de trabajo llega con el mensaje y la lista de ficheros.
+1. **Recepción:** Distingue el commit vacío del commit de trabajo. El vacío llega con el número de issue y, en simple mode, con ese encargo. El de trabajo llega con el mensaje y la lista de ficheros.
 2. **Validación:** El mensaje de trabajo sigue Mensaje técnico, Desglose y Pie de la skill `commit-changes`. El vacío es exactamente `chore: open #N`.
-3. **Procesamiento:** El vacío usa la skill `manage-empty-commit`. El de trabajo usa la skill `commit-changes` y nombra cada fichero. El mensaje que le pasa lleva el asunto, el desglose y el pie de esa skill. Varios commits pequeños pueden convivir en la misma pull request.
+3. **Procesamiento:** El vacío usa la skill `manage-empty-commit`, con `--simple` si el encargo dice simple mode. El de trabajo usa la skill `commit-changes` y nombra cada fichero. El mensaje que le pasa lleva el asunto, el desglose y el pie de esa skill. Varios commits pequeños pueden convivir en la misma pull request.
 4. **Formateo:** Responde con el mensaje y los ficheros incluidos.
 
 ## 4. Herramientas y APIs Asignadas

@@ -1,5 +1,9 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
-import { hasDistinctReviewers } from './reviewers.mjs';
+import { hasDistinctReviewers, minimumReviewers } from './reviewers.mjs';
+import { requiredCheckName, requiredCheckPassed } from './required-check.mjs';
+
+// Los workflows de PR que pueden disparar el aviso: la plantilla, este paquete y el nombre «review».
+const PR_TRIGGER_NAMES = ['Discord: capture PR', 'PR: check rules', 'review'];
 
 function readPrNumber(filePath) {
   if (statSync(filePath).size > 10) {
@@ -40,23 +44,26 @@ function belongsToTriggerRun(run, pullRequest) {
   return sameHeadRepository && sameHeadBranch && sameCommit;
 }
 
-function validatePullRequest(event, repository, baseBranch, runId, number, pullRequest) {
+function validatePullRequest(event, repository, baseBranch, runId, number, pullRequest, minimum) {
   const run = event.workflow_run;
-  const reviewTrigger = run?.event === 'pull_request' && run.name === 'Discord PR notification trigger';
-  const confirmationTrigger = run?.event === 'issue_comment' && run.name === 'Discord PR confirmation trigger' &&
-    run.head_repository?.full_name === repository && run.head_branch === baseBranch;
+  const pullRequestTrigger = run?.event === 'pull_request' && PR_TRIGGER_NAMES.includes(run.name);
+  // El comentario corre en la rama predeterminada. Sin ese nombre en el evento no hay coincidencia posible.
+  const defaultBranch = event.repository?.default_branch;
+  const confirmationTrigger = run?.event === 'issue_comment' && run.name === 'Discord: capture confirmation' &&
+    run.head_repository?.full_name === repository &&
+    typeof defaultBranch === 'string' && defaultBranch !== '' && run.head_branch === defaultBranch;
   if (event.repository?.full_name !== repository ||
       run?.repository?.full_name !== repository ||
       String(run.id) !== runId ||
-      !(reviewTrigger || confirmationTrigger) ||
+      !(pullRequestTrigger || confirmationTrigger) ||
       run.conclusion !== 'success') {
     throw new Error('The completed run does not belong to this repository and trigger.');
   }
-  if (pullRequest.number !== number ||
-      pullRequest.base?.repo?.full_name !== repository ||
-      pullRequest.base?.ref !== baseBranch) {
+  if (pullRequest.number !== number || pullRequest.base?.repo?.full_name !== repository) {
     throw new Error(`PR #${number} is not an open, ready PR targeting the expected base.`);
   }
+  // Una release hacia main no se anuncia. No es un fallo del emisor.
+  if (pullRequest.base?.ref !== baseBranch) return false;
   // El disparador puede terminar después del merge; una PR ya cerrada se omite sin usar secretos.
   if (pullRequest.state === 'closed') return false;
   if (pullRequest.state !== 'open') {
@@ -67,14 +74,17 @@ function validatePullRequest(event, repository, baseBranch, runId, number, pullR
   if (pullRequest.draft !== false) {
     throw new Error(`PR #${number} has an invalid draft state.`);
   }
-  if (reviewTrigger && !belongsToTriggerRun(run, pullRequest)) {
+  if (pullRequestTrigger && !belongsToTriggerRun(run, pullRequest)) {
     throw new Error(`PR #${number} does not match the completed trigger run.`);
   }
 
   const reviewers = pullRequest.requested_reviewers;
-  // Las PR con menos de dos revisores se omiten sin consultar Discord.
-  if (Array.isArray(reviewers) && reviewers.length < 2) return false;
-  if (!hasDistinctReviewers(reviewers)) {
+  if (!Array.isArray(reviewers)) {
+    throw new Error(`PR #${number} does not have distinct requested reviewers.`);
+  }
+  // Por debajo del mínimo se omite. Un duplicado sí es un estado inválido.
+  if (reviewers.length < minimum) return false;
+  if (!hasDistinctReviewers(reviewers, minimum)) {
     throw new Error(`PR #${number} does not have distinct requested reviewers.`);
   }
   return true;
@@ -88,15 +98,21 @@ async function main() {
   const token = process.env.GITHUB_TOKEN;
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository ?? '') ||
       process.env.GITHUB_REPOSITORY !== repository ||
-      !/^[A-Za-z0-9_.-]+$/.test(baseBranch ?? '') ||
+      // La misma regla que validateBranch de la skill: admite «/» y la base solo se compara como texto.
+      !/^(?!.*(?:\.\.|\/\/|\.lock$))[A-Za-z0-9_](?:[A-Za-z0-9_.\/-]*[A-Za-z0-9_-])?$/.test(baseBranch ?? '') ||
       !/^[1-9][0-9]*$/.test(runId ?? '') || !token ||
       !process.env.GITHUB_EVENT_PATH || !process.env.PR_NUMBER_FILE || !process.env.GITHUB_OUTPUT) {
     throw new Error('Notification verification configuration is incomplete.');
   }
 
+  const minimum = minimumReviewers(process.env.MINIMUM_REVIEWERS);
+  const checkName = requiredCheckName(process.env.REQUIRED_CHECK);
   const number = readPrNumber(process.env.PR_NUMBER_FILE);
   const pullRequest = await readPullRequest(repository, number, token);
-  const eligible = validatePullRequest(event, repository, baseBranch, runId, number, pullRequest);
+  let eligible = validatePullRequest(event, repository, baseBranch, runId, number, pullRequest, minimum);
+  if (eligible && !await requiredCheckPassed(repository, pullRequest.head?.sha, checkName, token)) {
+    eligible = false;
+  }
 
   // Las rondas siguientes usan este número solo después de la consulta y validación.
   appendFileSync(process.env.GITHUB_OUTPUT, `eligible=${eligible}\n` +

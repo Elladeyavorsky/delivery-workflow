@@ -20,7 +20,11 @@
     },
     "concept-tester": {
       "tier": "standard",
-      "why": "Compara la documentación con el código en cada ronda: un modelo débil da falsos aprobados."
+      "why": "Compara la documentación con el código al cerrar cada bloque: un modelo débil da falsos aprobados."
+    },
+    "legal-advisor": {
+      "tier": "heavy",
+      "why": "Responde dudas legales con su fuente: una respuesta mal leída acaba como requisito en la spec."
     },
     "manage-issue": {
       "tier": "light",
@@ -40,6 +44,33 @@
     }
   },
   "tools": {
+    "opencode": {
+      "name": "opencode",
+      "agentsDir": ".opencode/agents",
+      "extension": "md",
+      "providers": true,
+      "stripSkills": true,
+      "patterns": {
+        "heavy": [
+          "/(.*/)?claude-[^/]*opus[^/]*$",
+          "/(.*/)?gpt-[\\d.]+-codex$",
+          "/(.*/)?gpt-[\\d.]+$",
+          "/(.*/)?claude-[^/]*sonnet[^/]*$"
+        ],
+        "standard": [
+          "/(.*/)?claude-[^/]*sonnet[^/]*$",
+          "/(.*/)?gpt-[\\d.]+-codex$",
+          "/(.*/)?gpt-[\\d.]+$",
+          "/(.*/)?claude-[^/]*opus[^/]*$"
+        ],
+        "light": [
+          "/(.*/)?claude-[^/]*haiku[^/]*$",
+          "/.*(^|[-_./])mini($|[-_.])",
+          "/(.*/)?gemini-[^/]*flash[^/]*$",
+          "/(.*/)?claude-[^/]*sonnet[^/]*$"
+        ]
+      }
+    },
     "cursor": {
       "name": "Cursor",
       "agentsDir": ".cursor/agents",
