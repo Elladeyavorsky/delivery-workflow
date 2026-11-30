@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-Así funciona el modo equipo, el de por defecto. Si lo prefieres, puedes configurar el simple mode en [este apartado](#simple-mode).
+Así funciona el team mode, el de por defecto. Si lo prefieres, puedes configurar el simple mode en [este apartado](#simple-mode).
 
 ## Requisitos
 
@@ -107,7 +107,7 @@ Sin el fichero, el modo es equipo: para volver a él, pide a `/setup-simple-mode
 
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto en modo equipo una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
+Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
 Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
 

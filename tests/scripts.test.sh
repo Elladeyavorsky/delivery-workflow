@@ -375,7 +375,7 @@ git switch -q main
 check "check-status dice simple mode desde main" bash -c "'$check_status' | grep -qx 'Modo: simple'"
 check "setup-simple-mode reset funciona" "$setup" reset
 check "setup-simple-mode reset borra el fichero de origin/staging" bash -c "! git cat-file -e origin/staging:.delivery-workflow.yml 2>/dev/null"
-check "check-status vuelve a modo equipo tras reset" bash -c "'$check_status' | grep -qx 'Modo: equipo'"
+check "check-status vuelve a team mode tras reset" bash -c "'$check_status' | grep -qx 'Modo: equipo'"
 check "setup-simple-mode reset sin fichero no hace nada" bash -c "'$setup' reset | grep -q 'El modo ya es equipo'"
 git remote set-head origin staging
 check "setup-simple-mode rechaza staging como rama por defecto" bash -c "! '$setup' apply 2>/dev/null"
