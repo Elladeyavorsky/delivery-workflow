@@ -29,6 +29,16 @@ El comentario de la issue que empieza por `<!-- Revisión N -->` y lleva las pla
 **Cuenta aceptada**:
 La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuáles son lo dice la skill [`issue-spec`](.apm/skills/issue-spec/SKILL.md).
 
+**Revisión de la pull request**:
+Lo que hace la skill [`review-pr`](.apm/skills/review-pr/SKILL.md) cuando la persona la pide: mira los checks, revisa el cambio, lo explica y la persona decide. No es un momento del orquestador ni el comentario de revisión de la issue.
+_Evitar_: code review, revisión automática
+
+**Rechazo**:
+El comentario que `/review-pr` publica con un check en rojo. Empieza por `## Revisión rechazada: checks en rojo` y nombra el commit.
+
+**Advertencia**:
+El comentario `## Advertencia de revisión` sobre un punto que se queda sin cambiar. No cuenta como cambio pedido.
+
 **Otra pasada**:
 Momento en que la persona confirma que el ciclo vuelve a empezar después de que falle la novena ronda o su cierre.
 

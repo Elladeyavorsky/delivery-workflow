@@ -223,7 +223,8 @@ export function createClient({ url, project, token }, { run = runCurl } = {}) {
   // Lo que venga de fuera pasa por aquí antes de mostrarse.
   const redact = (text) => String(text).split(token).join("[token]");
 
-  async function send(method, address, { body, headers = {} } = {}) {
+  // Con plain, una respuesta correcta se entrega como texto: así llega el log de un job.
+  async function send(method, address, { body, headers = {}, plain = false } = {}) {
     const folder = await mkdtemp(join(tmpdir(), "gitlab-"));
     try {
       const output = join(folder, "body");
@@ -248,13 +249,16 @@ export function createClient({ url, project, token }, { run = runCurl } = {}) {
       }
 
       const text = await readFile(output, "utf8").catch(() => "");
-      let data = null;
-      try {
-        data = text.trim() ? JSON.parse(text) : null;
-      } catch {
-        if (status >= 200 && status < 300) throw new GitLabError("GitLab no respondió JSON. Revisa GIT_WORKFLOW_FORGE_URL.");
-      }
       const ok = (status >= 200 && status < 300) || status === 304;
+      let data = null;
+      if (plain && ok) data = text;
+      else {
+        try {
+          data = text.trim() ? JSON.parse(text) : null;
+        } catch {
+          if (status >= 200 && status < 300) throw new GitLabError("GitLab no respondió JSON. Revisa GIT_WORKFLOW_FORGE_URL.");
+        }
+      }
       if (!ok) throw new GitLabError(redact(failure(status, data)), { status });
       return { status, headers: parseHeaders(await readFile(dump, "utf8").catch(() => "")), data };
     } finally {
@@ -269,7 +273,7 @@ export function createClient({ url, project, token }, { run = runCurl } = {}) {
     return `${url}/api/v4/${path}${suffix ? `?${suffix}` : ""}`;
   }
 
-  const request = (method, path, { query, body, headers } = {}) => send(method, address(path, query), { body, headers });
+  const request = (method, path, { query, body, headers, plain } = {}) => send(method, address(path, query), { body, headers, plain });
 
   // Recorre todas las páginas siguiendo x-next-page.
   async function paginate(path, query = {}) {

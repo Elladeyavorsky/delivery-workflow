@@ -166,12 +166,21 @@ function countHtmlComments(text) {
   return text.split("<!--").length - 1;
 }
 
+// El encabezado de un comentario de la skill review-pr sobre un punto que se queda sin cambiar.
+export const WARNING_HEADING = "## Advertencia de revisión";
+
+export function isWarning(body) {
+  return normalize(body ?? "").trim().split("\n")[0].trim() === WARNING_HEADING;
+}
+
 // Deja lo que puede llegar a un agente y apunta qué cuentas se omiten y cuáles llevaban texto oculto.
+// Una advertencia de la revisión no es un cambio pedido: no llega ni cuenta como omitida.
 export function screenNotes({ reviews = [], comments = [], lineComments = [] }, viewer, accepted = []) {
   const omitted = new Set();
   const hidden = new Set();
   const screen = (list) =>
     list.flatMap((item) => {
+      if (isWarning(item.body)) return [];
       if (!isTrusted(item, viewer, accepted)) {
         omitted.add(authorOf(item) || "(sin autor)");
         return [];

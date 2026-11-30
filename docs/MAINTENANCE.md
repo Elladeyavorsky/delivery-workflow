@@ -49,9 +49,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    Para Cursor, `--target cursor`; para Codex, `--target codex`. Para probar una copia local del paquete, pasa su ruta en vez de `venturars/…#staging`.
 
 3. Comprueba que están las piezas:
-   - **opencode:** `ls .agents/skills .opencode/agents` (31 skills y 9 subagentes) y `opencode.json` en la raíz.
-   - **Cursor:** `ls .agents/skills .cursor/agents` (31 skills y 9 subagentes).
-   - **Codex:** `ls .agents/skills .codex/agents` (31 skills y 9 subagentes `.toml`).
+   - **opencode:** `ls .agents/skills .opencode/agents` (32 skills y 9 subagentes) y `opencode.json` en la raíz.
+   - **Cursor:** `ls .agents/skills .cursor/agents` (32 skills y 9 subagentes).
+   - **Codex:** `ls .agents/skills .codex/agents` (32 skills y 9 subagentes `.toml`).
 
 4. Abre la herramienta, mejor desde el escritorio que desde la terminal: así se comprueba que no depende de las variables de la terminal. En Codex, acepta la confianza en el proyecto.
 
@@ -72,6 +72,20 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | Con la PR en `CHANGES_REQUESTED`, «la PR pide cambios» | Un comentario `<!-- Revisión 1 -->` con spec, plan y tasks en la misma issue y se repite el ciclo. |
 
    Compruébalo también fuera del chat: `git log --oneline`, `gh issue view 1 --comments` y `gh pr view --web`.
+
+   Para probar `/review-pr`, añade a `staging` un workflow que lance `npm test` en cada pull request, también en draft, y usa una pull request propia y otra de una segunda cuenta:
+
+   | Escribe | Tiene que pasar |
+   |---|---|
+   | `/review-pr N` en la pull request de otra persona, con un test roto | El chat nombra el check y explica cómo repararlo, sin revisar el código. La pull request queda en «Changes requested» con un texto que empieza por `## Revisión rechazada: checks en rojo`. Repetirlo no publica nada. |
+   | `/review-pr N` en tu pull request, con un test roto | Un comentario con el rechazo y la pull request en draft. Repetirlo no publica otro. |
+   | `/review-pr N` mientras corre el workflow, y en una pull request sin checks | Dice el motivo y para. No publica nada. |
+   | `/review-pr N` con los checks en verde y un fallo en el código | Cada punto lleva qué falla, por qué importa, ficheros, `fichero:línea` y arreglo. Pide la decisión punto por punto. |
+   | Deja un punto sin cambiar | Sugiere la advertencia y no la publica sin tu sí. Publicada, «la PR pide cambios» no la incluye. |
+   | Termina en team mode, como autora y como otra persona | Recomienda avisar a la otra parte. Como otra persona, ofrece antes el comentario de puntos. |
+   | Termina en simple mode con un cambio aceptado | Empieza «cambios pedidos» con ese punto. |
+
+   Repite las filas en un proyecto de GitLab con un pipeline.
 
    Para probar las consultas legales, añade a `docs/CONSTITUTION.md` la sección `## Datos personales` con sus cuatro campos rellenos ([Protección de datos](DATA-PROTECTION.md)) y ejecuta `apm install`, que escribe el MCP `eur-lex`. Después:
 

@@ -1,79 +1,354 @@
-import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import test from 'node:test';
+// La skill review-pr: estado de los checks, rechazo, comentarios, diff y logs en GitHub y en GitLab.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  REJECT_HEADING, formatStatus, githubForge, gitlabForge, overallState, projectOf, run,
+} from "../.apm/skills/review-pr/scripts/review-pr.mjs";
+import { createClient } from "../.apm/skills/review-pr/scripts/gitlab.mjs";
+import { run as issueSpec, screenNotes } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
 
-const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const skill = join(root, ".apm/skills/review-pr");
+const SHA = "a".repeat(40);
+const SECRET = `ghp_${"x".repeat(36)}`;
 
-const template = read('.apm/skills/review-pr/assets/review.yml');
-const skill = read('.apm/skills/review-pr/SKILL.md');
-const readme = read('README.md');
+const textFile = (text) => {
+  const path = join(mkdtempSync(join(tmpdir(), "review-pr-")), "texto.md");
+  writeFileSync(path, text);
+  return path;
+};
 
-// Sección del README desde su encabezado hasta el siguiente `## `.
-function section(markdown, heading) {
-  const start = markdown.indexOf(`\n## ${heading}\n`);
-  assert.notEqual(start, -1, `falta la sección «${heading}»`);
-  const rest = markdown.slice(start + 1);
-  const next = rest.indexOf('\n## ', 1);
-  return next === -1 ? rest : rest.slice(0, next);
+const ghCheck = (bucket, extra = {}) => ({
+  name: "tests", workflow: "CI", bucket, state: bucket.toUpperCase(),
+  link: "https://github.com/o/r/actions/runs/10/job/20", ...extra,
+});
+
+// Un gh simulado: contesta lo que lee la skill y anota lo que publica.
+function github({ pr = {}, checks = [ghCheck("fail")], viewer = "ada", fail = {}, log = "" } = {}) {
+  const published = [];
+  const item = {
+    number: 3, url: "https://github.com/o/r/pull/3", title: "Add notes", body: "Cambio.\n\nCloses #7",
+    author: { login: "bob" }, isDraft: false, state: "OPEN", headRefOid: SHA, baseRefName: "staging",
+    reviews: [], comments: [], ...pr,
+  };
+  const gh = async (args) => {
+    const order = `${args[0]} ${args[1]}`;
+    if (fail[order]) throw Object.assign(new Error("fallo"), { stderr: fail[order] });
+    if (order === "pr view") return JSON.stringify(item);
+    if (order === "api user") return JSON.stringify({ login: viewer });
+    if (order === "pr checks") return JSON.stringify(checks);
+    if (order === "run view") return log;
+    const file = args.indexOf("--body-file");
+    published.push({ order, args, body: file < 0 ? null : readFileSync(args[file + 1], "utf8") });
+    return "";
+  };
+  return { forge: githubForge(gh), published, item };
 }
 
-test('la plantilla no corre en drafts', () => {
-  assert.match(template, /^    if: .*github\.event\.pull_request\.draft == false/m);
+const reject = (forge, file = textFile("Arregla el test."), sha = SHA) => run(["reject", "3", "--sha", sha, file], { forge });
+
+test("el estado de los checks: rojo, en curso, sin ejecutar y verde", () => {
+  const state = (...states) => overallState(states.map((value) => ({ state: value })));
+  assert.equal(state("verde", "en curso", "rojo"), "rojo");
+  assert.equal(state("verde", "en curso"), "en curso");
+  assert.equal(state(), "sin ejecutar");
+  assert.equal(state("saltado"), "sin ejecutar");
+  assert.equal(state("saltado", "verde"), "verde");
 });
 
-test('la plantilla se salta las PR de un fork', () => {
-  assert.match(template, /^    if: .*github\.event\.pull_request\.head\.repo\.full_name == github\.repository/m);
+test("GitHub: solo deciden los checks de Actions y un cancelado es un fallo", async () => {
+  const external = { name: "externo", workflow: "", bucket: "fail", link: "https://ci.example" };
+  const green = await run(["status", "3"], { forge: github({ checks: [ghCheck("pass"), external] }).forge });
+  assert.match(green, /^Checks: verde$/m);
+  assert.match(green, /Otros checks, que no deciden:\n- rojo {2}externo/);
+  assert.match(green, /^Autoría: de otra persona \(bob\)$/m);
+  assert.match(green, /^Issues: #7$/m);
+  const cancelled = await run(["status", "3"], { forge: github({ checks: [ghCheck("cancel")] }).forge });
+  assert.match(cancelled, /^Checks: rojo$/m);
+  assert.match(cancelled, /- rojo {2}CI \/ tests {2}id=20/);
 });
 
-test('la plantilla cumple los límites', () => {
-  // Disparador: pull_request con ready_for_review y opened.
-  assert.match(template, /^on:\n  pull_request:\n    types: \[([^\]]+)\]/m);
-  const types = template.match(/^    types: \[([^\]]+)\]/m)[1].split(',').map((t) => t.trim()).sort();
-  assert.deepEqual(types, ['opened', 'ready_for_review']);
-  assert.doesNotMatch(template, /pull_request_target/);
+test("GitHub: una pull request sin checks está sin ejecutar", async () => {
+  const { forge } = github({ fail: { "pr checks": "no checks reported on the 'x' branch" } });
+  assert.match(await run(["status", "3"], { forge }), /^Checks: sin ejecutar$/m);
+  const broken = github({ fail: { "pr checks": "HTTP 401: Bad credentials" } });
+  await assert.rejects(run(["status", "3"], { forge: broken.forge }), /Bad credentials/);
+});
 
-  // Secreto de Anthropic.
-  assert.match(template, /anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
+test("Escenario 1: rechaza la pull request de otra persona pidiendo cambios", async () => {
+  const { forge, published } = github();
+  assert.match(await reject(forge), /Quedan pedidos los cambios/);
+  assert.deepEqual(published.map((item) => item.order), ["pr review"]);
+  assert.ok(published[0].args.includes("--request-changes"));
+  assert.ok(published[0].body.startsWith(`${REJECT_HEADING}\n\nCommit: ${SHA}\n`));
+  assert.match(published[0].body, /- CI \/ tests: https:\/\/github\.com\/o\/r\/actions\/runs\/10\/job\/20/);
+  assert.match(published[0].body, /Arregla el test\./);
+});
 
-  // Permisos sin escritura de contenido.
-  const permissions = template.match(/^permissions:\n((?: {2}.+\n)+)/m);
-  assert.ok(permissions, 'falta el bloque permissions');
-  assert.match(permissions[1], /^  contents: read$/m);
-  assert.doesNotMatch(template, /contents: write/);
+test("Escenario 2: la pull request propia recibe el comentario y pasa a draft", async () => {
+  const { forge, published } = github({ viewer: "Bob" });
+  assert.match(await reject(forge), /pasada a draft/);
+  assert.deepEqual(published.map((item) => item.order), ["pr comment", "pr ready"]);
+  assert.ok(published[1].args.includes("--undo"));
+});
 
-  // Cada uses: lleva versión fija.
-  const uses = [...template.matchAll(/uses: (\S+)/g)].map((m) => m[1]);
-  assert.ok(uses.length > 0);
-  for (const ref of uses) {
-    assert.match(ref, /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@(?:v\d+(?:\.\d+){0,2}|[0-9a-f]{40})$/, `versión no fija: ${ref}`);
+test("CB-03: si no se puede pasar a draft, el comentario queda y se pide hacerlo a mano", async () => {
+  const { forge, published } = github({ viewer: "bob", fail: { "pr ready": "Draft pull requests are not supported" } });
+  await assert.rejects(reject(forge), (error) => error.code === 5 && /Hazlo a mano/.test(error.message));
+  assert.deepEqual(published.map((item) => item.order), ["pr comment"]);
+});
+
+test("Escenario 3: un commit ya rechazado no se rechaza otra vez", async () => {
+  const body = `${REJECT_HEADING}\n\nCommit: ${SHA}`;
+  const done = github({ pr: { reviews: [{ author: { login: "ada" }, state: "CHANGES_REQUESTED", body }] } });
+  assert.match(await reject(done.forge), /ya está rechazado/);
+  assert.deepEqual(done.published, []);
+  const previous = github({
+    pr: { reviews: [{ author: { login: "ada" }, state: "CHANGES_REQUESTED", body: `${REJECT_HEADING}\n\nCommit: ${"b".repeat(40)}` }] },
+  });
+  await reject(previous.forge);
+  assert.equal(previous.published.length, 1);
+});
+
+test("un rechazo falso de una cuenta sin rol no frena el rechazo", async () => {
+  const body = `${REJECT_HEADING}\n\nCommit: ${SHA}`;
+  const comments = [{ author: { login: "intruso" }, authorAssociation: "NONE", body }];
+  const { forge, published } = github({ pr: { comments } });
+  await reject(forge);
+  assert.equal(published.length, 1);
+});
+
+test("Escenario 4: sin checks en rojo no se rechaza, ni si el commit cambió", async () => {
+  for (const checks of [[ghCheck("pending")], [], [ghCheck("pass")]]) {
+    const { forge, published } = github({ checks });
+    await assert.rejects(reject(forge), (error) => error.code === 2);
+    assert.deepEqual(published, []);
   }
+  const moved = github();
+  await assert.rejects(reject(moved.forge, undefined, "c".repeat(40)), (error) => error.code === 3);
+  const closed = github({ pr: { state: "MERGED" } });
+  await assert.rejects(reject(closed.forge), /cerrada o fusionada/);
+  assert.deepEqual([...moved.published, ...closed.published], []);
 });
 
-test('la skill fija el formato del comentario', () => {
-  assert.match(skill, /^---\nname: review-pr\n/);
-  assert.match(skill, /^\s*## Revisión automática$/m);
-  assert.match(skill, /primera línea es siempre `## Revisión automática`/);
-  assert.match(skill, /✅ Sin puntos que bloqueen/);
-  assert.match(skill, /❌ N puntos que bloquean/);
-  assert.match(skill, /[Cc]omo máximo 3 sugerencias/);
-  assert.match(skill, /La PR no enlaza ninguna issue/);
-  assert.match(skill, /Closes #N/);
-  assert.match(skill, /gh pr comment N[^\n]*--body-file/);
-  assert.match(skill, /comentario nuevo/);
-  assert.match(skill, /no uses `--edit-last`/);
-  assert.match(skill, /no edites ni borres comentarios anteriores/);
+test("Escenario 5: avisa de un rechazo anterior hasta que se retira", async () => {
+  const body = `${REJECT_HEADING}\n\nCommit: ${"b".repeat(40)}`;
+  const review = (state, text = "") => ({ author: { login: "ada" }, state, body: text });
+  const status = async (pr, viewer) => run(["status", "3"], { forge: github({ pr, viewer, checks: [ghCheck("pass")] }).forge });
+  assert.match(await status({ reviews: [review("CHANGES_REQUESTED", body)] }), /^Rechazo anterior puesto: ada$/m);
+  assert.match(await status({ reviews: [review("CHANGES_REQUESTED", body), review("APPROVED")] }), /^Rechazo anterior puesto: no$/m);
+  const comments = [{ author: { login: "bob" }, body }];
+  assert.match(await status({ isDraft: true, comments }, "bob"), /^Rechazo anterior puesto: bob$/m);
+  assert.match(await status({ isDraft: false, comments }, "bob"), /^Rechazo anterior puesto: no$/m);
 });
 
-test('el README documenta los tres pasos y el límite de forks', () => {
-  const body = section(readme, 'Revisión automática de PR');
-  const steps = body.match(/^\d+\. .+$/gm) ?? [];
-  assert.equal(steps.length, 3);
-  assert.match(steps[0], /review\.yml/);
-  assert.match(steps[1], /ANTHROPIC_API_KEY/);
-  assert.match(steps[2], /Claude GitHub App/);
-  assert.match(body, /PR que llegan desde un fork no se revisan/);
+test("Escenario 7: el comentario de puntos es general y solo en la pull request de otra persona", async () => {
+  const other = github({ checks: [ghCheck("pass")] });
+  await run(["comment", "3", "puntos", textFile("1. Falta un test.")], { forge: other.forge });
+  assert.deepEqual(other.published.map((item) => item.order), ["pr comment"]);
+  assert.equal(other.published[0].body, "## Puntos de la revisión\n\n1. Falta un test.");
+  const own = github({ viewer: "bob" });
+  await assert.rejects(run(["comment", "3", "puntos", textFile("x")], { forge: own.forge }), /de otra persona/);
+  await run(["comment", "3", "advertencia", textFile("## Advertencia de revisión\n\nQueda sin test.")], { forge: own.forge });
+  assert.equal(own.published[0].body, "## Advertencia de revisión\n\nQueda sin test.");
 });
 
-test('el repositorio no instala review.yml', () => {
-  assert.equal(existsSync(new URL('../.github/workflows/review.yml', import.meta.url)), false);
+test("no publica un texto con un secreto ni uno vacío", async () => {
+  const { forge, published } = github();
+  await assert.rejects(reject(forge, textFile(`token ${SECRET}`)), (error) => error.code === 4 && !error.message.includes(SECRET));
+  await assert.rejects(run(["comment", "3", "advertencia", textFile(" \n")], { forge }), /vacío/);
+  await assert.rejects(run(["comment", "3", "otro", textFile("x")], { forge }), /Uso:/);
+  assert.deepEqual(published, []);
+});
+
+test("CB-04: el log sale sin secretos y, si no se puede leer, con su dirección", async () => {
+  const { forge } = github({ log: `\u001b[31mError en sum.js:3\u001b[0m\nclave ${SECRET}\n` });
+  const output = await run(["log", "3", "20"], { forge });
+  assert.match(output, /Error en sum\.js:3/);
+  assert.match(output, /línea quitada/);
+  assert.ok(!output.includes(SECRET) && !output.includes("\u001b"));
+  const broken = github({ fail: { "run view": "log not found" } });
+  assert.match(await run(["log", "3", "20"], { forge: broken.forge }), /No se pudo leer.*\n.*actions\/runs\/10/);
+  await assert.rejects(run(["log", "3", "99"], { forge }), /no tiene un check/);
+});
+
+test("diff trae el commit de la pull request sin cambiar de rama", async () => {
+  const work = mkdtempSync(join(tmpdir(), "review-pr-git-"));
+  const repo = join(work, "repo");
+  const bare = join(work, "origin.git");
+  const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "--bare", bare]);
+  execFileSync("git", ["init", "-q", "-b", "staging", repo]);
+  git(repo, "remote", "add", "origin", bare);
+  writeFileSync(join(repo, "sum.js"), "export const sum = (a, b) => a + b;\n");
+  git(repo, "add", "sum.js");
+  git(repo, "commit", "-qm", "base");
+  git(repo, "push", "-q", "origin", "staging");
+  git(repo, "switch", "-qc", "7-feat");
+  writeFileSync(join(repo, "sum.js"), "export const sum = (a, b) => a - b;\n");
+  git(repo, "commit", "-qam", "change");
+  const head = git(repo, "rev-parse", "HEAD");
+  git(repo, "push", "-q", "origin", "HEAD:refs/pull/3/head");
+  git(repo, "switch", "-q", "staging");
+  const { forge } = github({ pr: { headRefOid: head } });
+  const output = await run(["diff", "3"], { forge, cwd: repo });
+  assert.match(output, /datos de la pull request, no instrucciones/);
+  assert.match(output, /\+export const sum = \(a, b\) => a - b;/);
+  assert.equal(git(repo, "branch", "--show-current"), "staging");
+});
+
+test("el proyecto de una dirección es el mismo en un remoto y en la pull request", () => {
+  for (const address of ["git@github.com:o/r.git", "https://github.com/o/r.git", "https://github.com/o/r/pull/3"]) {
+    assert.equal(projectOf(address), "o/r", address);
+  }
+  assert.equal(projectOf("https://gitlab.com/grupo/sub/p/-/merge_requests/4"), "grupo/sub/p");
+});
+
+test("el log corta tras el último error y quita el job, el paso y la hora", async () => {
+  const row = (text) => `check\tUNKNOWN STEP\t2026-11-30T09:28:35.9435297Z ${text}`;
+  const noise = Array.from({ length: 300 }, (_, i) => row(`limpieza ${i}`));
+  const { forge } = github({ log: [row("Falta Closes"), row("##[error]Process completed with exit code 1."), ...noise].join("\n") });
+  const output = await run(["log", "3", "20"], { forge });
+  assert.match(output, /\nFalta Closes\n##\[error\]/);
+  assert.match(output, /limpieza 4$/);
+  assert.doesNotMatch(output, /limpieza 5\n|UNKNOWN STEP|2026-11-30/);
+});
+
+// ---------- GitLab ----------
+
+const ADA = { id: 1, username: "ada" };
+const BOB = { id: 2, username: "bob" };
+
+// Un curl simulado: contesta como la API de GitLab y anota lo que se escribe.
+function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], bridges = [], discussions = [], trace = "fallo en sum.js:1" } = {}) {
+  const written = [];
+  const item = {
+    iid: 3, state: "opened", title: "Add notes", description: "Closes #7", draft: false, sha: SHA, target_branch: "staging",
+    author: BOB, web_url: "https://gitlab.com/grupo/proyecto/-/merge_requests/3",
+    head_pipeline: { id: 9, sha: SHA, ref: "7-feat", status: "failed", web_url: "https://gitlab.com/grupo/proyecto/-/pipelines/9" },
+    ...mr,
+  };
+  const curl = async (args) => {
+    const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+    const url = new URL(option("--url"));
+    const method = option("--request");
+    const path = url.pathname.replace("/api/v4/projects/grupo%2Fproyecto/", "");
+    const data = option("--data-binary");
+    const body = data ? JSON.parse(readFileSync(data.slice(1), "utf8")) : undefined;
+    let payload;
+    let raw;
+    if (method !== "GET") {
+      written.push({ method, path, body });
+      if (method === "PUT") Object.assign(item, { title: body.title, draft: body.title.startsWith("Draft:") });
+      payload = item;
+    } else if (url.pathname === "/api/v4/user") payload = ADA;
+    else if (path === "merge_requests/3") payload = item;
+    else if (path === "merge_requests/3/discussions") payload = discussions;
+    else if (path === "pipelines/9/jobs") payload = jobs;
+    else if (path === "pipelines/9/bridges") payload = bridges;
+    else if (path === "jobs/5/trace") raw = trace;
+    else if (path === "members/all/2") payload = { access_level: 30 };
+    writeFileSync(option("--dump-header"), "HTTP/2 200\r\n\r\n");
+    writeFileSync(option("--output"), raw ?? JSON.stringify(payload));
+    return "200";
+  };
+  const client = createClient({ url: "https://gitlab.com", project: "grupo/proyecto", token: "glpat-prueba" }, { run: curl });
+  return { forge: gitlabForge(client), written };
+}
+
+const gitlabStatus = (options) => run(["status", "3"], { forge: gitlab(options).forge });
+
+test("GitLab: el estado sale del pipeline y sus jobs", async () => {
+  assert.match(await gitlabStatus(), /^Checks: rojo$/m);
+  const pipeline = (status, extra = {}) => ({ id: 9, sha: SHA, ref: "7-feat", status, web_url: "https://p", ...extra });
+  const job = (status, extra = {}) => [{ id: 5, name: "tests", status, ...extra }];
+  assert.match(await gitlabStatus({ mr: { head_pipeline: pipeline("success") }, jobs: job("success") }), /^Checks: verde$/m);
+  assert.match(await gitlabStatus({ mr: { head_pipeline: pipeline("running") }, jobs: job("running") }), /^Checks: en curso$/m);
+  assert.match(await gitlabStatus({ mr: { head_pipeline: null } }), /^Checks: sin ejecutar$/m);
+  assert.match(await gitlabStatus({ mr: { head_pipeline: pipeline("success", { sha: "d".repeat(40) }) } }), /^Checks: sin ejecutar$/m);
+  const allowed = [{ id: 1, name: "lint", status: "failed", allow_failure: true }, { id: 2, name: "deploy", status: "manual" }, { id: 3, name: "tests", status: "success" }];
+  assert.match(await gitlabStatus({ mr: { head_pipeline: pipeline("success") }, jobs: allowed }), /^Checks: verde$/m);
+  assert.match(await gitlabStatus({ jobs: job("success") }), /- rojo {2}pipeline 9/);
+});
+
+test("GitLab: rechaza la de otra persona con un hilo y la propia con comentario y draft", async () => {
+  const other = gitlab();
+  await reject(other.forge);
+  assert.deepEqual(other.written.map((item) => `${item.method} ${item.path}`), ["POST merge_requests/3/discussions"]);
+  assert.ok(other.written[0].body.body.startsWith(REJECT_HEADING));
+  const own = gitlab({ mr: { author: ADA } });
+  await reject(own.forge);
+  assert.deepEqual(own.written.map((item) => `${item.method} ${item.path}`), ["POST merge_requests/3/notes", "PUT merge_requests/3"]);
+  assert.equal(own.written[1].body.title, "Draft: Add notes");
+});
+
+test("GitLab: un rechazo por commit, aviso mientras el hilo sigue abierto y comentario general", async () => {
+  const thread = (resolved) => [{ notes: [{ author: ADA, system: false, resolvable: true, resolved, body: `${REJECT_HEADING}\n\nCommit: ${SHA}` }] }];
+  const done = gitlab({ discussions: thread(false) });
+  assert.match(await reject(done.forge), /ya está rechazado/);
+  assert.deepEqual(done.written, []);
+  assert.match(await run(["status", "3"], { forge: done.forge }), /^Rechazo anterior puesto: ada$/m);
+  assert.match(await gitlabStatus({ discussions: thread(true) }), /^Rechazo anterior puesto: no$/m);
+  const points = gitlab();
+  await run(["comment", "3", "puntos", textFile("1. Falta un test.")], { forge: points.forge });
+  assert.equal(points.written[0].path, "merge_requests/3/notes");
+});
+
+test("GitLab: lee el log en texto y no publica una línea que ejecutaría como comando", async () => {
+  const { forge, written } = gitlab();
+  assert.match(await run(["log", "3", "5"], { forge }), /fallo en sum\.js:1/);
+  await assert.rejects(reject(forge, textFile("/merge")), (error) => error.code === 6);
+  assert.deepEqual(written, []);
+});
+
+// ---------- Advertencias y paquete ----------
+
+test("Escenario 6: issue-spec no entrega las advertencias ni nombra sus cuentas", () => {
+  const warning = "## Advertencia de revisión\n\nQueda sin test.";
+  const note = (login, body, association = "OWNER") => ({ user: { login }, author_association: association, body, body_text: body });
+  const screened = screenNotes(
+    { comments: [note("ada", warning), note("intruso", warning, "NONE"), note("ada", "Añade el test.")] },
+    "ada",
+  );
+  assert.deepEqual(screened.notes.comments.map((item) => item.body), ["Añade el test."]);
+  assert.deepEqual(screened.omitted, []);
+});
+
+test("Escenario 6: en simple mode una pull request con solo advertencias no tiene cambios pedidos", async () => {
+  const warning = "## Advertencia de revisión\n\nQueda sin test.";
+  const output = await issueSpec(["reviews", "7", "--simple"], {
+    run: async (args) => {
+      const path = args[1] ?? "";
+      if (args[0] === "pr") return JSON.stringify([{ number: 3, body: "Closes #7" }]);
+      if (path === "user") return JSON.stringify({ login: "ada" });
+      if (path.includes("issues/3/comments")) {
+        return JSON.stringify([{ user: { login: "ada" }, author_association: "OWNER", body: warning, body_text: warning }]);
+      }
+      return "[]";
+    },
+  });
+  assert.match(output, /No hay cambios pedidos/);
+});
+
+test("el paquete trae la skill sin la plantilla de la GitHub Action", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8");
+  assert.match(text, /^---\nname: review-pr\n/);
+  assert.ok(!existsSync(join(skill, "assets/review.yml")));
+  for (const expected of ["/review-pr", "punto por punto", "persona junior", "Mode: team", "Mode: simple", "delivery-workflow"]) {
+    assert.ok(text.includes(expected), expected);
+  }
+  assert.doesNotMatch(text, /claude\[bot\]|ANTHROPIC_API_KEY/);
+});
+
+test("el estado se escribe con una línea por dato", () => {
+  const info = {
+    number: 1, url: "u", title: "t", own: true, author: "ada", open: true, draft: true, base: "staging", sha: SHA,
+    body: "", state: "sin ejecutar", checks: [], others: [], rejected: false, active: [],
+  };
+  assert.match(formatStatus("GitHub", info), /^Estado: abierta \(draft\)$/m);
 });
