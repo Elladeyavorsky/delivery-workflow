@@ -100,10 +100,10 @@ test("manage-pr-base abre el merge request en draft, asignado y etiquetado, y no
   assert.equal(gl.ghCalls(), "");
 });
 
-test("manage-pr-base --sin-draft abre el merge request listo", () => {
+test("manage-pr-base --simple-mode abre el merge request listo", () => {
   const gl = project();
   writeFileSync(join(gl.repo, "mr.md"), "Cambio.\n\nCloses #\n");
-  const result = gl.script("manage-pr-base/scripts/manage-pr-base.sh", "staging", "Add notes", "mr.md", "feat", "main", "--sin-draft");
+  const result = gl.script("manage-pr-base/scripts/manage-pr-base.sh", "staging", "Add notes", "mr.md", "feat", "main", "--simple-mode");
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stderr, /draft/);
   const item = gl.state().mergeRequests[1];
