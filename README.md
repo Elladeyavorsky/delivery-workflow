@@ -115,7 +115,7 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 { "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
 ```
 
-## Modo simple
+## Simple mode
 
 Para un proyecto de una sola persona. Vale para todo el proyecto. Actívalo con `/setup-simple-mode`: deja en `staging` el fichero `.delivery-workflow.yml` con la línea `modo: simple`, lo sube a `origin` y, si falta, crea `staging` desde la rama por defecto. Para volver al modo equipo, pídele que lo quite.
 

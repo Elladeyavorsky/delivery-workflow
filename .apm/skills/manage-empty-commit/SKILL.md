@@ -1,6 +1,6 @@
 ---
 name: manage-empty-commit
-description: "Crea el commit vacío de apertura `chore: open #N` en la rama de trabajo, o en staging en modo simple. Úsala al empezar; para guardar ficheros, usa commit-changes."
+description: "Crea el commit vacío de apertura `chore: open #N` en la rama de trabajo, o en staging en simple mode. Úsala al empezar; para guardar ficheros, usa commit-changes."
 ---
 
 ### Herramienta: MANAGE_EMPTY_COMMIT
@@ -15,7 +15,7 @@ Fuente del mensaje: el tipo `chore` de [github-pr](https://www.skills.sh/gentlem
 #### Especificación de Argumentos
 
 1. **NUMERO** _(Obligatorio)_: El número de la issue, solo dígitos. El script escribe el mensaje `chore: open #N`.
-2. **--simple** _(Opcional)_: Solo en modo simple. El commit se hace en `staging`.
+2. **--simple** _(Opcional)_: Solo en simple mode. El commit se hace en `staging`.
 
 #### Reglas de Invocación Críticas
 

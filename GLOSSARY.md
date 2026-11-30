@@ -12,7 +12,7 @@ _Evitar_: paso, fase, etapa
 Momento en que una entrevista afila la idea hasta que se puede dejar escrita.
 
 **Dejarla escrita**:
-Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En modo simple no hay rama nueva y la pull request no queda en draft.
+Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En simple mode no hay rama nueva y la pull request no queda en draft.
 
 **Guardar un trozo**:
 Momento en que una parte del trabajo queda en un commit y en el remoto, a petición de la persona.
@@ -33,7 +33,7 @@ La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuá
 Momento en que la persona confirma que el ciclo vuelve a empezar después de que falle la novena ronda o su cierre.
 
 **Solo git**:
-La forma de dejar la tarea escrita que para con la pull request enlazada, sin ciclo, para trabajar a mano. La pull request queda en draft, salvo en modo simple.
+La forma de dejar la tarea escrita que para con la pull request enlazada, sin ciclo, para trabajar a mano. La pull request queda en draft, salvo en simple mode.
 
 ## Modos
 
@@ -43,9 +43,9 @@ La forma de trabajo de todo el proyecto, que `check-status` lee de `.delivery-wo
 **Modo equipo**:
 El modo por defecto. Cada tarea tiene su rama de trabajo y su pull request, en draft hasta que sale a revisión.
 
-**Modo simple**:
+**Simple mode**:
 Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la rama por defecto con una pull request que fusiona ella.
-_Evitar_: modo solo, modo individual, modo unipersonal
+_Evitar_: modo simple, modo solo, modo individual, modo unipersonal
 
 ## Forge
 

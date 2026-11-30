@@ -110,7 +110,7 @@ test("manage-pr-base --simple-mode abre el merge request listo", () => {
   assert.deepEqual([item.title, item.draft, item.source_branch, item.target_branch], ["Add notes", false, "staging", "main"]);
 });
 
-test("check-status en modo simple nombra solo el merge request de staging a la rama por defecto", () => {
+test("check-status en simple mode nombra solo el merge request de staging a la rama por defecto", () => {
   const solo = (mergeRequests) => {
     const gl = project({ mergeRequests });
     writeFileSync(join(gl.repo, ".delivery-workflow.yml"), "modo: simple\n");
