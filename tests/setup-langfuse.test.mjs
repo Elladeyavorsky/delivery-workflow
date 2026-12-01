@@ -1,0 +1,706 @@
+// Assets de la prueba de telemetría (TASK-02) + setup-langfuse detect/apply/reset (TASK-04).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  COMPOSE_TEMPLATE,
+  JUDGE_MODEL_DEFAULT,
+  LANGFUSE_DIR,
+  LANGFUSE_HOST_DEFAULT,
+  OPENCODE_PLUGIN_DIR,
+  PROJECT_ENV_KEYS,
+  RETENTION_DAYS,
+  SetupLangfuseError,
+  apply,
+  detect,
+  ensureEnvExample,
+  mergeClaudeSandbox,
+  mergeCodexSandbox,
+  mergeCursorSandbox,
+  parseArgs,
+  parseEnv,
+  reset,
+  upsertEnvKeys,
+} from "../.apm/skills/setup-langfuse/scripts/setup-langfuse.mjs";
+import {
+  DATASETS_DIR,
+  DATASET_ITEMS_API,
+  DATASETS_V2_API,
+  SCORES_PATH,
+  TRACES_PATH,
+  EvalLangfuseError,
+  addItemLocal,
+  buildJudgePrompt,
+  callOllamaJudge,
+  ensureOllamaModel,
+  experimentContract,
+  fetchTraceForItem,
+  judgeModel,
+  loadDataset,
+  parseArgs as parseEvalArgs,
+  parseJudgeResponse,
+  runCli,
+  runExperiment,
+  syncDatasetToLangfuse,
+  upsertDatasetLocal,
+} from "../.apm/skills/setup-langfuse/scripts/eval.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ASSETS = join(root, ".apm/skills/setup-langfuse/assets");
+const TOOLS = ["claude", "cursor", "codex", "opencode"];
+
+function project() {
+  return mkdtempSync(join(tmpdir(), "setup-langfuse-"));
+}
+
+function fakeRun(plan = {}) {
+  return async (cmd, args) => {
+    const key = `${cmd} ${(args ?? []).join(" ")}`;
+    if (typeof plan === "function") return plan(cmd, args);
+    for (const [pattern, value] of Object.entries(plan)) {
+      if (key.includes(pattern) || `${cmd}`.includes(pattern)) {
+        return typeof value === "function" ? value(cmd, args) : value;
+      }
+    }
+    if (cmd === "docker" && args?.[0] === "info") return { ok: true, out: "24.0.0" };
+    if (cmd === "docker" && args?.[0] === "compose") return { ok: true, out: "" };
+    return { ok: false, out: `no mock: ${key}`, missing: false };
+  };
+}
+
+function loadJson(name) {
+  const path = join(ASSETS, name);
+  assert.ok(existsSync(path), `${name}: debe existir`);
+  const text = readFileSync(path, "utf8");
+  assert.doesNotThrow(() => JSON.parse(text), `${name}: JSON inválido`);
+  return JSON.parse(text);
+}
+
+test("telemetry-capability-matrix.json existe, es JSON válido y cubre las cuatro herramientas", () => {
+  const matrix = loadJson("telemetry-capability-matrix.json");
+  assert.equal(matrix.version, 1);
+  assert.deepEqual(Object.keys(matrix.tools).sort(), [...TOOLS].sort());
+  for (const id of TOOLS) {
+    const tool = matrix.tools[id];
+    assert.equal(typeof tool.displayName, "string", `${id}: displayName`);
+    assert.ok(tool.displayName.length > 0, `${id}: displayName vacío`);
+    assert.equal(tool.apmTarget, id, `${id}: apmTarget`);
+    assert.ok(tool.extensionSurface, `${id}: extensionSurface`);
+    assert.ok(tool.subagentTree, `${id}: subagentTree`);
+    assert.ok(tool.tokens, `${id}: tokens`);
+  }
+});
+
+test("la matriz documenta CB-03, tokens ausentes en Cursor y sesiones hijas en OpenCode", () => {
+  const matrix = loadJson("telemetry-capability-matrix.json");
+  const limits = matrix.parityLimits ?? [];
+  const byId = Object.fromEntries(limits.map((l) => [l.id, l]));
+
+  assert.ok(byId["CB-03-subagent-tree"], "parityLimits debe incluir CB-03-subagent-tree");
+  assert.match(byId["CB-03-subagent-tree"].detail, /OpenCode|parentID|subagente/i);
+  assert.match(String(matrix.scope ?? ""), /CB-03/);
+
+  assert.ok(byId["tokens-cursor"], "parityLimits debe incluir tokens-cursor");
+  assert.equal(matrix.tools.cursor.tokens.inHookPayload, "absent_in_official_schema");
+  assert.ok(
+    (matrix.tools.cursor.tokens.absentOn ?? []).length > 0,
+    "Cursor: absentOn debe listar eventos sin tokens oficiales",
+  );
+
+  assert.equal(matrix.tools.opencode.subagentTree.parityWithPackageAgents, "different_model");
+  assert.ok(
+    (matrix.tools.opencode.subagentTree.identityFields ?? []).includes("parentID"),
+    "OpenCode: identityFields debe incluir parentID (sesiones hijas)",
+  );
+  const openNotes = (matrix.tools.opencode.subagentTree.notes ?? []).join("\n");
+  assert.match(openNotes, /CB-03/);
+  assert.match(openNotes, /sesiones hijas|parentID/i);
+});
+
+test("adapter-design.json existe, es JSON válido y define adaptador por herramienta", () => {
+  const design = loadJson("adapter-design.json");
+  assert.equal(design.version, 1);
+  assert.equal(design.basedOnMatrix, "telemetry-capability-matrix.json");
+  assert.deepEqual(Object.keys(design.adapters).sort(), [...TOOLS].sort());
+  for (const id of TOOLS) {
+    const adapter = design.adapters[id];
+    assert.ok(adapter.kind, `${id}: kind`);
+    assert.ok(Array.isArray(adapter.eventsToRegister) && adapter.eventsToRegister.length > 0, `${id}: eventsToRegister`);
+    assert.ok(Array.isArray(adapter.limits) && adapter.limits.length > 0, `${id}: limits`);
+  }
+  assert.ok(design.sharedModule?.canonicalEvent, "sharedModule.canonicalEvent");
+  assert.deepEqual(design.sharedModule.assignmentParse?.expectedKeys, ["Issue", "Huella", "Ronda", "Task"]);
+});
+
+test("el diseño documenta límites CB-03, Cursor sin tokens y OpenCode por sesiones", () => {
+  const design = loadJson("adapter-design.json");
+
+  const cursorLimits = (design.adapters.cursor.limits ?? []).join("\n");
+  assert.match(cursorLimits, /tokens/i);
+
+  const openLimits = (design.adapters.opencode.limits ?? []).join("\n");
+  assert.match(openLimits, /parentID|SubagentStart/i);
+
+  const openEvents = design.adapters.opencode.eventsToRegister ?? [];
+  assert.ok(
+    openEvents.some((e) => String(e.event).includes("session.created") && /parentID|subagente/i.test(String(e.role))),
+    "OpenCode: session.created debe mapear parentID a span de subagente",
+  );
+
+  const cursorStop = design.adapters.cursor.eventsToRegister?.find((e) => e.event === "subagentStop");
+  assert.ok(cursorStop, "Cursor: subagentStop registrado");
+  assert.match(String(cursorStop.role), /tokens null|límite/i);
+});
+
+test("compose plantilla fija versiones Langfuse v3 y publica solo en 127.0.0.1", () => {
+  assert.ok(existsSync(COMPOSE_TEMPLATE), "docker-compose.yml de assets");
+  const text = readFileSync(COMPOSE_TEMPLATE, "utf8");
+  assert.match(text, /langfuse\/langfuse:3\.\d+/);
+  assert.match(text, /langfuse\/langfuse-worker:3\.\d+/);
+  assert.match(text, /TELEMETRY_ENABLED:\s*"false"/);
+  assert.match(text, /127\.0\.0\.1:3000:3000/);
+  assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);
+  assert.match(text, /postgres:17\./);
+  assert.match(text, /redis:7\./);
+  assert.match(text, /clickhouse-server:\d/);
+});
+
+test("parseArgs lee detect/apply/reset y opciones", () => {
+  assert.deepEqual(parseArgs(["detect"]), { command: "detect", root: null, dropData: false, skipDocker: false });
+  assert.deepEqual(parseArgs(["reset", "--drop-data", "--root", "/tmp/x", "--skip-docker"]), {
+    command: "reset",
+    root: "/tmp/x",
+    dropData: true,
+    skipDocker: true,
+  });
+  assert.throws(() => parseArgs(["detect", "--nope"]), /Argumento desconocido/);
+  assert.throws(() => parseArgs(["apply", "--root"]), /--root necesita/);
+});
+
+test("upsertEnvKeys y ensureEnvExample documentan LANGFUSE_* sin secretos", () => {
+  const env = upsertEnvKeys(null, {
+    LANGFUSE_HOST: LANGFUSE_HOST_DEFAULT,
+    LANGFUSE_PUBLIC_KEY: "pk-lf-x",
+    LANGFUSE_SECRET_KEY: "sk-lf-y",
+    LANGFUSE_JUDGE_MODEL: JUDGE_MODEL_DEFAULT,
+  });
+  const values = parseEnv(env);
+  assert.equal(values.LANGFUSE_HOST, LANGFUSE_HOST_DEFAULT);
+  assert.equal(values.LANGFUSE_JUDGE_MODEL, JUDGE_MODEL_DEFAULT);
+  const example = ensureEnvExample("# base\n");
+  assert.match(example.text, /LANGFUSE_HOST=/);
+  assert.match(example.text, /LANGFUSE_JUDGE_MODEL=llama3\.2/);
+  assert.doesNotMatch(example.text, /sk-lf-/);
+  assert.equal(example.result, "updated");
+});
+
+test("merge sandbox añade localhost sin activar sandbox", () => {
+  const claude = mergeClaudeSandbox('{"sandbox":{"network":{"allowedDomains":["github.com"]}}}\n');
+  assert.ok(claude.added.includes("localhost"));
+  const claudeData = JSON.parse(claude.text);
+  assert.deepEqual(claudeData.sandbox.network.allowedDomains.slice(-2).sort(), ["127.0.0.1", "localhost"].sort());
+  assert.equal(claudeData.sandbox.enabled, undefined);
+
+  const cursor = mergeCursorSandbox(null);
+  assert.ok(JSON.parse(cursor.text).networkPolicy.allow.includes("localhost"));
+
+  const codex = mergeCodexSandbox('default_permissions = "github-net"\n\n[permissions.github-net.network.domains]\n"github.com" = "allow"\n');
+  assert.match(codex.text, /"localhost" = "allow"/);
+  assert.match(codex.text, /"127\.0\.0\.1" = "allow"/);
+});
+
+test("sin_apply_no_cambia_comportamiento_base: detect sin Docker ni .langfuse", async () => {
+  const dir = project();
+  const run = fakeRun({
+    "docker info": { ok: false, out: "", missing: true },
+  });
+  const r = await detect({ root: dir, run });
+  assert.equal(r.docker.ok, false);
+  assert.equal(r.langfuseDir.exists, false);
+  assert.equal(r.env.exists, false);
+  assert.equal(r.hooks.claude.registered, false);
+  assert.equal(r.hooks.cursor.registered, false);
+  assert.equal(r.retentionDays, RETENTION_DAYS);
+  assert.ok(!existsSync(join(dir, LANGFUSE_DIR)));
+});
+
+test("apply_escribe_env_sandbox_y_compose sin Docker real", async () => {
+  const dir = project();
+  mkdirSync(join(dir, ".claude"), { recursive: true });
+  writeFileSync(
+    join(dir, ".claude", "settings.json"),
+    `${JSON.stringify({ sandbox: { network: { allowedDomains: ["github.com"] } } }, null, 2)}\n`,
+  );
+  const run = fakeRun();
+  const r = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 7) });
+
+  assert.ok(existsSync(join(dir, LANGFUSE_DIR, "docker-compose.yml")));
+  assert.ok(existsSync(join(dir, LANGFUSE_DIR, ".env")));
+  const compose = readFileSync(join(dir, LANGFUSE_DIR, "docker-compose.yml"), "utf8");
+  assert.match(compose, /TELEMETRY_ENABLED:\s*"false"/);
+  assert.match(compose, /127\.0\.0\.1:3000:3000/);
+
+  const env = parseEnv(readFileSync(join(dir, ".env"), "utf8"));
+  for (const k of PROJECT_ENV_KEYS) assert.ok(env[k], k);
+  assert.equal(env.LANGFUSE_HOST, LANGFUSE_HOST_DEFAULT);
+  assert.equal(env.LANGFUSE_JUDGE_MODEL, JUDGE_MODEL_DEFAULT);
+
+  const example = readFileSync(join(dir, ".env.example"), "utf8");
+  assert.match(example, /LANGFUSE_JUDGE_MODEL/);
+
+  const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+  assert.ok(settings.sandbox.network.allowedDomains.includes("localhost"));
+  assert.ok(settings.hooks?.SessionStart);
+  assert.equal(settings.sandbox.enabled, undefined);
+
+  assert.ok(existsSync(join(dir, ".cursor", "hooks.json")));
+  assert.ok(existsSync(join(dir, ".cursor", "sandbox.json")));
+  assert.ok(existsSync(join(dir, ".codex", "hooks.json")));
+  assert.match(readFileSync(join(dir, ".codex", "config.toml"), "utf8"), /localhost/);
+  assert.ok(existsSync(join(dir, OPENCODE_PLUGIN_DIR, "index.ts")));
+
+  assert.equal(r.retentionDays, RETENTION_DAYS);
+  assert.equal(r.compose.result, "skipped");
+});
+
+test("apply sin Docker real falla antes de escribir", async () => {
+  const dir = project();
+  const run = fakeRun({
+    "docker info": { ok: false, out: "", missing: true },
+  });
+  await assert.rejects(() => apply({ root: dir, run, skipDocker: false }), (e) => {
+    assert.ok(e instanceof SetupLangfuseError);
+    assert.match(e.message, /Docker|No se ha escrito/);
+    return true;
+  });
+  assert.ok(!existsSync(join(dir, LANGFUSE_DIR)));
+  assert.ok(!existsSync(join(dir, ".env")));
+});
+
+test("reset_y_drop_data revierte hooks/sandbox y borra .langfuse", async () => {
+  const dir = project();
+  const run = fakeRun();
+  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 3) });
+  assert.ok(existsSync(join(dir, LANGFUSE_DIR)));
+
+  const soft = await reset({ root: dir, dropData: false, run, skipDocker: true });
+  assert.ok(soft.env.removed.includes("LANGFUSE_HOST"));
+  assert.equal(soft.data.dropped, false);
+  assert.ok(existsSync(join(dir, LANGFUSE_DIR, "docker-compose.yml")));
+  assert.equal(soft.hooks.cursor.result, "removed");
+  assert.equal(soft.hooks.opencode.result, "removed");
+
+  // Vuelve a apply y drop-data
+  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
+  const hard = await reset({ root: dir, dropData: true, run, skipDocker: true });
+  assert.equal(hard.data.dropped, true);
+  assert.ok(!existsSync(join(dir, LANGFUSE_DIR)));
+});
+
+test("reset conserva hooks.json editado a mano", async () => {
+  const dir = project();
+  const run = fakeRun();
+  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 1) });
+  writeFileSync(join(dir, ".cursor", "hooks.json"), `${JSON.stringify({ version: 1, hooks: { stop: [] } }, null, 2)}\n`);
+  const r = await reset({ root: dir, dropData: true, run, skipDocker: true });
+  assert.equal(r.hooks.cursor.result, "conserved");
+  assert.ok(existsSync(join(dir, ".cursor", "hooks.json")));
+  assert.ok((r.warnings ?? []).some((w) => /hooks\.json/.test(w)));
+});
+
+// CB-06 (TASK-15): comparación del hash previo para sandbox y hooks editados a mano.
+test("apply_conserva_y_avisa_sandbox_y_hooks_editados_a_mano", async () => {
+  const dir = project();
+  const run = fakeRun();
+  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 5) });
+
+  const managed = {
+    ".claude/settings.json": { kind: "json", marker: "manual-claude-settings" },
+    ".cursor/sandbox.json": { kind: "json", marker: "manual-cursor-sandbox" },
+    ".codex/config.toml": { kind: "toml", marker: "manual-codex-config" },
+    ".cursor/hooks.json": { kind: "json", marker: "manual-cursor-hooks" },
+    ".codex/hooks.json": { kind: "json", marker: "manual-codex-hooks" },
+  };
+
+  // Un re-apply sin cambios no es edición manual: no avisa ni conserva.
+  const clean = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
+  assert.deepEqual(clean.warnings, []);
+  assert.equal(clean.sandbox.claude.result, "unchanged");
+  assert.equal(clean.hooks.cursor.result, "unchanged");
+
+  // Edita a mano cada fichero gestionado entre apply y otro apply.
+  for (const [rel, { kind, marker }] of Object.entries(managed)) {
+    const path = join(dir, rel);
+    assert.ok(existsSync(path), `${rel}: debe existir tras apply`);
+    if (kind === "json") {
+      const data = JSON.parse(readFileSync(path, "utf8"));
+      data.manualMarker = marker;
+      writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+    } else {
+      writeFileSync(path, `${readFileSync(path, "utf8")}manual_marker = "${marker}"\n`);
+    }
+  }
+
+  const second = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
+
+  // Sandbox de las tres herramientas y hooks (Claude comparte settings.json).
+  assert.equal(second.sandbox.claude.result, "conserved");
+  assert.equal(second.sandbox.cursor.result, "conserved");
+  assert.equal(second.sandbox.codex.result, "conserved");
+  assert.equal(second.hooks.claude.result, "conserved");
+  assert.equal(second.hooks.cursor.result, "conserved");
+  assert.equal(second.hooks.codex.result, "conserved");
+
+  // Un aviso por fichero, con la ruta, sin pisar el contenido manual.
+  for (const rel of Object.keys(managed)) {
+    assert.ok(
+      (second.warnings ?? []).some((w) => w.includes(rel)),
+      `apply: warnings debe avisar de ${rel}`,
+    );
+    assert.match(
+      readFileSync(join(dir, rel), "utf8"),
+      new RegExp(managed[rel].marker),
+      `apply: el contenido manual de ${rel} debe sobrevivir`,
+    );
+  }
+
+  // reset conserva y avisa igual que apply.
+  const r = await reset({ root: dir, dropData: false, run, skipDocker: true });
+  assert.equal(r.sandbox.claude.result, "conserved");
+  assert.equal(r.sandbox.cursor.result, "conserved");
+  assert.equal(r.sandbox.codex.result, "conserved");
+  assert.equal(r.hooks.claude.result, "conserved");
+  assert.equal(r.hooks.cursor.result, "conserved");
+  assert.equal(r.hooks.codex.result, "conserved");
+  for (const rel of Object.keys(managed)) {
+    assert.ok(
+      (r.warnings ?? []).some((w) => w.includes(rel)),
+      `reset: warnings debe avisar de ${rel}`,
+    );
+    assert.match(
+      readFileSync(join(dir, rel), "utf8"),
+      new RegExp(managed[rel].marker),
+      `reset: el contenido manual de ${rel} debe sobrevivir`,
+    );
+  }
+});
+
+// --- Evaluación local (TASK-07) ---
+// Ollama y Langfuse se fakean: ni red, ni contenedores, ni SDK de Langfuse.
+function evalFetchFactory(options = {}) {
+  const {
+    models = ["llama3.2:latest"],
+    score = 0.8,
+    reason = "cumple plantilla",
+    trace = null,
+    datasetStatus = 201,
+    itemStatus = 201,
+    rejected = [],
+  } = options;
+  const calls = [];
+  const jsonResponse = (value, status = 200) => ({
+    ok: status < 400,
+    status,
+    json: async () => value,
+    text: async () => JSON.stringify(value),
+  });
+  const impl = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body });
+    if (u.endsWith("/api/tags")) return jsonResponse({ models: models.map((name) => ({ name })) });
+    if (u.endsWith("/api/chat")) return jsonResponse({ message: { content: JSON.stringify({ score, reason }) } });
+    if (u.includes(DATASETS_V2_API)) return jsonResponse({ id: "ds-1" }, datasetStatus);
+    if (u.includes(DATASET_ITEMS_API)) return jsonResponse({ id: "item-lf-1" }, itemStatus);
+    if (u.includes("/api/public/otel/v1/traces")) return jsonResponse({});
+    if (u.includes(SCORES_PATH)) return jsonResponse({ rejected });
+    if (u.includes(TRACES_PATH)) return jsonResponse(trace ?? {});
+    throw new Error(`unexpected url ${u}`);
+  };
+  return { impl, calls };
+}
+
+function writeEvalEnv(dir) {
+  writeFileSync(
+    join(dir, ".env"),
+    [
+      "LANGFUSE_HOST=http://127.0.0.1:3000",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-test",
+      "LANGFUSE_SECRET_KEY=sk-lf-test",
+      "EVAL_SECRET=secreto-de-prueba-123",
+      "",
+    ].join("\n"),
+  );
+}
+
+test("juez_ollama_contrato_experimento: default llama3.2 / LANGFUSE_JUDGE_MODEL", async () => {
+  assert.equal(JUDGE_MODEL_DEFAULT, "llama3.2");
+
+  const dir = project();
+  writeFileSync(join(dir, ".env"), "LANGFUSE_HOST=http://127.0.0.1:3000\nLANGFUSE_JUDGE_MODEL=mistral\n");
+  assert.equal(judgeModel(dir), "mistral");
+  writeFileSync(join(dir, ".env"), "LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  assert.equal(judgeModel(dir), "llama3.2");
+
+  const created = upsertDatasetLocal({ root: dir, name: "ciclo-spec", description: "casos de spec" });
+  assert.equal(created.result, "created");
+  const added = addItemLocal({
+    root: dir,
+    name: "ciclo-spec",
+    input: "Issue con huecos",
+    expected: "Spec con secciones Spec Plan Tasks",
+    id: "i1",
+  });
+  assert.equal(added.result, "added");
+
+  const { impl: fetchImpl, calls } = evalFetchFactory({
+    reason: "acepta sk-lf-test y cumple plantilla",
+  });
+
+  await ensureOllamaModel("llama3.2", { fetchImpl });
+  await assert.rejects(
+    () => ensureOllamaModel("no-existe", { fetchImpl }),
+    (e) => e instanceof EvalLangfuseError && /no está en Ollama/.test(e.message),
+  );
+
+  writeEvalEnv(dir);
+
+  const run = await runExperiment({
+    root: dir,
+    name: "ciclo-spec",
+    experiment: "exp-unit",
+    fetchImpl,
+    actualResolver: async () => "Spec Plan Tasks con ghp_abcdefghijklmnopqrstuvwxyz012345",
+  });
+  assert.equal(run.model, "llama3.2");
+  assert.equal(run.experiment.name, "exp-unit");
+  assert.equal(run.experiment.itemCount, 1);
+  assert.equal(run.experiment.averageScore, 0.8);
+  assert.ok(existsSync(run.path));
+  assert.equal(run.scorePosts[0].ok, true);
+
+  // El experimento se publica como trazas OTLP, sin SDK ni runner del ciclo.
+  const otlpCall = calls.find((c) => c.url.includes("/api/public/otel/v1/traces"));
+  assert.ok(otlpCall, "el experimento debe enviar trazas OTLP");
+  const spans = JSON.parse(otlpCall.body).resourceSpans[0].scopeSpans[0].spans;
+  assert.equal(spans.length, 1);
+  const attrs = Object.fromEntries(spans[0].attributes.map((a) => [a.key, Object.values(a.value)[0]]));
+  assert.equal(attrs["langfuse.experiment.name"], "exp-unit");
+  assert.equal(attrs["langfuse.experiment.dataset.id"], "ciclo-spec");
+  assert.equal(attrs["langfuse.experiment.item.id"], "i1");
+  assert.equal(attrs["gen_ai.request.model"], "llama3.2");
+  assert.equal(run.experimentTraces.ok, true);
+  assert.equal(run.experimentTraces.itemTraces, 1);
+
+  // Langfuse v3 espera un array en POST /api/public/scores, ligado al span.
+  const scoreCall = calls.find((c) => c.url.includes(SCORES_PATH));
+  assert.ok(scoreCall, "el experimento debe publicar scores");
+  const scoreBody = JSON.parse(scoreCall.body);
+  assert.ok(Array.isArray(scoreBody));
+  assert.equal(scoreBody[0].name, "delivery-workflow-judge");
+  assert.equal(scoreBody[0].value, 0.8);
+  assert.equal(scoreBody[0].dataType, "NUMERIC");
+  assert.equal(scoreBody[0].traceId, spans[0].traceId);
+  assert.equal(scoreBody[0].observationId, spans[0].spanId);
+  assert.deepEqual(scoreBody[0].metadata, {
+    experiment: "exp-unit",
+    dataset: "ciclo-spec",
+    itemId: "i1",
+    model: "llama3.2",
+  });
+  assert.match(scoreCall.headers.Authorization, /^Basic /);
+  assert.match(scoreBody[0].comment, /REDACTED/);
+  assert.doesNotMatch(scoreBody[0].comment, /sk-lf-test/);
+  const saved = readFileSync(run.path, "utf8");
+  assert.match(saved, /REDACTED/);
+  assert.doesNotMatch(saved, /ghp_abcdef/);
+
+  const parsed = parseJudgeResponse('```json\n{"score":0.5,"reason":"ok"}\n```');
+  assert.equal(parsed.score, 0.5);
+  const prompt = buildJudgePrompt({ input: "a", expected: "b", actual: "c" });
+  assert.match(prompt, /Entrada/);
+  const judged = await callOllamaJudge({
+    model: "llama3.2",
+    prompt,
+    fetchImpl,
+  });
+  assert.equal(judged.score, 0.8);
+
+  const contract = experimentContract({
+    name: "e",
+    model: "llama3.2",
+    datasetName: "d",
+    results: [{ itemId: "1", score: 1, reason: "x" }],
+  });
+  assert.equal(contract.judgeDefault, "llama3.2");
+  assert.equal(contract.averageScore, 1);
+
+  const args = parseEvalArgs(["run", "--name", "ciclo-spec", "--no-langfuse-scores"]);
+  assert.equal(args.command, "run");
+  assert.equal(args.noLangfuseScores, true);
+});
+
+test("sincroniza_dataset_e_items_con_langfuse_fakeado", async () => {
+  const dir = project();
+  writeEvalEnv(dir);
+  const { impl: fetchImpl, calls } = evalFetchFactory();
+
+  upsertDatasetLocal({ root: dir, name: "ciclo-spec", description: "casos de spec" });
+  addItemLocal({
+    root: dir,
+    name: "ciclo-spec",
+    id: "i1",
+    input: "Input secreto-de-prueba-123",
+    expected: "Esperado",
+    traceId: "tr-1",
+  });
+  addItemLocal({ root: dir, name: "ciclo-spec", id: "i2", input: "Otro input", expected: "" });
+
+  const synced = await syncDatasetToLangfuse({ root: dir, name: "ciclo-spec", fetchImpl });
+  assert.deepEqual(synced, { synced: true, dataset: "ciclo-spec", id: "ds-1", items: 2 });
+
+  const datasetCall = calls.find((c) => c.url.includes(DATASETS_V2_API));
+  assert.equal(datasetCall.method, "POST");
+  assert.deepEqual(JSON.parse(datasetCall.body), {
+    name: "ciclo-spec",
+    description: "casos de spec",
+    metadata: { source: "delivery-workflow" },
+  });
+  assert.match(datasetCall.headers.Authorization, /^Basic /);
+
+  const itemCalls = calls.filter((c) => c.url.includes(DATASET_ITEMS_API));
+  assert.equal(itemCalls.length, 2);
+  const first = JSON.parse(itemCalls[0].body);
+  assert.equal(first.datasetName, "ciclo-spec");
+  assert.equal(first.id, "ciclo-spec--i1");
+  assert.equal(first.input.text, "Input [REDACTED]");
+  assert.equal(first.expectedOutput.text, "Esperado");
+  assert.equal(first.metadata.source, "manual");
+  assert.equal(first.metadata.itemId, "i1");
+  assert.equal(first.sourceTraceId, "tr-1");
+  assert.deepEqual(JSON.parse(itemCalls[1].body).expectedOutput, {});
+
+  const dataset = loadDataset(dir, "ciclo-spec");
+  assert.equal(dataset.items[0].langfuseItemId, "item-lf-1");
+  assert.equal(dataset.items[1].langfuseItemId, "item-lf-1");
+
+  // Sin LANGFUSE_HOST no se sincroniza ni se llama a la red.
+  const noHost = project();
+  upsertDatasetLocal({ root: noHost, name: "d" });
+  const neverFetch = () => {
+    throw new Error("no debe llamar a Langfuse sin LANGFUSE_HOST");
+  };
+  const idle = await syncDatasetToLangfuse({ root: noHost, name: "d", fetchImpl: neverFetch });
+  assert.equal(idle.synced, false);
+  assert.match(idle.reason, /LANGFUSE_HOST/);
+  assert.equal(idle.items, 0);
+
+  const noKeys = project();
+  writeFileSync(join(noKeys, ".env"), "LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  upsertDatasetLocal({ root: noKeys, name: "d" });
+  await assert.rejects(
+    () => syncDatasetToLangfuse({ root: noKeys, name: "d", fetchImpl: neverFetch }),
+    (e) => e instanceof EvalLangfuseError && /Faltan LANGFUSE_PUBLIC_KEY/.test(e.message),
+  );
+
+  const badDataset = evalFetchFactory({ datasetStatus: 500 });
+  await assert.rejects(
+    () => syncDatasetToLangfuse({ root: dir, name: "ciclo-spec", fetchImpl: badDataset.impl }),
+    (e) => e instanceof EvalLangfuseError && /rechazó el dataset/.test(e.message),
+  );
+  const badItem = evalFetchFactory({ itemStatus: 422 });
+  await assert.rejects(
+    () => syncDatasetToLangfuse({ root: dir, name: "ciclo-spec", fetchImpl: badItem.impl }),
+    (e) => e instanceof EvalLangfuseError && /rechazó el ítem/.test(e.message),
+  );
+});
+
+test("dataset_desde_traza_y_cli_eval_con_fakes", async () => {
+  const dir = project();
+  writeEvalEnv(dir);
+  const trace = { id: "tr-9", name: "claude/Stop", input: "entrada real", output: "salida real" };
+  const { impl: fetchImpl, calls } = evalFetchFactory({ trace });
+  const config = {
+    host: "http://127.0.0.1:3000",
+    publicKey: "pk-lf-test",
+    secretKey: "sk-lf-test",
+    enabled: true,
+  };
+
+  const fromTrace = await fetchTraceForItem("tr-9", config, fetchImpl);
+  assert.equal(fromTrace.input, "entrada real");
+  assert.equal(fromTrace.expected, "salida real");
+
+  const added = await runCli(["add-item", "--name", "desde-traza", "--trace-id", "tr-9", "--root", dir], {
+    fetchImpl,
+  });
+  assert.equal(added.item.source, "trace");
+  assert.equal(added.item.traceId, "tr-9");
+  assert.equal(added.item.input, "entrada real");
+  assert.equal(added.synced.synced, true);
+  const itemCalls = calls.filter((c) => c.url.includes(DATASET_ITEMS_API));
+  assert.equal(JSON.parse(itemCalls[0].body).sourceTraceId, "tr-9");
+
+  const upsert = await runCli(["upsert-dataset", "--name", "desde-traza", "--root", dir, "--no-langfuse-sync"], {
+    fetchImpl,
+  });
+  assert.equal(upsert.result, "updated");
+  assert.equal(upsert.synced, null);
+
+  const localRun = await runCli(["run", "--name", "desde-traza", "--root", dir, "--no-langfuse-scores"], {
+    fetchImpl,
+  });
+  assert.equal(localRun.scorePosts.length, 0);
+  assert.equal(localRun.experimentTraces, null);
+  assert.ok(existsSync(localRun.path));
+
+  const before = calls.length;
+  await assert.rejects(
+    () => runCli(["desconocido"], { fetchImpl }),
+    (e) => e instanceof EvalLangfuseError && /Uso:/.test(e.message),
+  );
+  assert.equal(calls.length, before);
+});
+
+test("eval_falla_claramente_sin_modelo_sin_host_o_con_scores_rechazados", async () => {
+  const dir = project();
+  writeEvalEnv(dir);
+  upsertDatasetLocal({ root: dir, name: "d", description: "d" });
+  addItemLocal({ root: dir, name: "d", input: "a", expected: "b", id: "i1" });
+
+  const noModel = evalFetchFactory({ models: ["otro:latest"] });
+  await assert.rejects(
+    () => runExperiment({ root: dir, name: "d", fetchImpl: noModel.impl }),
+    (e) => e instanceof EvalLangfuseError && /no está en Ollama/.test(e.message),
+  );
+
+  const down = async () => {
+    throw new Error("ECONNREFUSED");
+  };
+  await assert.rejects(
+    () => runExperiment({ root: dir, name: "d", fetchImpl: down }),
+    (e) => e instanceof EvalLangfuseError && /Ollama no responde/.test(e.message),
+  );
+
+  const rejected = evalFetchFactory({ rejected: [{ id: "s1" }] });
+  await assert.rejects(
+    () => runExperiment({ root: dir, name: "d", experiment: "exp-rechazo", fetchImpl: rejected.impl }),
+    (e) => e instanceof EvalLangfuseError && /rechazó el score/.test(e.message),
+  );
+
+  const noHost = project();
+  upsertDatasetLocal({ root: noHost, name: "d" });
+  addItemLocal({ root: noHost, name: "d", input: "a", expected: "b" });
+  const okFetch = evalFetchFactory();
+  await assert.rejects(
+    () => runExperiment({ root: noHost, name: "d", fetchImpl: okFetch.impl }),
+    (e) => e instanceof EvalLangfuseError && /Falta LANGFUSE_HOST/.test(e.message),
+  );
+  assert.ok(!okFetch.calls.some((c) => c.url.includes(SCORES_PATH)));
+
+  const emptyContract = experimentContract({ name: "e", model: "m", datasetName: "d", results: [] });
+  assert.equal(emptyContract.itemCount, 0);
+  assert.equal(emptyContract.averageScore, 0);
+});

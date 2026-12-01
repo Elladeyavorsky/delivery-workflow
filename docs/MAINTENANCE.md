@@ -49,9 +49,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    Para Cursor, `--target cursor`; para Codex, `--target codex`. Para probar una copia local del paquete, pasa su ruta en vez de `venturars/…#staging`.
 
 3. Comprueba que están las piezas:
-   - **opencode:** `ls .agents/skills .opencode/agents` (33 skills y 12 subagentes) y `opencode.json` en la raíz.
-   - **Cursor:** `ls .agents/skills .cursor/agents` (33 skills y 12 subagentes).
-   - **Codex:** `ls .agents/skills .codex/agents` (33 skills y 12 subagentes `.toml`).
+   - **opencode:** `ls .agents/skills .opencode/agents` (35 skills y 12 subagentes) y `opencode.json` en la raíz.
+   - **Cursor:** `ls .agents/skills .cursor/agents` (35 skills y 12 subagentes).
+   - **Codex:** `ls .agents/skills .codex/agents` (35 skills y 12 subagentes `.toml`).
 
 4. Abre la herramienta, mejor desde el escritorio que desde la terminal: así se comprueba que no depende de las variables de la terminal. En Codex, acepta la confianza en el proyecto.
 
@@ -151,6 +151,24 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
 6. Anota lo que falle: la herramienta, el paso, lo que escribiste y el error. Ábrelo como issue en [este repositorio](https://github.com/venturars/delivery-workflow/issues) con el tipo `fix`.
 
 7. Borra el repositorio de prueba: `gh auth refresh -s delete_repo` y después `gh repo delete delivery-test --yes`.
+
+## Probar Langfuse local
+
+No hay runner automático del ciclo completo contra Langfuse. Haz esta prueba a mano en un repositorio desechable con Docker y Ollama, con el paquete instalado. La carpeta de la skill es `.agents/skills/setup-langfuse/` en opencode, Cursor y Codex, o `.claude/skills/setup-langfuse/` en Claude Code. En Codex, llama a las skills con `$`.
+
+1. **Arrancar.** En el repositorio de prueba, lanza `/setup-langfuse detect`: el JSON dice `docker.ok: true`, el estado de contenedores, hooks, sandbox y `keysPresent`, sin valores secretos; no escribe nada. Lanza `/setup-langfuse apply` y comprueba que `http://127.0.0.1:3000` responde, que `.langfuse/` existe con su `.gitignore`, que `docker compose -f .langfuse/docker-compose.yml ps` muestra los contenedores en marcha y que `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` y `LANGFUSE_JUDGE_MODEL=llama3.2` están en el `.env` y documentados en `.env.example`. Entra en la web con el usuario local del `.langfuse/.env`. Repetir `apply` no cambia las claves. Si el manifiesto declara `executables`, aprueba los artefactos con `apm approve`.
+
+2. **Comprobar los puertos y el sandbox.** `docker compose -f .langfuse/docker-compose.yml ps` y `docker port` tienen que mostrar enlaces solo a `127.0.0.1`; el compose lleva `TELEMETRY_ENABLED: "false"`. Tras recargar la herramienta, `detect` dice `localhost: true` en `.claude/settings.json`, `.cursor/sandbox.json` y `.codex/config.toml` según estén instaladas. Edita a mano uno de esos ficheros y repite `apply`: el fichero se conserva y el JSON avisa. OpenCode no tiene fichero de sandbox de proyecto: `detect` lo marca `N/A`.
+
+3. **Ver una traza.** Pide al orquestador una tarea pequeña con subagentes y comprueba en Langfuse una traza con versión del paquete, herramienta, issue, `ronda N` o `cierre`, task, subagente, modelo por span y tokens cuando la herramienta los dé. La correlación sale del encargo (`Issue:`, `Huella:`, `Ronda:`, `Task:`) y de los comentarios `<!-- Ronda N -->` / `<!-- Cierre -->`, no del nombre de la rama. Compara con la matriz `assets/telemetry-capability-matrix.json`: en Cursor los tokens de generación no están en el esquema oficial y en Claude los subagentes en background no dan tokens; su ausencia no es un fallo. Para probar la cola, para Langfuse, lanza otra interacción y comprueba que el agente sigue y que el evento queda en `.langfuse/telemetry-queue/`; vuelve a arrancar Langfuse y verifica que la cola se vacía en el siguiente envío.
+
+4. **Probar feedback.** Con trazas útiles, lanza `/report-feedback` con `--expected` y `--happened` cortos y, si procede, `--trace-id`. Revisa el JSON: `draft.body` trae los campos del ciclo, sin transcripción completa ni secretos; `similarIssues` lista las issues abiertas parecidas con etiqueta `feedback`; `url` apunta a `issues/new` con `labels=feedback` y `opened: true` salvo `--no-open`. Si el cuerpo pasa de ~8 KB, `truncated: true`. Comprueba el fallo controlado: con Langfuse parado, la orden sale con mensaje claro y no propone borrador. Abre la URL en el navegador y confirma que la plantilla `.github/ISSUE_TEMPLATE/feedback.yml` de este repositorio pide los mismos campos. No envíes la issue de prueba.
+
+5. **Probar un experimento.** Con `ollama pull llama3.2`, lanza `node "<carpeta de la skill>/scripts/eval.mjs" upsert-dataset --name prueba`, después `add-item --name prueba --input … --expected …` y otro `add-item --name prueba --trace-id ID` desde una traza real. Comprueba el dataset en `.langfuse/datasets/prueba.json` y en la web de Langfuse. Lanza `run --name prueba --experiment exp-prueba`: el JSON trae `averageScore` y `scorePosts`, el experimento se guarda en `.langfuse/datasets/experiments/exp-prueba.json` y en Langfuse aparecen los spans del experimento y los scores del juez. Con `--model` se prueba otro modelo; con `--no-langfuse-scores` solo se escribe el JSON local. Si el modelo no está en Ollama, la orden falla antes de puntuar con el comando `ollama pull` correspondiente.
+
+6. **Comprobar retención y borrado.** `detect` informa de `retentionDays: 30`; el paquete no programa purgas. Lanza `/setup-langfuse reset`: desaparecen hooks, plugin y claves `LANGFUSE_*` del `.env`, y los datos siguen en `.langfuse/`. Lanza `/setup-langfuse reset --drop-data` tras confirmar: `.langfuse/` desaparece, los contenedores bajan con sus volúmenes y las trazas, datasets, cola y secretos locales se borran. `detect` vuelve a mostrar el estado sin monitoreo.
+
+7. **Comprobar compliance.** Con Langfuse aplicado, lanza `/setup-compliance` en el repositorio de prueba: la tabla muestra la señal de registro local de trazas con su fuente y retención de 30 días, y `docs/dpia.md` trae la sección «Registro local de trazas» con una línea `Fuente:` y sin secretos. Los documentos siguen llevando la línea orientativa que no afirma conformidad legal. Sin señales, la sección queda como hueco.
 
 ## Refrescar los textos legales
 

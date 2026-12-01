@@ -74,7 +74,34 @@ Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la
 
 El paso siguiente a un subagente empieza cuando llega su resultado. Si la herramienta lo lanza en segundo plano (opencode 2), termina el turno y espera el aviso.
 
-Cada subagente del ciclo se lanza en limpio. El encargo lleva solo el número de la issue, la huella, la ronda, la task y, si las hay, las listas que dice cada paso. Si es un ciclo de cambios pedidos o la issue no se puede editar, el encargo dice revisión: entonces `read`, `write`, `tick`, `state`, `top-hash`, `rounds` y `trace` llevan `--revision`. No lleva el chat ni el reporte de otro agente: todo lo que necesitan está en la issue (el cuerpo, o el comentario de revisión).
+Cada subagente del ciclo se lanza en limpio. El encargo empieza por el bloque fijo `Issue` / `Huella` / `Ronda` / `Task` (sección «Formato del encargo») y, si las hay, sigue con las listas que dice cada paso. Si es un ciclo de cambios pedidos o la issue no se puede editar, el encargo dice revisión: entonces `read`, `write`, `tick`, `state`, `top-hash`, `rounds` y `trace` llevan `--revision`. No lleva el chat ni el reporte de otro agente: todo lo que necesitan está en la issue (el cuerpo, o el comentario de revisión). No usa el nombre de la rama para correlacionar: en simple mode tampoco depende de `staging`.
+
+#### Formato del encargo
+
+Todo encargo de subagente del ciclo empieza con este bloque, en este orden, una clave por línea (ASCII, sin ramas):
+
+```text
+Issue: <N>
+Huella: <hex>
+Ronda: <0-9|cierre>
+Task: <TASK-NN|TASK-NN TASK-MM|->
+```
+
+- **`Issue:`** número de la issue (`[1-9][0-9]*`).
+- **`Huella:`** la de `issue-spec top-hash` o la que devolvió `revision` (`[0-9a-f]+`).
+- **`Ronda:`** `0` en la spec; `1`–`9` en rondas de código; `cierre` en el cierre del bloque y en el encargo de observaciones.
+- **`Task:`** el id `TASK-NN` de esa llamada; varios ids separados por un espacio si el cierre lleva más de una; `-` si no aplica (p. ej. `legal-advisor`).
+
+Patrón de parseo (una línea por clave, anclas de inicio de línea):
+
+```text
+^Issue:\s+([1-9][0-9]*)\s*$
+^Huella:\s+([0-9a-f]+)\s*$
+^Ronda:\s+(0|[1-9]|cierre)\s*$
+^Task:\s+((?:TASK-[0-9]{2}(?:\s+TASK-[0-9]{2})*)|-)\s*$
+```
+
+Correlación con los comentarios de la issue: `Ronda: N` (1–9) casa con `<!-- Ronda N -->`; `Ronda: cierre` casa con `<!-- Cierre -->`. El orquestador genera el bloque; los perfiles del ciclo lo esperan al inicio; la telemetría lo parsea en `scripts/telemetry/assignment.mjs` (skill `setup-langfuse`). El resto del encargo (revisión, simple mode, listas, palabras del paso) va **después** de esas cuatro líneas.
 
 El **bloque** son las tasks de `code-developer` de la issue. El ciclo las implementa en rondas de código y, cuando sus tests pasan, cierra el bloque: actualiza la documentación pendiente y la comprueba.
 
@@ -94,7 +121,7 @@ El **bloque** son las tasks de `code-developer` de la issue. El ciclo las implem
    6. Si `concept-tester` trae «Consultas legales», sigue el paso «Consultas legales» con la ronda actual, pase o falle.
    7. Si falla y quedan rondas, `concept-developer` con las comprobaciones fallidas, como en el paso 5 de las rondas de código. La ronda siguiente termina en un cierre nuevo y se gasta también cuando la task es solo de documentación: así el ciclo tiene fin. Si hubo consultas legales, es la misma llamada del paso «Consultas legales», con las dos listas.
 4. **Consultas legales:** Cuando el reporte de `concept-developer` o de `concept-tester` trae «Consultas legales». No gasta ronda: la ronda siguiente tiene el mismo número que sin la consulta.
-   1. Un `legal-advisor` nuevo, una sola vez, con el número de la issue y todas las consultas del reporte. Publica las respuestas en un comentario de la issue.
+   1. Un `legal-advisor` nuevo, una sola vez, con el bloque fijo del encargo (`Task: -`) y todas las consultas del reporte. Publica las respuestas en un comentario de la issue.
    2. Si devuelve huecos, pregúntalos a la persona en una tanda, cada uno con su respuesta recomendada si la hay.
    3. `concept-developer` con la ronda actual (0 si viene de la spec), las respuestas de `legal-advisor` y las de la persona. Escribe los requisitos en la spec con `(CL-NN; artículo)` y, si la ronda es 1 o más, añade la task que los recoge. Si era la ronda 9, el ciclo falla como cualquier ronda 9 con tasks pendientes.
    4. Los ids `CL-NN` no se repiten en la issue: el encargo de `concept-developer` y de `concept-tester` lleva el primer id libre, que empieza en `CL-01`.

@@ -179,7 +179,8 @@ Tras instalar, estos pasos mejoran el resultado.
   - **RAG local (recomendado):** `/setup-docs-rag`. Tus consultas no salen de tu ordenador. Necesita Docker, Ollama y `uv` (en Windows con opencode, también `bash`: WSL o Git Bash). Ver [docs/RAG-LOCAL.md](docs/RAG-LOCAL.md).
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
 - **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
-- **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+- **Monitoreo local con Langfuse (opcional):** `/setup-langfuse` ofrece `detect`, `apply` y `reset` para levantar Langfuse en Docker solo en `127.0.0.1`, con retención documentada de 30 días y `reset --drop-data` para borrar los datos. Sin activarlo, el paquete no cambia: no hay contenedores ni trazas. Con él, `/report-feedback` abre feedback hacia este repositorio y la evaluación usa un juez Ollama local. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
+- **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Cuando el proyecto declara o activa Langfuse local, refleja el registro local de trazas en la DPIA y en la ficha del sistema, con su fuente. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
 En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-context7` para que cargue el MCP.
 
