@@ -1,6 +1,6 @@
 ---
 name: delivery-workflow
-description: "Orquestador del flujo de entrega: reconoce el momento (pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, cambios pedidos u otra pasada) y llama al subagente o la skill que toca. Al dejar la tarea escrita arranca la rama, la pull request en draft y el ciclo de spec, código y tests. En simple mode trabaja en staging, una tarea cada vez, y abre la pull request sin draft. Úsala en cuanto la persona pide cualquiera de esos momentos."
+description: "Orquestador del flujo de entrega: reconoce el momento (pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos u otra pasada) y llama al subagente o la skill que toca. Al dejar la tarea escrita arranca la rama, la pull request en draft y el ciclo de spec, código y tests. En simple mode trabaja en staging, una tarea cada vez, y abre la pull request sin draft. Úsala en cuanto la persona pide cualquiera de esos momentos."
 ---
 
 # Skill: Delivery workflow
@@ -13,7 +13,7 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
 
 ## 2. Contexto y Alcance
 
-- **Cuándo actuar:** En cuanto la persona pide pensar una tarea, dejarla escrita, guardar un trozo, que la revisen, cambios pedidos u otra pasada. Para hacer cambios en un proyecto, se hacen desde una rama nueva y una pull request nueva en draft, salvo los cambios pedidos sobre una PR ya abierta. En simple mode manda la sección «Simple mode».
+- **Cuándo actuar:** En cuanto la persona pide pensar una tarea, dejarla escrita, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos u otra pasada. Para hacer cambios en un proyecto, se hacen desde una rama nueva y una pull request nueva en draft, salvo los cambios pedidos sobre una PR ya abierta. En simple mode manda la sección «Simple mode».
 - **Límites de conocimiento:** Ejecuta git y llama al forge solo a través de las skills y los subagentes. En GitLab, la pull request es el merge request. Deja el código, la spec, el plan y las tasks a los subagentes que los escriben. El merge a la rama base lo hace la persona. Solo el orquestador lanza subagentes: un subagente que necesita otro devuelve la petición aquí.
 
 ## 3. Flujo de Trabajo (Paso a Paso)
@@ -38,9 +38,10 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
      9. Si la persona pidió «solo git», para aquí: la pull request queda en draft y enlazada para trabajar a mano.
      10. El ciclo, en la sección siguiente.
      11. El subagente `manage-commit` con los ficheros que listaron los subagentes del ciclo y el tipo de la issue, con `Refs #N` en el pie. Después, la skill `launch-push`. Cuando el push termine, marca con `issue-spec tick` la task de la fase Pull request cuyo agente es `manage-commit`.
-     12. Si la parte de arriba de la issue tiene una línea `Revisan:`, el subagente `manage-pr`, encargo de revisión, con esos nombres. Si no, para con la pull request en draft y dilo: la revisión se pide con «que la revisen». La task de la fase Pull request cuyo agente es `manage-pr` se marca solo cuando las revisiones quedan pedidas.
+     12. Si la parte de arriba de la issue tiene una línea `Revisan:`, el subagente `manage-pr`, encargo de revisión, con esos nombres. Si no, para con la pull request en draft y dilo: la revisión se pide con «que la revisen». La task de la fase Pull request cuyo agente es `manage-pr` se marca solo cuando las revisiones quedan pedidas. En los dos casos, di que la persona puede revisar el contenido antes de fusionar con «revisa la PR N».
    - **Guardar un trozo:** el subagente `manage-commit` con los ficheros de ese trozo y la skill `launch-push`.
    - **Que la revisen:** la persona nombra revisores. Delega la PR y los nombres en el subagente `manage-pr`, encargo de revisión, y espera su resultado. Si la PR tiene issue con tasks, toma una huella nueva con `issue-spec top-hash` y marca con `issue-spec tick` la task de la fase Pull request cuyo agente es `manage-pr`.
+   - **Revisar una pull request:** la persona pide que revises el contenido de una pull request, suya o de otra persona («revisa la PR 12», o con su dirección). Usa la skill `review-pr` con el número o la dirección y sigue sus pasos en este chat: la persona decide punto por punto. Los subagentes que pide esa skill (`pr-reviewer`, `pr-second-reviewer` y `pr-judge`) los lanzas tú. Lánzala solo cuando la persona la pide, porque con un check fallido rechaza la pull request sin pedir confirmación. Si en vez de eso nombra a quien tiene que revisar, es «Que la revisen».
    - **Cambios pedidos:** si `check-status` dice `CHANGES_REQUESTED` y nombra la issue, reutiliza esa issue: abrir otra separaría la revisión de su tarea. El cuerpo de la issue no se reescribe.
      1. `issue-spec reviews N` deja el texto de la revisión de las cuentas aceptadas. Si nombra cuentas omitidas, enseña sus logins a la persona y pregunta cuáles aprueba después de leer sus comentarios en la pull request; con las aprobadas, repite con `--accept login1,login2`. Si avisa de texto oculto, díselo. Si no queda ningún cambio pedido, para y dilo.
      2. El subagente `concept-developer`, ronda 0, encargo de revisión y de cambios pedidos, con los logins aprobados si los hay: rellena las plantillas de spec, plan y tasks solo con lo pedido y las publica con `issue-spec revision N`. Guarda la huella que devuelve.
@@ -61,7 +62,7 @@ Una persona sola trabaja en `staging`, una tarea cada vez, y lleva cada una a la
   - paso 5: el subagente `manage-commit`, commit vacío, con el encargo del simple mode;
   - paso 7: el subagente `manage-pr`, encargo de creación sin draft, con la rama `staging` y la rama por defecto como base;
   - paso 9: con «solo git», para con la pull request abierta y enlazada, y di que no se fusiona hasta terminar el trabajo.
-- **Final del ciclo (paso 12):** no se piden revisores. Si la issue tiene una línea `Revisan:`, dilo. Di que la pull request está lista y que la persona la fusiona con merge commit, para que `staging` y la rama por defecto no diverjan.
+- **Final del ciclo (paso 12):** no se piden revisores. Si la issue tiene una línea `Revisan:`, dilo. Di que la pull request está lista, que puede revisarla antes con «revisa la PR N» y que la persona la fusiona con merge commit, para que `staging` y la rama por defecto no diverjan.
 - **Si el ciclo falla:** la pull request sigue abierta. Di que no se fusiona hasta que otra pasada lo resuelva.
 - **Cambios pedidos:** la persona los pide en el chat («la PR pide cambios»); no se espera `CHANGES_REQUESTED`. Puede describirlos en el mismo mensaje («la PR pide cambios: añade un test con decimales»), dejarlos en la pull request o las dos cosas. La línea `Pull request:` tiene que nombrar la abierta de `staging` y su issue. Con la pull request ya fusionada, o si el cambio afecta a varias tareas, va en una issue nueva: dilo. Lanza `pull-changes` con `--simple` y sigue los pasos de «Cambios pedidos», con estas diferencias:
   - paso 1: `issue-spec reviews N --simple`, que deja los hilos sin resolver y lo general posterior a la última revisión, también lo que escribió quien abrió la pull request. Si no hay cambios pedidos, no nombra cuentas omitidas y el mensaje no describe ninguno, para y dilo;
@@ -134,6 +135,7 @@ El **bloque** son las tasks de `code-developer` de la issue. El ciclo las implem
 - **Skill `check-status`:** Saber la rama, la rama base, el modo, si hay token, `gh` o `curl`, y Node, si los agentes tienen modelo (`Modelos:`), si hay cambios, y si la rama tiene PR abierta con `reviewDecision` e issue, antes de elegir el momento.
 - **Skill `configure-models`:** Elegir el modelo de cada agente con la persona. Solo la nombras si la línea `Modelos:` lo pide; la ejecuta la persona con `/configure-models`.
 - **Skill `pull-changes`:** Adelantar la rama base antes de abrir la rama de trabajo. En simple mode, además cambia a `staging`.
+- **Skill `review-pr`:** Revisar el contenido de una pull request con la persona. Solo cuando la pide.
 - **Skill `launch-push`:** Subir la rama de trabajo, o `staging` en simple mode, después de cada commit.
 - **Skill `link-pr-to-issue`:** Enlazar la pull request con la issue y dejar `Closes #N` en el cuerpo. La llama el orquestador, no `manage-pr`.
 - **Skill `issue-spec`:** La huella de la parte de arriba, las casillas, el estado, los comentarios de ronda y de cierre y su rastro.
@@ -146,6 +148,8 @@ El **bloque** son las tasks de `code-developer` de la issue. El ciclo las implem
 - **Subagente `code-developer`:** El código de la ronda. Siempre nuevo.
 - **Subagente `code-tester`:** Los tests de la ronda. Siempre nuevo.
 - **Subagente `concept-tester`:** Documentación y spec frente a código, al cerrar el bloque. Siempre nuevo. Solo lee.
+- **Subagentes `pr-reviewer` y `pr-second-reviewer`:** Revisan una pull request con modelos distintos, cada uno por separado. Siempre nuevos. Solo leen. Solo desde la skill `review-pr`.
+- **Subagente `pr-judge`:** Contrasta las dos revisiones con el código y decide el resultado. Siempre nuevo. Solo lee. Solo desde la skill `review-pr`.
 - **Subagente `legal-advisor`:** Las respuestas a las consultas legales, con su fuente, en un comentario de la issue. Siempre nuevo. Es el único que usa el MCP `eur-lex`.
 
 ## 5. Manejo de Errores y Excepciones

@@ -108,11 +108,11 @@ test("por un enlace simbólico, los scripts siguen reconociendo GitLab", () => {
 
 test("si la consulta del forge no responde nada, no se usa GitHub", () => {
   const gl = project();
-  for (const skill of ["manage-issue", "manage-pr-base", "check-status"]) {
+  for (const skill of ["manage-issue", "manage-pr", "check-status"]) {
     writeFileSync(join(gl.skills, skill, "scripts/gitlab.mjs"), "");
   }
   assert.match(gl.run("manage-issue/scripts/manage-issue.sh", ISSUE).stderr, /No se pudo saber si el forge/);
-  assert.match(gl.run("manage-pr-base/scripts/manage-pr-base.sh", PR).stderr, /No se pudo saber si el forge/);
+  assert.match(gl.run("manage-pr/scripts/manage-pr.sh", PR).stderr, /No se pudo saber si el forge/);
   const status = gl.run("check-status/scripts/check-status.sh");
   assert.match(status.stdout, /^Forge: no se pudo comprobar\./m);
   assert.doesNotMatch(status.stdout, /GitHub/);
@@ -151,7 +151,7 @@ test("sin Node, un GitLab propio declarado no se trata como GitHub", () => {
   const origin = "git@git.empresa.com:grupo/proyecto.git";
   for (const [envText, extra] of [["GITHUB_TOKEN=a\nexport GIT_WORKFLOW_FORGE='GitLab' # propio\n", {}], ["GITHUB_TOKEN=a\n", { GIT_WORKFLOW_FORGE: "gitlab" }]]) {
     const gl = project({}, { origin, env: envText, node: false });
-    for (const [script, args] of [["manage-issue/scripts/manage-issue.sh", ISSUE], ["manage-pr-base/scripts/manage-pr-base.sh", PR]]) {
+    for (const [script, args] of [["manage-issue/scripts/manage-issue.sh", ISSUE], ["manage-pr/scripts/manage-pr.sh", PR]]) {
       const result = gl.run(script, args, extra);
       assert.equal(result.status, 1, script);
       assert.match(result.stderr, /Hace falta Node 24/, `${script}: ${result.stderr}`);
@@ -250,7 +250,7 @@ test("los tres scripts detectan GitLab sin Node de la misma forma", () => {
   const helper = (name) => readFileSync(join(root, ".apm/skills", name), "utf8").match(/^looks_like_gitlab\(\) \{[\s\S]*?^\}/m)[0];
   const original = helper("check-status/scripts/check-status.sh");
   assert.equal(helper("manage-issue/scripts/manage-issue.sh"), original);
-  assert.equal(helper("manage-pr-base/scripts/manage-pr-base.sh"), original);
+  assert.equal(helper("manage-pr/scripts/manage-pr.sh"), original);
 });
 
 test("una asignación que GitLab no aplica no culpa a quien no existe", () => {
@@ -266,7 +266,7 @@ test("en un fork se avisa de que no se admite", () => {
   const status = forked.run("check-status/scripts/check-status.sh");
   assert.match(status.stdout, /^Aviso: este proyecto es un fork de original\/proyecto\. El flujo no admite forks/m);
   assert.match(status.stdout, /^Pull request: ninguna abierta en esta rama$/m);
-  const created = forked.run("manage-pr-base/scripts/manage-pr-base.sh", PR);
+  const created = forked.run("manage-pr/scripts/manage-pr.sh", PR);
   assert.equal(created.status, 0, created.stderr);
   assert.match(created.stderr, /no admite forks/);
   assert.doesNotMatch(project().run("check-status/scripts/check-status.sh").stdout, /fork/);

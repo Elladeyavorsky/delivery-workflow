@@ -37,7 +37,7 @@ Precedencia:
 
 ## 4. Herramientas y APIs Asignadas
 
-- **Plantillas de `manage-issue` y `manage-pr-base`:** La forma del cuerpo.
+- **Plantillas de `manage-issue` y `manage-pr`:** La forma del cuerpo.
 - **Plantillas de `issue-spec`:** La forma de Spec, Plan y Tasks.
 - **`docs/STYLE.md` del proyecto:** Si existe, manda sobre tono local en docs del consumidor.
 
