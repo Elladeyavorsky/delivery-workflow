@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Evaluación local: datasets (manual o desde trazas), juez Ollama, experimento en Langfuse.
+// Evaluación: datasets (manuales o desde trazas), juez configurable y experimento en Langfuse.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { JUDGE_MODEL_DEFAULT } from "./setup-langfuse.mjs";
 import { langfuseConfig, readEnvText, readProjectEnv } from "./telemetry/env.mjs";
 import { maskSecrets } from "./telemetry/mask.mjs";
 import { postOtlp } from "./telemetry/otlp.mjs";
@@ -17,7 +16,9 @@ export class EvalLangfuseError extends Error {
 }
 
 export const DATASETS_DIR = join(".langfuse", "datasets");
-export const OLLAMA_HOST_DEFAULT = "http://127.0.0.1:11434";
+export const JUDGE_BASE_URL_KEY = "LANGFUSE_JUDGE_BASE_URL";
+export const JUDGE_API_KEY_KEY = "LANGFUSE_JUDGE_API_KEY";
+export const JUDGE_MODEL_KEY = "LANGFUSE_JUDGE_MODEL";
 export const SCORES_PATH = "/api/public/scores";
 export const TRACES_PATH = "/api/public/traces";
 export const DATASETS_API = "/api/public/datasets";
@@ -28,10 +29,10 @@ export const USAGE = [
   "Uso: eval.mjs <upsert-dataset|add-item|run> [opciones]",
   "  upsert-dataset  Crea o actualiza un dataset local y lo sincroniza con Langfuse si hay LANGFUSE_HOST y claves.",
   "  add-item        Añade un ítem (manual o desde una traza Langfuse) y lo sincroniza con Langfuse si procede.",
-  "  run             Ejecuta el juez Ollama sobre el dataset y registra el experimento.",
+  "  run             Ejecuta el juez configurable sobre el dataset y registra el experimento.",
   "Opciones comunes: --root RUTA  --name NOMBRE  --no-langfuse-sync",
   "add-item: --input TEXTO  --expected TEXTO  --actual TEXTO  --trace-id ID  --id ID",
-  "run: --experiment NOMBRE  --ollama-host URL  --model NOMBRE  --no-langfuse-scores",
+  "run: --experiment NOMBRE  --judge-base-url URL  --judge-api-key CLAVE  --model NOMBRE  --ollama-host URL  --no-langfuse-scores",
 ].join("\n");
 
 function basicAuth(publicKey, secretKey) {
@@ -50,6 +51,8 @@ export function parseArgs(argv) {
     traceId: null,
     id: null,
     experiment: null,
+    judgeBaseUrl: null,
+    judgeApiKey: null,
     ollamaHost: null,
     model: null,
     noLangfuseScores: false,
@@ -73,6 +76,8 @@ export function parseArgs(argv) {
     else if (a === "--trace-id") opts.traceId = need(a);
     else if (a === "--id") opts.id = need(a);
     else if (a === "--experiment") opts.experiment = need(a);
+    else if (a === "--judge-base-url") opts.judgeBaseUrl = need(a);
+    else if (a === "--judge-api-key") opts.judgeApiKey = need(a);
     else if (a === "--ollama-host") opts.ollamaHost = need(a);
     else if (a === "--model") opts.model = need(a);
     else if (a === "--description") opts.description = need(a);
@@ -83,10 +88,41 @@ export function parseArgs(argv) {
   return opts;
 }
 
+function envValue(file, key) {
+  return String(file[key] ?? process.env[key] ?? "").trim();
+}
+
 export function judgeModel(cwd = process.cwd()) {
+  return envValue(readProjectEnv(cwd), JUDGE_MODEL_KEY);
+}
+
+/**
+ * Configuración del juez. No hay valores por defecto: la persona elige
+ * proveedor (base URL), credencial opcional y modelo en el entorno.
+ */
+export function judgeConfig(cwd = process.cwd()) {
   const file = readProjectEnv(cwd);
-  const fromEnv = (file.LANGFUSE_JUDGE_MODEL || process.env.LANGFUSE_JUDGE_MODEL || "").trim();
-  return fromEnv || JUDGE_MODEL_DEFAULT;
+  return {
+    model: envValue(file, JUDGE_MODEL_KEY),
+    baseUrl: envValue(file, JUDGE_BASE_URL_KEY),
+    apiKey: envValue(file, JUDGE_API_KEY_KEY),
+  };
+}
+
+export function ensureJudgeConfig({ model, baseUrl }) {
+  if (!model) {
+    throw new EvalLangfuseError(
+      "Falta LANGFUSE_JUDGE_MODEL (o --model). Configura el modelo del juez; no hay valor por defecto.",
+      2,
+    );
+  }
+  if (!baseUrl) {
+    throw new EvalLangfuseError(
+      "Falta LANGFUSE_JUDGE_BASE_URL (o --judge-base-url). Indica el punto de acceso compatible con OpenAI del proveedor.",
+      2,
+    );
+  }
+  return { model, baseUrl: baseUrl.replace(/\/$/, "") };
 }
 
 export function datasetPath(root, name) {
@@ -284,35 +320,6 @@ export async function syncDatasetToLangfuse({ root, name, fetchImpl = globalThis
   return { synced: true, dataset: dataset.name, id: created.body?.id ?? null, items };
 }
 
-/**
- * Comprueba que Ollama tiene el modelo. Falla con mensaje claro si no.
- */
-export async function ensureOllamaModel(model, { ollamaHost = OLLAMA_HOST_DEFAULT, fetchImpl = globalThis.fetch } = {}) {
-  const base = ollamaHost.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetchImpl(`${base}/api/tags`, { method: "GET", headers: { Accept: "application/json" } });
-  } catch (e) {
-    throw new EvalLangfuseError(
-      `Ollama no responde en ${base}. Arranca Ollama y asegúrate de tener el modelo ${model} (ollama pull ${model}). (${e.message})`,
-      1,
-    );
-  }
-  if (!res.ok) {
-    throw new EvalLangfuseError(`Ollama respondió HTTP ${res.status} al listar modelos.`, 1);
-  }
-  const body = await res.json();
-  const names = (body.models ?? []).map((m) => m.name || m.model).filter(Boolean);
-  const ok = names.some((n) => n === model || n.startsWith(`${model}:`) || n.split(":")[0] === model);
-  if (!ok) {
-    throw new EvalLangfuseError(
-      `El modelo juez ${model} no está en Ollama. Ejecuta: ollama pull ${model}. Modelos: ${names.join(", ") || "(ninguno)"}`,
-      1,
-    );
-  }
-  return { ok: true, model, models: names };
-}
-
 export function buildJudgePrompt({ input, expected, actual }) {
   return [
     "Eres un juez de evaluación. Responde SOLO un JSON con las claves score (número 0 a 1) y reason (texto breve en español).",
@@ -339,19 +346,20 @@ export function parseJudgeResponse(text) {
   }
 }
 
-export async function callOllamaJudge(
-  { model, prompt, ollamaHost = OLLAMA_HOST_DEFAULT, fetchImpl = globalThis.fetch } = {},
+export async function callJudge(
+  { model, prompt, baseUrl, apiKey = "", fetchImpl = globalThis.fetch } = {},
 ) {
-  const base = ollamaHost.replace(/\/$/, "");
+  const config = ensureJudgeConfig({ model, baseUrl });
+  const headers = { "Content-Type": "application/json", Accept: "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   let res;
   try {
-    res = await fetchImpl(`${base}/api/chat`, {
+    res = await fetchImpl(`${config.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers,
       body: JSON.stringify({
-        model,
-        stream: false,
-        format: "json",
+        model: config.model,
+        temperature: 0,
         messages: [
           { role: "system", content: "Responde solo JSON válido." },
           { role: "user", content: prompt },
@@ -359,14 +367,14 @@ export async function callOllamaJudge(
       }),
     });
   } catch (e) {
-    throw new EvalLangfuseError(`Fallo al llamar al juez Ollama en ${base}: ${e.message}`, 1);
+    throw new EvalLangfuseError(`Fallo al llamar al juez en ${config.baseUrl}: ${e.message}`, 1);
   }
   if (!res.ok) {
     const t = await res.text();
-    throw new EvalLangfuseError(`Ollama chat HTTP ${res.status}: ${t.slice(0, 200)}`, 1);
+    throw new EvalLangfuseError(`Juez HTTP ${res.status}: ${t.slice(0, 200)}`, 1);
   }
   const body = await res.json();
-  const content = body.message?.content ?? body.response ?? "";
+  const content = body.choices?.[0]?.message?.content ?? "";
   return parseJudgeResponse(content);
 }
 
@@ -377,7 +385,6 @@ export function experimentContract({ name, model, datasetName, results }) {
     name,
     dataset: datasetName,
     model,
-    judgeDefault: JUDGE_MODEL_DEFAULT,
     itemCount: results.length,
     averageScore: Number(avg.toFixed(4)),
     results,
@@ -461,7 +468,8 @@ export async function runExperiment({
   name: datasetName,
   experiment,
   model = null,
-  ollamaHost = null,
+  judgeBaseUrl = null,
+  judgeApiKey = null,
   noLangfuseScores = false,
   fetchImpl = globalThis.fetch,
   actualResolver = null,
@@ -471,9 +479,11 @@ export async function runExperiment({
   if (!dataset) throw new EvalLangfuseError(`No existe el dataset local ${datasetName}. Usa upsert-dataset.`, 1);
   if (!dataset.items.length) throw new EvalLangfuseError(`El dataset ${datasetName} no tiene ítems.`, 1);
 
-  const judge = model || judgeModel(root);
-  const host = ollamaHost || OLLAMA_HOST_DEFAULT;
-  await ensureOllamaModel(judge, { ollamaHost: host, fetchImpl });
+  const config = judgeConfig(root);
+  const judge = model || config.model;
+  const baseUrl = judgeBaseUrl || config.baseUrl;
+  const apiKey = judgeApiKey || config.apiKey;
+  ensureJudgeConfig({ model: judge, baseUrl });
 
   const envText = readEnvText(root);
   const results = [];
@@ -489,7 +499,7 @@ export async function runExperiment({
       expected: item.expected,
       actual,
     });
-    const judged = await callOllamaJudge({ model: judge, prompt, ollamaHost: host, fetchImpl });
+    const judged = await callJudge({ model: judge, prompt, baseUrl, apiKey, fetchImpl });
     const maskedReason = maskSecrets(judged.reason, envText);
     results.push({
       itemId: item.id,
@@ -554,7 +564,7 @@ export async function runExperiment({
 
     for (const r of results) {
       const span = spanByItem.get(r.itemId);
-      // Langfuse v3 espera un array en POST /api/public/scores (CreateScoresRequest).
+      // Langfuse acepta un array en POST /api/public/scores (CreateScoresRequest).
       const body = [
         {
           name: "delivery-workflow-judge",
@@ -642,12 +652,17 @@ export async function runCli(argv, deps = {}) {
     return { ...local, synced };
   }
 
+  const judgeBaseUrl =
+    opts.judgeBaseUrl ||
+    (opts.ollamaHost ? `${opts.ollamaHost.replace(/\/$/, "")}/v1` : null);
+
   return runExperiment({
     root,
     name: opts.name,
     experiment: opts.experiment,
     model: opts.model,
-    ollamaHost: opts.ollamaHost,
+    judgeBaseUrl,
+    judgeApiKey: opts.judgeApiKey,
     noLangfuseScores: opts.noLangfuseScores,
     fetchImpl,
     actualResolver: deps.actualResolver,

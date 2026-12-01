@@ -33,8 +33,16 @@ export const STATE_FILE = "apply-state.json";
 export const LANGFUSE_PORT = 3000;
 export const LANGFUSE_HOST_DEFAULT = `http://127.0.0.1:${LANGFUSE_PORT}`;
 export const RETENTION_DAYS = 30;
-export const JUDGE_MODEL_DEFAULT = "llama3.2";
-export const PROJECT_ENV_KEYS = ["LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_JUDGE_MODEL"];
+// El juez no tiene modelo ni proveedor por defecto: la persona los configura.
+export const JUDGE_MODEL_DEFAULT = "";
+export const PROJECT_ENV_KEYS = [
+  "LANGFUSE_HOST",
+  "LANGFUSE_PUBLIC_KEY",
+  "LANGFUSE_SECRET_KEY",
+  "LANGFUSE_JUDGE_BASE_URL",
+  "LANGFUSE_JUDGE_API_KEY",
+  "LANGFUSE_JUDGE_MODEL",
+];
 export const MARK = "setup-langfuse";
 export const OPENCODE_PLUGIN_DIR = ".opencode/plugins/delivery-workflow-langfuse";
 
@@ -191,7 +199,10 @@ const ENV_EXAMPLE_BLOCK = [
   `# LANGFUSE_HOST=${LANGFUSE_HOST_DEFAULT}`,
   "# LANGFUSE_PUBLIC_KEY=",
   "# LANGFUSE_SECRET_KEY=",
-  `# LANGFUSE_JUDGE_MODEL=${JUDGE_MODEL_DEFAULT}`,
+  "# Opcional. Juez de eval.mjs sin valor por defecto: configura el proveedor y el modelo.",
+  "# LANGFUSE_JUDGE_BASE_URL=",
+  "# LANGFUSE_JUDGE_API_KEY=",
+  "# LANGFUSE_JUDGE_MODEL=",
 ].join("\n");
 
 export function ensureEnvExample(text) {
@@ -716,11 +727,16 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
   // .env del proyecto
   const envPath = join(root, ".env");
   const envBefore = readText(envPath);
+  const optionalJudgeKeys = Object.fromEntries(
+    ["LANGFUSE_JUDGE_BASE_URL", "LANGFUSE_JUDGE_API_KEY", "LANGFUSE_JUDGE_MODEL"]
+      .filter((key) => envExisting[key])
+      .map((key) => [key, envExisting[key]]),
+  );
   const envNext = upsertEnvKeys(envBefore, {
     LANGFUSE_HOST: envExisting.LANGFUSE_HOST || LANGFUSE_HOST_DEFAULT,
     LANGFUSE_PUBLIC_KEY: publicKey,
     LANGFUSE_SECRET_KEY: secretKey,
-    LANGFUSE_JUDGE_MODEL: envExisting.LANGFUSE_JUDGE_MODEL || JUDGE_MODEL_DEFAULT,
+    ...optionalJudgeKeys,
   });
   writeAtomic(envPath, envNext);
   const envResult = envBefore === null ? "created" : envBefore === envNext ? "unchanged" : "updated";
