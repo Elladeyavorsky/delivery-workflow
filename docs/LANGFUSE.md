@@ -4,24 +4,22 @@
 
 El monitoreo se queda en la máquina. Langfuse corre en Docker bajo `.langfuse/`, publica los puertos solo en `127.0.0.1`, y `TELEMETRY_ENABLED=false` apaga la telemetría anónima del producto Langfuse. No hay Langfuse Cloud ni prompt management remoto. Activar el monitoreo implica Docker; no hay camino de feedback hacia el paquete sin Langfuse local.
 
-## Cuándo usarlo y cuándo no
+## Cuándo usarlo
 
 **Actívalo cuando** vayas a depurar una ronda del ciclo que falló o se comporta raro, cuando quieras comparar modelos por latencia y tokens, cuando cambies prompts o la rúbrica y quieras medirlos con `eval.mjs`, cuando necesites un borrador de feedback con evidencia enmascarada para este repositorio, o cuando quieras disponer del registro local de trazas que citan los documentos de compliance.
 
-**No lo actives** en el uso normal sin incidencias: son seis contenedores y consumen CPU y memoria. Tampoco aporta nada si no vas a lanzar agentes, porque no habrá trazas que ver. Si quieres cero carga local, ten en cuenta que el juez de `eval.mjs` puede apoyarse en un modelo local si tú lo configuras; con la configuración por defecto no hay juez hasta que indiques proveedor y modelo. Evítalo también con batería o equipo caliente, y al compartir pantalla o el repositorio públicamente: las trazas quedan en local, pero pueden contener fragmentos de prompts.
+## Activar, comprobar y desactivar
 
-Para arrancarlo y pararlo, además de los comandos `apply` y `reset` de abajo, puedes usar directamente el compose:
+La skill habla con la persona; el script no pregunta y escribe JSON por stdout con claves en inglés. Los comandos se lanzan desde la raíz del proyecto con la carpeta instalada de la skill: `.agents/skills/setup-langfuse/` en opencode, Cursor y Codex, o `.claude/skills/setup-langfuse/` en Claude Code.
+
+Para arrancarlo y pararlo directamente, además de `apply` y `reset`:
 
 ```bash
 docker compose -f .langfuse/docker-compose.yml up -d
 docker compose -f .langfuse/docker-compose.yml down
 ```
 
-Con `LANGFUSE_HOST` vacío en el `.env` del proyecto los hooks dejan de enviar sin borrar nada; `reset` desactiva hooks y plugin conservando los datos, y `reset --drop-data` los borra de inmediato. La web está en `http://127.0.0.1:3000`; el usuario inicial se crea con `LANGFUSE_INIT_USER_EMAIL` y `LANGFUSE_INIT_USER_PASSWORD` en `.langfuse/.env`, que no son las claves API del `.env` del proyecto.
-
-## Activar, comprobar y desactivar
-
-La skill habla con la persona; el script no pregunta y escribe JSON por stdout con claves en inglés. Los comandos se lanzan desde la raíz del proyecto con la carpeta instalada de la skill: `.agents/skills/setup-langfuse/` en opencode, Cursor y Codex, o `.claude/skills/setup-langfuse/` en Claude Code.
+Con `LANGFUSE_HOST` vacío en el `.env` del proyecto los hooks dejan de enviar sin borrar nada. La web está en `http://127.0.0.1:3000`; el usuario inicial se crea con `LANGFUSE_INIT_USER_EMAIL` y `LANGFUSE_INIT_USER_PASSWORD` en `.langfuse/.env`, que no son las claves API del `.env` del proyecto.
 
 ```bash
 node "<carpeta de la skill>/scripts/setup-langfuse.mjs" detect
