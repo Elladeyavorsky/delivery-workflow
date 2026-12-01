@@ -4,7 +4,7 @@
 
 La guía la usan `concept-developer`, `concept-tester` y `legal-advisor`. Señala posibles problemas de cada tarea con su artículo. Tanto esta guía como `/setup-compliance` son orientativas: no certifican cumplimiento.
 
-Para activarla, copia la plantilla `assets/datos-personales.md` de la skill a tu `docs/CONSTITUTION.md` y rellena sus cuatro campos: rol en el tratamiento, interesados, categorías especiales y estado de la DPIA. El rol lo decide la persona responsable del proyecto; la guía no lo deduce. Un campo vacío es un hueco y para el ciclo. Sin la sección, la guía dice en una línea que no actúa.
+Se activa con `/setup-constitution`, que escribe en `docs/CONSTITUTION.md` la sección `## Datos personales` desde la plantilla `assets/datos-personales.md` de la guía, con sus cuatro campos: rol en el tratamiento, interesados, categorías especiales y estado de la DPIA ([Constitución del proyecto](PROJECT-CONSTITUTION.md)). Si `docs/CONSTITUTION.md` ya existe sin la sección, la skill no la añade: copia tú la plantilla al fichero y rellena los campos. El rol lo decide la persona responsable del proyecto; ni la guía ni la skill lo deducen. Un campo vacío, o con solo el comentario de la plantilla, es un hueco y para el ciclo. Sin la sección, la guía dice en una línea que no actúa.
 
 Con la sección:
 
