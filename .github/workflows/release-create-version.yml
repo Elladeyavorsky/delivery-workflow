@@ -95,7 +95,7 @@ jobs:
           Decide el tipo de cambio a partir de los commits y los archivos:
           - "major": rompe la compatibilidad (commits con "!" o "BREAKING CHANGE") o cambia por completo cómo se instala o se usa el paquete.
           - "minor": añade funcionalidades nuevas (normalmente commits "feat").
-          - "patch": correcciones, documentación, diseño o mantenimiento (fix, docs, chore, refactor, test, knowledge).
+          - "patch": correcciones, documentación, diseño o mantenimiento (fix, docs, chore, refactor, test, knowledge, build, ci, perf, style, revert).
           Escribe también un resumen en español de 2 a 5 viñetas en Markdown, pensado para quien usa el paquete.
           Responde solo con este JSON, sin texto alrededor:
           {"tipo": "major|minor|patch", "motivo": "una frase", "resumen": "viñetas en Markdown"}'

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { readMergeable, reviewPullRequest } from '../.github/scripts/review-pull-request.mjs';
+import {
+  commitsBetween,
+  readMergeable,
+  reviewPullRequest,
+} from '../.github/scripts/review-pull-request.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/pr-check-rules.yml', import.meta.url), 'utf8');
 
@@ -112,6 +119,60 @@ test('un .env en un subdirectorio cuenta y un commit con ruptura exige el pie', 
     commits: [{ subject: 'feat!: drop the old flag', body: 'BREAKING CHANGE: the flag is gone' }],
   }));
   assert.deepEqual(accepted, []);
+});
+
+test('acepta los tipos que solo describen un commit', () => {
+  const commits = ['build', 'ci', 'perf', 'style', 'revert']
+    .map((type) => ({ subject: `${type}(web): speed up the formatter`, body: '' }));
+  assert.deepEqual(reviewPullRequest(validFacts({ commits })), []);
+});
+
+test('los tipos de commit no valen como tipo de rama', () => {
+  const errors = reviewPullRequest(validFacts({ head: '88-perf-formatter' }));
+  assert.deepEqual(errors, ['La rama tiene que ser número-tipo-descripcion.']);
+});
+
+test('rechaza un asunto mal formado', () => {
+  const subjects = [
+    'design: remove the old sketch',
+    'feat: Add the form',
+    'feat: add the form.',
+    'feat: say «hola»',
+    'feat:add the form',
+    'Co-authored-by:',
+  ];
+  for (const subject of subjects) {
+    const errors = reviewPullRequest(validFacts({ commits: [{ subject, body: '' }] }));
+    assert.equal(errors.length, 1, subject);
+    assert.ok(errors[0].startsWith(`El commit no es un Conventional Commit: ${subject}`), errors[0]);
+  }
+});
+
+test('no lee los commits de merge', (context) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'review-merge-'));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => execFileSync('git', [
+    '-c', 'user.name=Test',
+    '-c', 'user.email=test@example.com',
+    '-c', 'commit.gpgsign=false',
+    '-c', 'core.hooksPath=/dev/null',
+    ...args,
+  ], { cwd: dir, encoding: 'utf8' }).trim();
+  const commit = (message) => run('commit', '-q', '--allow-empty', '-m', message);
+
+  run('init', '-q', '-b', 'staging');
+  commit('chore: start');
+  const base = run('rev-parse', 'HEAD');
+  run('switch', '-q', '-c', '88-fix-merge');
+  commit('fix: keep the branch');
+  run('switch', '-q', 'staging');
+  commit('chore: move staging');
+  run('switch', '-q', '88-fix-merge');
+  run('merge', '-q', '--no-ff', '--no-edit', 'staging');
+  const head = run('rev-parse', 'HEAD');
+
+  const subjects = commitsBetween(base, head, dir).map((item) => item.subject).sort();
+  assert.deepEqual(subjects, ['chore: move staging', 'fix: keep the branch']);
 });
 
 test('reintenta el cálculo de conflictos hasta que GitHub responde', async () => {

@@ -67,7 +67,7 @@ Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin public
 
 Haz commit de `apm.yml` y `apm.lock.yaml`. Las skills quedan en la carpeta que APM crea para tu agente. Con opencode, las skills van en `.agents/skills/`, los agentes en `.opencode/agents/` y APM escribe `opencode.json`.
 
-**Con opencode**, ejecuta `/configure-models` antes de usar el flujo y después de cada `apm install` o `apm update`: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar.
+**Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
 
 ### El fichero `.env`
 
@@ -147,11 +147,34 @@ En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, so
 { "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
 ```
 
+En Cursor, la revisión automática puede pedirte aprobar en cada ronda los comentarios, las marcas de tasks y los pushes. Para que los scripts de las skills corran sin preguntar, añade `terminalAllowlist` a `~/.cursor/permissions.json` ([referencia de `permissions.json`](https://cursor.com/docs/reference/permissions)), solo si en ese equipo abres proyectos en los que confíes:
+
+```json
+{
+  "terminalAllowlist": [
+    "node:.agents/skills/*/scripts/*.mjs*",
+    "node:\".agents/skills/*/scripts/*.mjs\"*",
+    "bash:.agents/skills/*/scripts/*.sh*",
+    "bash:\".agents/skills/*/scripts/*.sh\"*"
+  ]
+}
+```
+
+El paquete no crea ni cambia ese fichero. Antes de usarlo:
+
+- **Alcance:** la lista vale para todos los proyectos que abras: en cualquiera de ellos, un script en esas rutas corre sin preguntar.
+- **Sin sandbox:** los comandos permitidos corren fuera del sandbox ([modos de ejecución](https://cursor.com/docs/agent/security/run-modes)), y Cursor no presenta la lista como una barrera de seguridad. `*` abarca cualquier texto. Los patrones incluyen `gh.sh`, que ejecuta cualquier orden de `gh` con tu token.
+- **Ajustes de Cursor:** `terminalAllowlist` sustituye a la lista de comandos permitidos de los ajustes. Copia al fichero las entradas que quieras conservar. Si tu equipo administra el modo de ejecución, manda su configuración.
+- **Lo que sigue preguntando:** un comando con la ruta absoluta del script, un commit con un mensaje de varias líneas o un script encadenado con comandos que no están en la lista.
+- **Fichero del proyecto:** la documentación de Cursor admite también `.cursor/permissions.json`, pero Cursor 3.27.22 solo toma de él las instrucciones de `autoRun`, no la lista.
+
+Los patrones valen para el agente del editor, no para la CLI de Cursor. Se han contrastado con el código de Cursor 3.27.22, sin probarlos en una sesión.
+
 ## Recomendado
 
 Tras instalar, estos pasos mejoran el resultado.
 
-- **Modelos de los agentes:** `/configure-models` elige el modelo de cada agente según tu suscripción, para no usar uno que no te conviene. `apm install` y `apm update` borran la línea `model` de los agentes: repite el comando después. Ver [docs/MODELS.md](docs/MODELS.md).
+- **Modelos de los agentes:** `/configure-models` elige el modelo de cada agente según tu suscripción, para no usar uno que no te conviene. `apm install` y `apm update` borran la línea `model` de los agentes: repítelo o activa `/setup-auto-configure-models` y `apm lifecycle trust` para que se restaure solo. Ver [docs/MODELS.md](docs/MODELS.md).
 - **Documentación de las dependencias:** para que los agentes lean la documentación de la versión que usas y no escriban código para versiones antiguas. Elige uno de estos dos canales, porque solo puede haber uno activo ([comparación de los canales](docs/DEPENDENCY-DOCS.md#canales-de-documentación)):
   - **RAG local (recomendado):** `/setup-docs-rag`. Tus consultas no salen de tu ordenador. Necesita Docker, Ollama y `uv` (en Windows con opencode, también `bash`: WSL o Git Bash). Ver [docs/RAG-LOCAL.md](docs/RAG-LOCAL.md).
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).

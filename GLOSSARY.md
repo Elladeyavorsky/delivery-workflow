@@ -81,7 +81,7 @@ Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una p
 _Evitar_: ticket, historia
 
 **Tipo**:
-La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta, el nombre de la rama y el del commit.
+La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta y el nombre de la rama. Los commits usan el mismo o uno que describa mejor el trozo, como `ci` o `perf`.
 _Evitar_: categoría
 
 **Etiqueta**:
@@ -126,11 +126,15 @@ _Evitar_: ejecución, run
 Las tasks de código de la issue, que se comprueban juntas contra la documentación.
 
 **Cierre del bloque**:
-Lo que sigue a la última task de código: `concept-developer` actualiza la documentación pendiente y `concept-tester` comprueba el bloque. Las observaciones de redacción se corrigen y se vuelven a comprobar una vez. No gasta ronda.
+Lo que sigue a la última task de código: `concept-developer` actualiza la documentación pendiente y `concept-tester` comprueba el bloque. Las observaciones de documentación y de redacción se corrigen y se vuelven a comprobar una vez. No gasta ronda.
 
 **Veredicto**:
-Lo que concluye un tester: pasa o falla, con las comprobaciones que fallaron. `concept-tester` puede concluir que pasa con observaciones de redacción.
+Lo que concluye un tester: pasa o falla, con las comprobaciones que fallaron. `concept-tester` puede concluir que pasa con observaciones.
 _Evitar_: resultado
+
+**Observación**:
+Un hallazgo de `concept-tester` que no bloquea: de documentación (un desajuste menor que no engaña a quien lee) o de redacción (`say-it-straight`).
+_Evitar_: aviso, nota
 
 ## Piezas
 
