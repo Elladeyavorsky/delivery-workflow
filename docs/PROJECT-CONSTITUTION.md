@@ -16,7 +16,7 @@
 
 La skill toma el modo de trabajo y la rama base de `/check-status`. Después, la orden `detect` de su script lee el proyecto sin escribir nada y sin abrir el `.env`:
 
-- Si existen `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`, y si `CLAUDE.md` ya tiene `@AGENTS.md`.
+- Si existen `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`; si la constitución tiene `## Datos personales` (`personalData`), con el encabezado en cualquier combinación de mayúsculas, como lo lee `/setup-compliance`; y si `CLAUDE.md` ya tiene `@AGENTS.md`.
 - Los manifiestos y sus comandos: los `scripts` de `package.json`, con el gestor que indica su lockfile (pnpm, yarn o bun; sin lockfile, npm); `[project.scripts]` de `pyproject.toml`, con uv o poetry si hay lockfile; y los objetivos de un `Makefile`. De `requirements.txt`, `go.mod` y `Cargo.toml` solo saca el ecosistema. En un repositorio git busca en los ficheros que git conoce y no ignora; sin git, recorre hasta 3 niveles.
 - Cuáles de `README.md`, `docs/ARCHITECTURE.md`, `docs/STYLE.md` y `docs/COMMANDS.md` existen.
 - Las herramientas instaladas (opencode, Claude Code, Cursor y Codex), por la carpeta de agentes que deja `apm install`.
@@ -26,14 +26,15 @@ La skill toma el modo de trabajo y la rama base de `/check-status`. Después, la
 
 Si falta algún fichero, la skill pregunta en tandas de 3 a 5 preguntas lo que necesitan los ficheros que faltan: objetivo, alcance, principios, datos personales, comandos e idioma. Cada pregunta trae una respuesta recomendada sacada del README, de los manifiestos y de los documentos que existen, y Enter la acepta. No pregunta lo que ya responden `detect` o `/check-status`; la rama base, solo si `/check-status` no la da. Los comandos de `AGENTS.md` son los que confirmas; si el manifiesto no declara ninguno, la skill propone los del ecosistema.
 
-Si los tres ficheros ya existen, y `CLAUDE.md` tiene `@AGENTS.md` o Claude Code no está instalado, no pregunta nada y muestra la tabla con `conservado`.
+Si `docs/CONSTITUTION.md` y `AGENTS.md` existen, no pregunta nada, con Claude Code o sin él: solo se ocupa de `CLAUDE.md` y muestra la tabla. Los dos ficheros salen `conservado`. `CLAUDE.md` sale `creado` si faltaba, `actualizado` si le añade la línea `@AGENTS.md`, `conservado` si ya la tenía y `omitido` sin Claude Code.
 
 ### Datos personales
 
+- Los campos se preguntan solo si falta la constitución, no cuando solo falta `AGENTS.md`.
 - El rol en el tratamiento no se deduce ni trae respuesta recomendada: la skill escribe lo que dices.
 - Si dices que el proyecto no trata datos personales, te muestra antes la definición de la guía: datos que identifican a una persona o permiten identificarla, también registros, analítica e identificadores. Si mantienes la respuesta, la constitución sale sin `## Datos personales` y la skill avisa de que `data-protection-guideline` no actúa.
 - Un campo que no sabes queda con el comentario de la plantilla. La skill avisa de que es un hueco que el ciclo de spec tiene que cerrar.
-- Si `docs/CONSTITUTION.md` ya existe sin la sección, la skill no la añade: avisa de que la guía no actúa y de que la sección se copia a mano desde la plantilla de la guía.
+- Si `docs/CONSTITUTION.md` ya existe sin la sección, la skill no la añade: avisa de que la guía no actúa y de que la sección se copia a mano desde la plantilla de la guía. El aviso sale también al repetir la skill, cuando no pregunta nada.
 - Si no encuentra la plantilla de la guía, te pide que ejecutes `apm install`.
 
 ## Resultados
@@ -43,25 +44,32 @@ La skill escribe la constitución, después `AGENTS.md` y después `CLAUDE.md`, 
 | Resultado | Significado |
 |---|---|
 | `creado` | El fichero no existía y la skill lo escribió. |
-| `conservado` | El fichero ya existía y la skill no lo tocó. En `CLAUDE.md`, ya tenía la línea `@AGENTS.md`. |
+| `conservado` | El fichero ya existía y la skill no lo tocó. En `CLAUDE.md`, ya tenía la línea `@AGENTS.md`, o `CLAUDE.md` y `AGENTS.md` son el mismo fichero porque uno es un enlace simbólico al otro. |
 | `actualizado` | Solo en `CLAUDE.md`: existía sin `@AGENTS.md` y la skill añadió la línea arriba, sin cambiar el resto. |
 | `omitido` | Solo en `CLAUDE.md`: Claude Code no está instalado y la skill no crea el fichero. |
 
-### Cuándo rechaza un contenido
+### Cuándo no escribe
 
 Un fichero que existe sale `conservado` sin mirar el contenido nuevo. Para uno que falta, el script rechaza el contenido, no escribe nada y nombra cada problema cuando:
 
-- falta una sección `##` de la plantilla;
+- falta una sección `##` de la plantilla, o una sección de la plantilla no tiene más texto que espacios y comentarios HTML hasta la siguiente. El código en línea y los bloques de código cuentan como texto;
+- `AGENTS.md` conserva el título `#` de la plantilla;
 - a `AGENTS.md` le falta el enlace a `docs/CONSTITUTION.md` antes de su primera sección;
-- queda un comentario HTML (`<!-- … -->`) fuera del valor de los campos de `## Datos personales`;
-- un enlace relativo no lleva a un fichero o una carpeta del proyecto. Se resuelve desde la carpeta del fichero (`docs/` en la constitución) y sin su ancla; los enlaces con esquema, como `https:` o `mailto:`, y las anclas (`#…`) no se comprueban;
-- `## Datos personales` no trae uno de sus cuatro campos.
+- queda un comentario HTML (`<!-- … -->`) fuera de `## Datos personales`, o dentro de la sección un comentario no es todo el valor de un campo. Un campo con solo el comentario de la plantilla vale; `- **Rol en el tratamiento:** responsable <!-- … -->` no;
+- un enlace relativo no lleva a un fichero o una carpeta del proyecto. Se resuelve desde la carpeta del fichero (`docs/` en la constitución), sin su ancla y decodificado: `mi%20doc.md` lleva a `mi doc.md`, y un `%` que no se puede decodificar se busca tal como está escrito. El destino llega hasta el paréntesis que cierra el enlace, así que `app/(auth)/page.md` se lee entero. Los enlaces con esquema, como `https:` o `mailto:`, las anclas (`#…`) y lo que está en código en línea o en un bloque de código no se comprueban;
+- `## Datos personales` no trae uno de sus cuatro campos. El encabezado se reconoce en cualquier combinación de mayúsculas.
 
-`CLAUDE.md` no se escribe si `AGENTS.md` falta o solo tiene el bloque de Context7. La skill corrige el contenido y repite.
+La skill corrige el contenido y repite.
+
+El script tampoco escribe nada, y el error nombra la causa, cuando:
+
+- la carpeta de destino, una vez resueltos los enlaces simbólicos, queda fuera del proyecto o es un enlace roto. Un `docs/` que es un enlace a otra carpeta del proyecto vale;
+- al escribir `CLAUDE.md` con Claude Code instalado, `AGENTS.md` falta o solo tiene el bloque de Context7;
+- `--root`, `--doc` o `--from` llegan sin valor. Sale con código 2, también con `detect`.
 
 ## El bloque de Context7
 
-`/setup-context7` deja sus librerías en `AGENTS.md` o en `CLAUDE.md`, en un bloque entre `<!-- delivery-workflow:context7 -->` y `<!-- /delivery-workflow:context7 -->`. Un `AGENTS.md` que solo tiene ese bloque cuenta como ausente: el fichero nuevo lleva el contenido y, al final, el bloque tal como estaba. En `CLAUDE.md`, la línea `@AGENTS.md` va arriba y el bloque se queda igual.
+`/setup-context7` deja sus librerías en `AGENTS.md` o en `CLAUDE.md`, en un bloque entre `<!-- delivery-workflow:context7 -->` y `<!-- /delivery-workflow:context7 -->`. Un `AGENTS.md` que solo tiene ese bloque cuenta como ausente: el fichero nuevo lleva el contenido y, al final, el bloque tal como estaba. En `CLAUDE.md`, la línea `@AGENTS.md` va arriba y el bloque se queda igual. La excepción es solo de `AGENTS.md`: una `docs/CONSTITUTION.md` que existe sale `conservado` aunque esté vacía o solo tenga el bloque.
 
 ## Después de la skill
 

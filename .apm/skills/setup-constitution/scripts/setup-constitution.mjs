@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -202,7 +202,7 @@ export function detectReport({ root }) {
     .filter((l) => l !== "" && !l.startsWith("#"));
   return {
     files: {
-      constitution: { file: "docs/CONSTITUTION.md", state: constitution === null ? "ausente" : "existe" },
+      constitution: { file: "docs/CONSTITUTION.md", state: constitution === null ? "ausente" : "existe", personalData: constitution !== null && personalDataRange(constitution) !== null },
       agents: {
         file: "AGENTS.md",
         state: agents === null || agentsParts.rest.trim() === "" ? "ausente" : "existe",
@@ -230,7 +230,34 @@ const FIELD_LINE = /^\s*[-*]\s+\*\*([^*:]+):\*\*(.*)$/;
 
 const withNewline = (text) => (text.endsWith("\n") ? text : `${text}\n`);
 
-function writeAtomic(path, text) {
+// La carpeta de destino, o la existente más cercana, tiene que quedar dentro de la raíz una vez resueltos los enlaces simbólicos.
+function assertInsideRoot(root, path) {
+  let existing = dirname(path);
+  while (true) {
+    try {
+      lstatSync(existing);
+      break;
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+    }
+    const parent = dirname(existing);
+    if (parent === existing) break;
+    existing = parent;
+  }
+  let real;
+  try {
+    real = realpathSync(existing);
+  } catch {
+    throw new SetupConstitutionError(`No se puede resolver la carpeta de destino ${existing} (¿enlace simbólico roto?).`, 2);
+  }
+  const out = relative(realpathSync(root), real);
+  if (out === ".." || out.startsWith(`..${sep}`) || isAbsolute(out)) {
+    throw new SetupConstitutionError(`La carpeta de destino ${real} queda fuera del proyecto ${root}.`, 2);
+  }
+}
+
+function writeAtomic(root, path, text) {
+  assertInsideRoot(root, path);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   try {
@@ -268,7 +295,7 @@ function personalDataRange(text) {
   const re = /^##[ \t]+(.+?)[ \t]*$/gm;
   let m;
   while ((m = re.exec(text))) {
-    if (m[1] === PERSONAL_DATA_HEADING) {
+    if (m[1].toLowerCase() === PERSONAL_DATA_HEADING.toLowerCase()) {
       const next = /^##[ \t]/gm;
       next.lastIndex = m.index + m[0].length;
       const n = next.exec(text);
@@ -278,37 +305,128 @@ function personalDataRange(text) {
   return null;
 }
 
+const blank = (s) => s.replace(/[^\n]/g, " ");
+
+// Sustituye por espacios, sin cambiar la longitud, los bloques de código y el código en línea.
+function maskCode(text) {
+  let out = "";
+  let fence = null;
+  for (const line of text.split("\n")) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      out += blank(line);
+      if (m && m[1][0] === fence.char && m[1].length >= fence.len && /^\s*$/.test(line.slice(m[0].length))) fence = null;
+    } else if (m) {
+      fence = { char: m[1][0], len: m[1].length };
+      out += blank(line);
+    } else out += line;
+    out += "\n";
+  }
+  out = out.slice(0, -1);
+  return out.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (all) => blank(all));
+}
+
+// Destinos de los enlaces [texto](destino "título") con su posición. El destino acaba en el `)` que equilibra los paréntesis.
+function linkTargets(text) {
+  const found = [];
+  const open = /\[[^\]]*\]\(/g;
+  let m;
+  while ((m = open.exec(text))) {
+    let i = open.lastIndex;
+    while (/\s/.test(text[i] ?? "")) i++;
+    const start = i;
+    let target;
+    if (text[i] === "<") {
+      const end = text.indexOf(">", i);
+      if (end === -1) continue;
+      target = text.slice(i + 1, end);
+      i = end + 1;
+    } else {
+      let depth = 0;
+      while (i < text.length && !/\s/.test(text[i])) {
+        if (text[i] === "(") depth++;
+        else if (text[i] === ")") {
+          if (depth === 0) break;
+          depth--;
+        }
+        i++;
+      }
+      target = text.slice(start, i);
+    }
+    while (/\s/.test(text[i] ?? "")) i++;
+    if (text[i] === '"') {
+      const end = text.indexOf('"', i + 1);
+      if (end === -1) continue;
+      i = end + 1;
+      while (/\s/.test(text[i] ?? "")) i++;
+    }
+    if (text[i] !== ")" || target === "") continue;
+    found.push({ target, index: m.index });
+  }
+  return found;
+}
+
 function linkProblems(text, root, file, { agentsIntro = false } = {}) {
   const problems = [];
   const dir = dirname(join(root, file));
-  const firstSection = text.search(/^##[ \t]/m);
-  const intro = firstSection === -1 ? text : text.slice(0, firstSection);
+  const clean = maskCode(text);
+  const firstSection = clean.search(/^##[ \t]/m);
   const resolveLink = (target) => {
     if (/^([a-z][a-z0-9+.-]*:|#)/i.test(target)) return null;
-    const path = target.replace(/#.*$/, "");
-    return path === "" ? null : resolve(dir, path);
+    const raw = target.replace(/#.*$/, "");
+    if (raw === "") return null;
+    let path = raw;
+    try {
+      path = decodeURIComponent(raw);
+    } catch {
+      /* un % que no se decodifica: se comprueba tal como está escrito */
+    }
+    return resolve(dir, path);
   };
-  const re = /\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
-  let m;
-  while ((m = re.exec(text))) {
-    const abs = resolveLink(m[1]);
+  const links = linkTargets(clean);
+  for (const { target } of links) {
+    const abs = resolveLink(target);
     if (abs === null) continue;
     const inside = relative(root, abs);
-    if (inside.startsWith("..") || !existsSync(abs)) problems.push(`El enlace ${m[1]} no apunta a un fichero ni a una carpeta que exista dentro del proyecto.`);
+    if (inside.startsWith("..") || !existsSync(abs)) problems.push(`El enlace ${target} no apunta a un fichero ni a una carpeta que exista dentro del proyecto.`);
   }
   if (agentsIntro) {
-    const links = [...intro.matchAll(re)].map((x) => resolveLink(x[1]));
-    if (!links.some((abs) => abs === join(root, "docs", "CONSTITUTION.md"))) problems.push("Falta el enlace a docs/CONSTITUTION.md antes de la primera sección.");
+    const intro = links.filter((l) => firstSection === -1 || l.index < firstSection).map((l) => resolveLink(l.target));
+    if (!intro.some((abs) => abs === join(root, "docs", "CONSTITUTION.md"))) problems.push("Falta el enlace a docs/CONSTITUTION.md antes de la primera sección.");
   }
   return problems;
+}
+
+const firstTitle = (text) => maskCode(text.replace(/\r/g, "")).split("\n").find((l) => /^#\s/.test(l))?.trim() ?? null;
+
+// Texto de cada sección `##` hasta la siguiente, sin comentarios.
+function sectionTexts(text) {
+  const visible = text.replace(/<!--[\s\S]*?-->/g, (c) => blank(c));
+  const masked = maskCode(visible);
+  const out = new Map();
+  const re = /^##[ \t]+(.+?)[ \t]*$/gm;
+  const marks = [...masked.matchAll(re)];
+  marks.forEach((m, k) => {
+    const from = m.index + m[0].length;
+    const to = k + 1 < marks.length ? marks[k + 1].index : visible.length;
+    if (!out.has(m[1])) out.set(m[1], visible.slice(from, to));
+  });
+  return out;
 }
 
 export function validateContent({ root, doc, body }) {
   const { file, template } = DOCS[doc];
   const problems = [];
-  const required = headings(readFileSync(join(ASSETS_DIR, template), "utf8"));
+  const templateText = readFileSync(join(ASSETS_DIR, template), "utf8");
+  const required = headings(templateText);
   const present = headings(body);
   for (const h of required) if (!present.includes(h)) problems.push(`Falta la sección ## ${h}.`);
+  const texts = sectionTexts(body);
+  for (const h of required) if (texts.has(h) && texts.get(h).trim() === "") problems.push(`La sección ## ${h} está vacía.`);
+  if (doc === "agents") {
+    const title = firstTitle(templateText);
+    if (title !== null && firstTitle(body) === title) problems.push(`Queda el título de la plantilla: ${title}`);
+  }
 
   const range = doc === "constitution" ? personalDataRange(body) : null;
   if (range) {
@@ -318,8 +436,18 @@ export function validateContent({ root, doc, body }) {
   }
 
   for (const c of body.matchAll(/<!--[\s\S]*?-->/g)) {
-    const inField = range && c.index >= range[0] && c.index < range[1] && FIELD_LINE.test(body.slice(body.lastIndexOf("\n", c.index - 1) + 1, c.index + c[0].length).split("\n")[0]);
-    if (!inField) problems.push(`Queda un comentario HTML: ${c[0].replace(/\s+/g, " ").slice(0, 60)}`);
+    const summary = c[0].replace(/\s+/g, " ").slice(0, 60);
+    if (!range || c.index < range[0] || c.index >= range[1]) {
+      problems.push(`Queda un comentario HTML: ${summary}`);
+      continue;
+    }
+    const comments = /<!--[\s\S]*?-->/g;
+    const before = body.slice(body.lastIndexOf("\n", c.index - 1) + 1, c.index).replace(comments, "");
+    const end = c.index + c[0].length;
+    const stop = body.indexOf("\n", end);
+    const after = body.slice(end, stop === -1 ? undefined : stop).replace(comments, "");
+    const field = FIELD_LINE.exec(before);
+    if (!field || field[2].trim() !== "" || after.trim() !== "") problems.push(`Queda un comentario HTML que no es todo el valor de un campo: ${summary}`);
   }
 
   problems.push(...linkProblems(body, root, file, { agentsIntro: doc === "agents" }));
@@ -336,11 +464,12 @@ function writeClaude(root) {
   const path = join(root, file);
   const current = readIfExists(path);
   if (current === null) {
-    writeAtomic(path, "@AGENTS.md\n");
+    writeAtomic(root, path, "@AGENTS.md\n");
     return "creado";
   }
   if (hasAgentsImport(current)) return "conservado";
-  writeAtomic(path, `@AGENTS.md\n\n${current}`);
+  if (realpathSync(path) === realpathSync(join(root, "AGENTS.md"))) return "conservado";
+  writeAtomic(root, path, `@AGENTS.md\n\n${current}`);
   return "actualizado";
 }
 
@@ -351,11 +480,11 @@ export function writeDoc({ root, doc, body }) {
   const path = join(root, file);
   const current = readIfExists(path);
   const parts = current === null ? null : stripContext7(current);
-  if (current !== null && parts.rest.trim() !== "") return { doc, file, result: "conservado" };
+  if (current !== null && (doc === "constitution" || parts.rest.trim() !== "")) return { doc, file, result: "conservado" };
   const problems = validateContent({ root, doc, body });
   if (problems.length) throw new SetupConstitutionError(`${file} rechazado:\n${problems.map((p) => `- ${p}`).join("\n")}`, 2);
   const text = parts?.block ? `${body.trimEnd()}\n\n${parts.block}\n` : withNewline(body);
-  writeAtomic(path, text);
+  writeAtomic(root, path, text);
   return { doc, file, result: "creado" };
 }
 
@@ -374,10 +503,11 @@ export function parseArgs(argv) {
   const opts = { command, root: null, doc: null, from: null };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (a === "--root") opts.root = rest[++i];
-    else if (a === "--doc") opts.doc = rest[++i];
-    else if (a === "--from") opts.from = rest[++i];
-    else throw new SetupConstitutionError(`Argumento desconocido: ${a}\n${USAGE}`, 2);
+    if (a === "--root" || a === "--doc" || a === "--from") {
+      const value = rest[++i];
+      if (value === undefined || value === "" || value.startsWith("--")) throw new SetupConstitutionError(`${a} necesita un valor.`, 2);
+      opts[a.slice(2)] = value;
+    } else throw new SetupConstitutionError(`Argumento desconocido: ${a}\n${USAGE}`, 2);
   }
   return opts;
 }

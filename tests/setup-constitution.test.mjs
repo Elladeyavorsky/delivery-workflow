@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run as runCompliance } from "../.apm/skills/setup-compliance/scripts/setup-compliance.mjs";
@@ -363,6 +363,163 @@ test("lanzado por una ruta con enlace simbólico, detect escribe y write rechaza
     (e) => e.status !== 0 && /Principios/.test(String(e.stderr)),
   );
   assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write claude conserva CLAUDE.md enlazado a AGENTS.md", () => {
+  const root = project();
+  put(root, ".claude/agents/a.md");
+  put(root, "AGENTS.md", "texto propio\n");
+  symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));
+  assert.equal(write(root, "claude").result, "conservado");
+  assert.equal(lstatSync(join(root, "CLAUDE.md")).isSymbolicLink(), true);
+  assert.equal(read(root, "AGENTS.md"), "texto propio\n");
+});
+
+test("write claude conserva AGENTS.md enlazado a CLAUDE.md", () => {
+  const root = project();
+  put(root, ".claude/agents/a.md");
+  put(root, "CLAUDE.md", "texto propio\n");
+  symlinkSync("CLAUDE.md", join(root, "AGENTS.md"));
+  assert.equal(write(root, "claude").result, "conservado");
+  assert.equal(lstatSync(join(root, "AGENTS.md")).isSymbolicLink(), true);
+  assert.equal(read(root, "CLAUDE.md"), "texto propio\n");
+});
+
+test("write claude sin Claude Code devuelve omitido aunque CLAUDE.md y AGENTS.md sean el mismo fichero (CB-01)", () => {
+  const root = project();
+  put(root, "AGENTS.md", "texto propio\n");
+  symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));
+  assert.equal(write(root, "claude").result, "omitido");
+  assert.equal(read(root, "AGENTS.md"), "texto propio\n");
+});
+
+test("write conserva una constitución vacía o con solo el bloque de Context7", () => {
+  for (const text of ["", `${BLOCK}\n`]) {
+    const root = project();
+    put(root, "docs/CONSTITUTION.md", text);
+    assert.equal(write(root, "constitution", CONSTITUTION()).result, "conservado");
+    assert.equal(read(root, "docs/CONSTITUTION.md"), text);
+    assert.equal(detect(root).files.constitution.state, "existe");
+  }
+});
+
+test("una opción sin valor sale con código 2 y no escribe", () => {
+  const root = project();
+  const other = project({ git: true });
+  const f = src(root, CONSTITUTION());
+  const casos = [
+    [["write", "--doc", "constitution", "--from", f, "--root"], /--root/],
+    [["write", "--root", "--doc", "constitution", "--from", f], /--root/],
+    [["write", "--root", "", "--doc", "constitution", "--from", f], /--root/],
+    [["write", "--doc", "--from", f], /--doc/],
+    [["write", "--doc", "agents", "--from"], /--from/],
+    [["detect", "--root"], /--root/],
+  ];
+  const before = [listing(root), listing(other)];
+  for (const [args, re] of casos) {
+    const r = spawnSync("node", [new URL("../.apm/skills/setup-constitution/scripts/setup-constitution.mjs", import.meta.url).pathname, ...args], { cwd: other, encoding: "utf8" });
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, re);
+  }
+  assert.deepEqual([listing(root), listing(other)], before);
+});
+
+test("write rechaza docs/ enlazado fuera del proyecto", () => {
+  const root = project();
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "scn-out-")));
+  symlinkSync(outside, join(root, "docs"));
+  rejects(() => write(root, "constitution", CONSTITUTION()), new RegExp(outside.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("write rechaza docs/ enlazado a una ruta rota (CB-02)", () => {
+  const root = project();
+  symlinkSync(join(root, "no-existe"), join(root, "docs"));
+  rejects(() => write(root, "constitution", CONSTITUTION()), /docs/);
+  assert.equal(existsSync(join(root, "no-existe")), false);
+});
+
+test("write acepta docs/ enlazado dentro del proyecto", () => {
+  const root = project();
+  mkdirSync(join(root, "otra"));
+  symlinkSync("otra", join(root, "docs"));
+  assert.equal(write(root, "constitution", CONSTITUTION()).result, "creado");
+  assert.equal(existsSync(join(root, "otra", "CONSTITUTION.md")), true);
+});
+
+test("una raíz alcanzada por un enlace simbólico no cuenta como fuera del proyecto (CB-03)", () => {
+  const root = project();
+  const links = mkdtempSync(join(tmpdir(), "scn-rootlink-"));
+  const link = join(links, "p");
+  symlinkSync(root, link);
+  assert.equal(write(link, "constitution", CONSTITUTION()).result, "creado");
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), true);
+});
+
+test("write valida ## Datos Personales con otras mayúsculas", () => {
+  const root = project();
+  rejects(() => write(root, "constitution", CONSTITUTION("## Datos Personales\n\n- **Rol en el tratamiento:** responsable\n")), /Interesados.*Categorías especiales.*Estado de la DPIA|Interesados/s);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write acepta un campo hueco bajo ## Datos Personales y setup-compliance lo lee", () => {
+  const root = project();
+  assert.equal(write(root, "constitution", CONSTITUTION(PD(HOLE).replace("## Datos personales", "## Datos Personales"))).result, "creado");
+  const pd = JSON.parse(runCompliance(["detect", "--root", root])).personalData;
+  assert.deepEqual(pd, { declared: true, role: "responsable", dataSubjects: "alumnado", specialCategories: "no", dpiaStatus: null });
+});
+
+test("write rechaza un comentario detrás del valor de un campo", () => {
+  const root = project();
+  rejects(() => write(root, "constitution", CONSTITUTION(PD().replace("responsable", "responsable <!-- … -->"))), /comentario/i);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write acepta enlaces codificados, con paréntesis y dentro de código", () => {
+  const root = project();
+  put(root, "docs/CONSTITUTION.md", "x");
+  put(root, "mi doc.md", "x");
+  put(root, "app/(auth)/page.md", "x");
+  const extra = "[a](mi%20doc.md) [b](app/(auth)/page.md) `[x](no-existe.md)`\n\n```\n[y](no-existe.md)\n```\n\n";
+  assert.equal(write(root, "agents", AGENTS(undefined, extra)).result, "creado");
+});
+
+test("write nombra entero un enlace roto con paréntesis", () => {
+  const root = project();
+  rejects(() => write(root, "agents", AGENTS(undefined, "[a](app/(auth)/nada.md)\n\n")), /app\/\(auth\)\/nada\.md/);
+  assert.equal(existsSync(join(root, "AGENTS.md")), false);
+});
+
+test("write rechaza una sección vacía de la plantilla", () => {
+  const root = project();
+  rejects(() => write(root, "constitution", CONSTITUTION("").replace("Sin dependencias nuevas.\n", "")), /Principios/);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write acepta una sección cuyo único contenido es código", () => {
+  const root = project();
+  write(root, "constitution", CONSTITUTION("").replace("Sin dependencias nuevas.\n", "```\nsin dependencias\n```\n"));
+  assert.match(read(root, "docs/CONSTITUTION.md"), /sin dependencias/);
+  const root2 = project();
+  write(root2, "constitution", CONSTITUTION(""));
+  const agents = AGENTS().replace("Lo que hay.\n", "`docs/CONSTITUTION.md`\n");
+  write(root2, "agents", agents);
+  assert.match(read(root2, "AGENTS.md"), /## Documentos/);
+});
+
+test("write rechaza AGENTS.md con el título de la plantilla", () => {
+  const root = project();
+  rejects(() => write(root, "agents", AGENTS().replace("# Proyecto", "# Nombre del proyecto")), /Nombre del proyecto/);
+  assert.equal(existsSync(join(root, "AGENTS.md")), false);
+});
+
+test("detect dice si la constitución tiene datos personales", () => {
+  const root = project();
+  assert.equal(detect(root).files.constitution.personalData, false);
+  put(root, "docs/CONSTITUTION.md", "# C\n");
+  assert.equal(detect(root).files.constitution.personalData, false);
+  put(root, "docs/CONSTITUTION.md", "# C\n\n## datos PERSONALES\n\n- **Rol en el tratamiento:** x\n");
+  assert.equal(detect(root).files.constitution.personalData, true);
 });
 
 test("la skill trae SKILL.md, plantillas y script", () => {
