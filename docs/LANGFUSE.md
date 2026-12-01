@@ -41,10 +41,6 @@ Opciones: `--root RUTA` elige la raíz del proyecto y `--skip-docker` omite las 
 
 El compose fija las imágenes de Langfuse v4 (`4.90.0`, web y worker con el mismo tag), Postgres (`17.12`), Redis (`7.4.12`) y ClickHouse (`24.8.14.39`). La imagen de MinIO es `cgr.dev/chainguard/minio` sin etiqueta semver pública, como en el compose de Langfuse. Los puertos publicados van solo en `127.0.0.1`: 3000 (web), 3030 (worker), 8123 y 9000 (ClickHouse), 9090 y 9091 (MinIO), 6379 (Redis) y 5432 (Postgres). `.langfuse/` lleva su propio `.gitignore` con `*`, para que secretos y datos no entren en git. Los ficheros de hooks o sandbox editados a mano se conservan y la skill lo avisa.
 
-### Migración desde v3
-
-Un proyecto que ya tiene v3 conserva sus volúmenes bajo `.langfuse/`, pero debe hacer una copia de seguridad antes de cambiar el compose: las imágenes de v4 usan el mismo esquema de datos, aunque conviene verificar la compatibilidad de la versión concreta antes de arrancar. Tras cambiar las etiquetas a `4.90.0`, levanta de nuevo con `docker compose -f .langfuse/docker-compose.yml up -d` y comprueba la web en `http://127.0.0.1:3000`. Si prefieres empezar limpio, `reset --drop-data` borra datos, datasets y cola; la persona decide cuándo hacerlo. La retención documentada sigue siendo de 30 días.
-
 ### Variables del `.env`
 
 `apply` escribe estas claves en el `.env` del proyecto y las deja comentadas en `.env.example`, sin secretos:
