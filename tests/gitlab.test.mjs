@@ -14,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(root, ".apm/skills/check-status/scripts/gitlab.mjs");
 const SKILLS = [
   "assign-author", "assign-reviewers", "check-status", "close-issue", "edit-pull-request", "github-cache",
-  "issue-spec", "link-pr-to-issue", "manage-draft", "manage-issue", "manage-pr-base", "ready-pull-request",
+  "issue-spec", "link-pr-to-issue", "manage-draft", "manage-issue", "manage-pr", "ready-pull-request",
 ];
 const TOKEN = "glpat-secreto-de-prueba-0123456789";
 const URL_BASE = "https://gitlab.com";

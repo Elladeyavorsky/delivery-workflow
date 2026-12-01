@@ -76,7 +76,7 @@ function project(initial = {}, { env: envText = `GITLAB_TOKEN=${TOKEN}\n`, tools
     status: () => script("check-status/scripts/check-status.sh"),
     open: (title = "Add notes", body = "Cambio.\n\nCloses #\n") => {
       writeFileSync(join(repo, "mr.md"), body);
-      return script("manage-pr-base/scripts/manage-pr-base.sh", "7-feat-add-notes", title, "mr.md", "feat", "staging");
+      return script("manage-pr/scripts/manage-pr.sh", "7-feat-add-notes", title, "mr.md", "feat", "staging");
     },
     ghCalls: () => (existsSync(join(work, "gh.log")) ? readFileSync(join(work, "gh.log"), "utf8") : ""),
   };
@@ -84,7 +84,7 @@ function project(initial = {}, { env: envText = `GITLAB_TOKEN=${TOKEN}\n`, tools
 
 const writes = (state) => state.calls.filter((call) => call.method !== "GET" && !call.body?.query?.startsWith("query"));
 
-test("manage-pr-base abre el merge request en draft, asignado y etiquetado, y no lo repite", () => {
+test("manage-pr abre el merge request en draft, asignado y etiquetado, y no lo repite", () => {
   const gl = project();
   const first = gl.open();
   assert.equal(first.status, 0, first.stderr);
@@ -100,10 +100,10 @@ test("manage-pr-base abre el merge request en draft, asignado y etiquetado, y no
   assert.equal(gl.ghCalls(), "");
 });
 
-test("manage-pr-base --simple-mode abre el merge request listo", () => {
+test("manage-pr --simple-mode abre el merge request listo", () => {
   const gl = project();
   writeFileSync(join(gl.repo, "mr.md"), "Cambio.\n\nCloses #\n");
-  const result = gl.script("manage-pr-base/scripts/manage-pr-base.sh", "staging", "Add notes", "mr.md", "feat", "main", "--simple-mode");
+  const result = gl.script("manage-pr/scripts/manage-pr.sh", "staging", "Add notes", "mr.md", "feat", "main", "--simple-mode");
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stderr, /draft/);
   const item = gl.state().mergeRequests[1];
@@ -134,7 +134,7 @@ test("un merge request de un fork con la misma rama no cuenta", () => {
   assert.match(gl.open().stdout, /merge_requests\/2/);
 });
 
-test("manage-pr-base comprueba título y cuerpo antes de crear", () => {
+test("manage-pr comprueba título y cuerpo antes de crear", () => {
   const gl = project();
   assert.equal(gl.open("docs: add notes").status, 1);
   assert.match(gl.open("Add notes", "Como pide la issue #7.").stderr, /no nombra la issue/);
