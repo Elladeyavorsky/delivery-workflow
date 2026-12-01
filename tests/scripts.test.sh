@@ -117,6 +117,25 @@ check "ensure-label sin permiso sale con 2" test $? -eq 2
 check "ensure-label rechaza un tipo mal escrito" test $? -eq 1
 check "ensure-label es igual en manage-issue y manage-pr-base" cmp -s "$label" "${skills}/manage-pr-base/scripts/ensure-label.sh"
 
+# check-commit: el mensaje se comprueba antes de crear el commit.
+commit_check="${skills}/commit-changes/scripts/check-commit.sh"
+check "check-commit acepta un commit con desglose" bash "$commit_check" $'perf(web): memoize the formatters\n\nRefs #50'
+check "check-commit rechaza un mensaje sin tipo" bash -c "! bash '$commit_check' 'Update files.' 2>/dev/null"
+check "check-commit exige BREAKING CHANGE con !" bash -c "! bash '$commit_check' 'feat!: drop the flag' 2>/dev/null"
+check "check-commit acepta ! con su pie" bash "$commit_check" $'feat!: drop the flag\n\nBREAKING CHANGE: the flag is gone'
+check "check-commit une las líneas del asunto como git" bash -c "! bash '$commit_check' \$'fix: keep the total\\nand more.' 2>/dev/null"
+commit_repo=$(mktemp -d)
+git -C "$commit_repo" init -q
+git -C "$commit_repo" config user.name Test
+git -C "$commit_repo" config user.email test@example.com
+git -C "$commit_repo" config commit.gpgsign false
+git -C "$commit_repo" config core.hooksPath /dev/null
+git -C "$commit_repo" commit -q --allow-empty -m "chore: start"
+echo uno >"$commit_repo/uno.txt"
+check "commit-changes no crea un commit con un mensaje mal formado" bash -c "cd '$commit_repo' && ! bash '${skills}/commit-changes/scripts/commit-changes.sh' 'Update files.' uno.txt >/dev/null 2>&1 && [[ \$(git rev-list --count HEAD) == 1 ]] && git diff --cached --quiet"
+check "commit-changes crea el commit con un mensaje válido" bash -c "cd '$commit_repo' && bash '${skills}/commit-changes/scripts/commit-changes.sh' 'ci: add the file' uno.txt >/dev/null && [[ \$(git log -1 --format=%s) == 'ci: add the file' ]]"
+rm -rf "$commit_repo"
+
 # check-title: inglés con verbo delante, sin tipo, sin número y con menos de 72 caracteres.
 title="${skills}/manage-issue/scripts/check-title.sh"
 check "check-title acepta un título bien formado" bash "$title" "Add a delivery-workflow test note"
