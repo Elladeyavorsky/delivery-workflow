@@ -14,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(root, ".apm/skills/check-status/scripts/gitlab.mjs");
 const SKILLS = [
   "assign-author", "assign-reviewers", "check-status", "close-issue", "edit-pull-request", "github-cache",
-  "issue-spec", "link-pr-to-issue", "manage-draft", "manage-issue", "manage-pr", "ready-pull-request",
+  "issue-spec", "link-pr-to-issue", "manage-draft", "manage-issue", "manage-pr", "ready-pull-request", "review-pr",
 ];
 const TOKEN = "glpat-secreto-de-prueba-0123456789";
 const URL_BASE = "https://gitlab.com";
@@ -53,7 +53,7 @@ const client = (responses, project = "grupo/proyecto") => {
   return { ...createClient({ url: URL_BASE, project, token: TOKEN }, { run: curl.run }), calls: curl.calls };
 };
 
-test("las 12 skills llevan la misma copia de gitlab.mjs", () => {
+test("las 13 skills llevan la misma copia de gitlab.mjs", () => {
   const original = readFileSync(SCRIPT, "utf8");
   const withGh = readdirSync(join(root, ".apm/skills")).filter((skill) => existsSync(join(root, ".apm/skills", skill, "scripts/gh.sh")));
   assert.deepEqual(withGh.sort(), SKILLS, "cada skill con gh.sh lleva también gitlab.mjs");
