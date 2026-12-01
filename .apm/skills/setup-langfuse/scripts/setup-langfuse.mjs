@@ -1,0 +1,948 @@
+#!/usr/bin/env node
+// setup-langfuse: detect / apply / reset [--drop-data]. JSON por stdout; textos en español.
+import { execFile as execFileCb } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const execFile = promisify(execFileCb);
+const here = dirname(fileURLToPath(import.meta.url));
+
+export class SetupLangfuseError extends Error {
+  constructor(message, code = 1) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export const ASSETS_DIR = join(here, "..", "assets");
+export const COMPOSE_TEMPLATE = join(ASSETS_DIR, "langfuse", "docker-compose.yml");
+export const OPENCODE_PLUGIN_SRC = join(ASSETS_DIR, "opencode-plugin");
+export const LANGFUSE_DIR = ".langfuse";
+export const STATE_FILE = "apply-state.json";
+export const LANGFUSE_PORT = 3000;
+export const LANGFUSE_HOST_DEFAULT = `http://127.0.0.1:${LANGFUSE_PORT}`;
+export const RETENTION_DAYS = 30;
+export const JUDGE_MODEL_DEFAULT = "llama3.2";
+export const PROJECT_ENV_KEYS = ["LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_JUDGE_MODEL"];
+export const MARK = "setup-langfuse";
+export const OPENCODE_PLUGIN_DIR = ".opencode/plugins/delivery-workflow-langfuse";
+
+export const SANDBOX_ENTRIES = {
+  claude: ["localhost", "127.0.0.1"],
+  cursor: ["localhost", "127.0.0.1"],
+  codex: ["localhost", "127.0.0.1"],
+};
+
+export const USAGE = [
+  "Uso: setup-langfuse.mjs <detect|apply|reset> [opciones]",
+  "  detect       Estado de Docker, contenedores, hooks, sandbox y variables LANGFUSE_* (sin secretos). No escribe.",
+  "  apply        Comprueba Docker; escribe .langfuse/, LANGFUSE_* en .env, sandbox localhost, hooks/plugin de telemetría; arranca compose.",
+  "  reset        Quita hooks/plugin y revierte sandbox/registro. Con --drop-data borra también .langfuse/ de inmediato.",
+  "Opciones: --drop-data  --root RUTA  --skip-docker",
+].join("\n");
+
+const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+
+export async function tryRun(cmd, args, opts = {}) {
+  try {
+    const { stdout, stderr } = await execFile(cmd, args, {
+      timeout: opts.timeout ?? 20000,
+      windowsHide: true,
+      cwd: opts.cwd,
+      env: opts.env ? { ...process.env, ...opts.env } : process.env,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    return { ok: true, out: String(stdout ?? "").trim(), stderr: String(stderr ?? "").trim() };
+  } catch (e) {
+    return {
+      ok: false,
+      out: String(e.stderr ?? e.stdout ?? e.message ?? "").trim(),
+      missing: e.code === "ENOENT",
+    };
+  }
+}
+
+export function parseArgs(argv) {
+  const [command, ...rest] = argv;
+  const opts = { command, root: null, dropData: false, skipDocker: false };
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--root") {
+      const value = rest[++i];
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        throw new SetupLangfuseError("--root necesita una ruta.", 2);
+      }
+      opts.root = value;
+    } else if (a === "--drop-data") opts.dropData = true;
+    else if (a === "--skip-docker") opts.skipDocker = true;
+    else throw new SetupLangfuseError(`Argumento desconocido: ${a}\n${USAGE}`, 2);
+  }
+  return opts;
+}
+
+async function resolveRoot(opts) {
+  if (opts.root) return resolve(opts.root);
+  const r = await tryRun("git", ["rev-parse", "--show-toplevel"]);
+  return r.ok && r.out ? resolve(r.out) : process.cwd();
+}
+
+function readText(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+function writeAtomic(path, text) {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
+}
+
+function parseJson(text, label) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new SetupLangfuseError(`${label} no es JSON válido.`, 3);
+  }
+}
+
+// --- .env ---
+
+export function parseEnv(text) {
+  const values = {};
+  for (const raw of String(text).replace(/\r/g, "").split("\n")) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(raw);
+    if (!m) continue;
+    const value = m[2].trim();
+    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(value);
+    const plain = quoted ? quoted[2] : value.replace(/\s+#.*$/, "").trim();
+    if (plain !== "") values[m[1]] = plain;
+  }
+  return values;
+}
+
+export function langfuseEnvPresence(text) {
+  const values = text === null ? {} : parseEnv(text);
+  return Object.fromEntries(PROJECT_ENV_KEYS.map((k) => [k, Boolean(values[k])]));
+}
+
+// Inserta o actualiza claves; conserva el resto del fichero y el orden aproximado.
+export function upsertEnvKeys(text, entries) {
+  const lines = text === null || text === "" ? [] : String(text).replace(/\r/g, "").split("\n");
+  const seen = new Set();
+  const out = [];
+  for (const line of lines) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+    if (m && Object.prototype.hasOwnProperty.call(entries, m[1])) {
+      if (!seen.has(m[1])) {
+        out.push(`${m[1]}=${entries[m[1]]}`);
+        seen.add(m[1]);
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  const missing = Object.keys(entries).filter((k) => !seen.has(k));
+  if (missing.length) {
+    if (out.length && out[out.length - 1] !== "") out.push("");
+    out.push(`# ${MARK}`);
+    for (const k of missing) out.push(`${k}=${entries[k]}`);
+  }
+  return `${out.join("\n").replace(/\n*$/, "")}\n`;
+}
+
+export function removeEnvKeys(text, keys) {
+  if (text === null) return { text: null, removed: [] };
+  const set = new Set(keys);
+  const removed = [];
+  const out = [];
+  for (const line of String(text).replace(/\r/g, "").split("\n")) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+    if (m && set.has(m[1])) {
+      removed.push(m[1]);
+      continue;
+    }
+    if (line.trim() === `# ${MARK}`) continue;
+    out.push(line);
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  return { text: out.length ? `${out.join("\n")}\n` : "", removed: [...new Set(removed)] };
+}
+
+const ENV_EXAMPLE_BLOCK = [
+  "",
+  "# Opcional. Monitoreo local con Langfuse (`setup-langfuse`). Sin LANGFUSE_HOST no se envían trazas.",
+  `# LANGFUSE_HOST=${LANGFUSE_HOST_DEFAULT}`,
+  "# LANGFUSE_PUBLIC_KEY=",
+  "# LANGFUSE_SECRET_KEY=",
+  `# LANGFUSE_JUDGE_MODEL=${JUDGE_MODEL_DEFAULT}`,
+].join("\n");
+
+export function ensureEnvExample(text) {
+  const base = text === null ? "# Copia este fichero como `.env`.\n" : text;
+  if (/LANGFUSE_HOST/.test(base) && /LANGFUSE_JUDGE_MODEL/.test(base)) {
+    return { text: base.endsWith("\n") ? base : `${base}\n`, result: "unchanged" };
+  }
+  const cleaned = base.replace(/\n*$/, "");
+  return { text: `${cleaned}${ENV_EXAMPLE_BLOCK}\n`, result: text === null ? "created" : "updated" };
+}
+
+// --- Sandbox ---
+
+export function mergeClaudeSandbox(text, entries = SANDBOX_ENTRIES.claude) {
+  const data = text === null ? {} : parseJson(text, ".claude/settings.json");
+  data.sandbox ??= {};
+  data.sandbox.network ??= {};
+  const list = Array.isArray(data.sandbox.network.allowedDomains) ? [...data.sandbox.network.allowedDomains] : [];
+  const added = [];
+  for (const e of entries) {
+    if (!list.includes(e)) {
+      list.push(e);
+      added.push(e);
+    }
+  }
+  data.sandbox.network.allowedDomains = list;
+  // No activar sandbox.enabled
+  const next = `${JSON.stringify(data, null, 2)}\n`;
+  return {
+    text: next,
+    added,
+    result: added.length === 0 ? "unchanged" : text === null ? "created" : "updated",
+  };
+}
+
+export function revertClaudeSandbox(text, entries) {
+  if (text === null) return { text: null, removed: [], result: "missing" };
+  const data = parseJson(text, ".claude/settings.json");
+  const list = Array.isArray(data?.sandbox?.network?.allowedDomains) ? data.sandbox.network.allowedDomains : [];
+  const remove = new Set(entries ?? []);
+  const nextList = list.filter((e) => !remove.has(e));
+  const removed = list.filter((e) => remove.has(e));
+  if (!data.sandbox) return { text, removed: [], result: "unchanged" };
+  if (!data.sandbox.network) return { text, removed: [], result: "unchanged" };
+  data.sandbox.network.allowedDomains = nextList;
+  return { text: `${JSON.stringify(data, null, 2)}\n`, removed, result: removed.length ? "updated" : "unchanged" };
+}
+
+export function mergeCursorSandbox(text, entries = SANDBOX_ENTRIES.cursor) {
+  const data = text === null ? {} : parseJson(text, ".cursor/sandbox.json");
+  data.networkPolicy ??= {};
+  const list = Array.isArray(data.networkPolicy.allow) ? [...data.networkPolicy.allow] : [];
+  const added = [];
+  for (const e of entries) {
+    if (!list.includes(e)) {
+      list.push(e);
+      added.push(e);
+    }
+  }
+  data.networkPolicy.allow = list;
+  const next = `${JSON.stringify(data, null, 2)}\n`;
+  return { text: next, added, result: added.length ? (text === null ? "created" : "updated") : "unchanged" };
+}
+
+export function revertCursorSandbox(text, entries) {
+  if (text === null) return { text: null, removed: [], result: "missing" };
+  const data = parseJson(text, ".cursor/sandbox.json");
+  const list = Array.isArray(data?.networkPolicy?.allow) ? data.networkPolicy.allow : [];
+  const remove = new Set(entries ?? []);
+  const nextList = list.filter((e) => !remove.has(e));
+  const removed = list.filter((e) => remove.has(e));
+  if (!data.networkPolicy) return { text, removed: [], result: "unchanged" };
+  data.networkPolicy.allow = nextList;
+  return { text: `${JSON.stringify(data, null, 2)}\n`, removed, result: removed.length ? "updated" : "unchanged" };
+}
+
+function ensureCodexDomainLines(text, entries) {
+  const blockHeader = "[permissions.github-net.network.domains]";
+  const lines = String(text ?? "").replace(/\r/g, "").split("\n");
+  let idx = lines.findIndex((l) => l.trim() === blockHeader);
+  const added = [];
+  if (idx === -1) {
+    if (lines.length && lines[lines.length - 1] !== "") lines.push("");
+    lines.push(blockHeader);
+    idx = lines.length - 1;
+  }
+  const existing = new Set();
+  for (let i = idx + 1; i < lines.length; i++) {
+    if (/^\s*\[/.test(lines[i])) break;
+    const m = /^\s*"([^"]+)"\s*=\s*"allow"\s*$/.exec(lines[i]);
+    if (m) existing.add(m[1]);
+  }
+  let insertAt = idx + 1;
+  while (insertAt < lines.length && !/^\s*\[/.test(lines[insertAt])) insertAt++;
+  for (const e of entries) {
+    if (existing.has(e)) continue;
+    lines.splice(insertAt, 0, `"${e}" = "allow"`);
+    insertAt++;
+    added.push(e);
+  }
+  return { text: `${lines.join("\n").replace(/\n*$/, "")}\n`, added };
+}
+
+export function mergeCodexSandbox(text, entries = SANDBOX_ENTRIES.codex) {
+  const base =
+    text ??
+    [
+      'default_permissions = "github-net"',
+      "",
+      "[features]",
+      "network_proxy = true",
+      "",
+      "[permissions.github-net]",
+      'extends = ":workspace"',
+      "",
+      "[permissions.github-net.network]",
+      "enabled = true",
+      "",
+      "[permissions.github-net.network.domains]",
+    ].join("\n") + "\n";
+  const { text: next, added } = ensureCodexDomainLines(base, entries);
+  return { text: next, added, result: added.length ? (text === null ? "created" : "updated") : "unchanged" };
+}
+
+export function revertCodexSandbox(text, entries) {
+  if (text === null) return { text: null, removed: [], result: "missing" };
+  const remove = new Set(entries ?? []);
+  const removed = [];
+  const lines = String(text).replace(/\r/g, "").split("\n");
+  const out = [];
+  for (const line of lines) {
+    const m = /^\s*"([^"]+)"\s*=\s*"allow"\s*$/.exec(line);
+    if (m && remove.has(m[1])) {
+      removed.push(m[1]);
+      continue;
+    }
+    out.push(line);
+  }
+  return { text: `${out.join("\n").replace(/\n*$/, "")}\n`, removed, result: removed.length ? "updated" : "unchanged" };
+}
+
+export function sandboxPresence(root) {
+  const claudeText = readText(join(root, ".claude", "settings.json"));
+  const cursorText = readText(join(root, ".cursor", "sandbox.json"));
+  const codexText = readText(join(root, ".codex", "config.toml"));
+  const claudeList = claudeText ? parseJson(claudeText, ".claude/settings.json")?.sandbox?.network?.allowedDomains ?? [] : [];
+  const cursorList = cursorText ? parseJson(cursorText, ".cursor/sandbox.json")?.networkPolicy?.allow ?? [] : [];
+  const codexHas = (host) => (codexText ? new RegExp(`"${host}"\\s*=\\s*"allow"`).test(codexText) : false);
+  return {
+    claude: {
+      file: ".claude/settings.json",
+      exists: claudeText !== null,
+      localhost: SANDBOX_ENTRIES.claude.every((e) => claudeList.includes(e)),
+    },
+    cursor: {
+      file: ".cursor/sandbox.json",
+      exists: cursorText !== null,
+      localhost: SANDBOX_ENTRIES.cursor.every((e) => cursorList.includes(e)),
+    },
+    codex: {
+      file: ".codex/config.toml",
+      exists: codexText !== null,
+      localhost: SANDBOX_ENTRIES.codex.every((e) => codexHas(e)),
+    },
+    opencode: { file: null, exists: false, localhost: null, note: "N/A: OpenCode no tiene allowlist de sandbox de proyecto" },
+  };
+}
+
+// --- apm approve (hooks ejecutables) ---
+
+/**
+ * Si el manifiesto del proyecto (o del paquete) declara `executables`,
+ * recuerda aprobar con `apm approve`. Sin bloque executables, no exige nada.
+ */
+export function executablesApproveNotes(apmYmlText, packageRef = "venturars/delivery-workflow") {
+  if (!apmYmlText || !/^\s*executables\s*:/m.test(apmYmlText)) {
+    return [
+      "Si el paquete declara executables (hooks) y APM tiene el gate activo, ejecuta `apm approve` para esos artefactos.",
+    ];
+  }
+  return [
+    `Este proyecto declara executables en apm.yml: ejecuta \`apm approve ${packageRef}\` (o \`apm approve --pending\`) para los hooks/plugins que APM instale.`,
+  ];
+}
+
+// --- Hooks / plugin ---
+
+export function skillCommandPath(tool, adapterFile) {
+  if (tool === "claude") return `node .claude/skills/setup-langfuse/scripts/telemetry/adapters/${adapterFile}`;
+  return `node .agents/skills/setup-langfuse/scripts/telemetry/adapters/${adapterFile}`;
+}
+
+function claudeHook(command) {
+  return [{ hooks: [{ type: "command", command, async: true }] }];
+}
+
+export function buildClaudeHooks() {
+  const cmd = skillCommandPath("claude", "claude.mjs");
+  return {
+    SessionStart: claudeHook(cmd),
+    UserPromptSubmit: claudeHook(cmd),
+    SubagentStart: claudeHook(cmd),
+    PostToolUse: [{ matcher: "Agent", hooks: [{ type: "command", command: cmd, async: true }] }],
+    SubagentStop: claudeHook(cmd),
+    Stop: claudeHook(cmd),
+  };
+}
+
+export function buildCursorHooks() {
+  const cmd = skillCommandPath("cursor", "cursor.mjs");
+  return {
+    version: 1,
+    hooks: {
+      sessionStart: [{ command: cmd }],
+      beforeSubmitPrompt: [{ command: cmd }],
+      subagentStart: [{ command: cmd }],
+      subagentStop: [{ command: cmd }],
+      stop: [{ command: cmd }],
+    },
+  };
+}
+
+export function buildCodexHooks() {
+  const cmd = skillCommandPath("codex", "codex.mjs");
+  const entry = (event, async = true) => ({ hooks: [{ type: "command", command: cmd, async }] });
+  return {
+    SessionStart: entry("SessionStart"),
+    UserPromptSubmit: entry("UserPromptSubmit"),
+    SubagentStart: entry("SubagentStart"),
+    PostModelRequest: entry("PostModelRequest"),
+    SubagentStop: entry("SubagentStop", false),
+    Stop: entry("Stop"),
+  };
+}
+
+function isOurClaudeCommand(command) {
+  return typeof command === "string" && command.includes("setup-langfuse/scripts/telemetry/adapters/claude.mjs");
+}
+
+export function mergeClaudeHooks(settingsText) {
+  const data = settingsText === null ? {} : parseJson(settingsText, ".claude/settings.json");
+  const ours = buildClaudeHooks();
+  data.hooks ??= {};
+  let changed = false;
+  for (const [event, handlers] of Object.entries(ours)) {
+    const current = Array.isArray(data.hooks[event]) ? data.hooks[event] : [];
+    const withoutOurs = current.filter((h) => {
+      const cmds = (h.hooks ?? []).map((x) => x.command);
+      return !cmds.some(isOurClaudeCommand);
+    });
+    const next = [...withoutOurs, ...handlers];
+    if (JSON.stringify(current) !== JSON.stringify(next)) changed = true;
+    data.hooks[event] = next;
+  }
+  return {
+    text: `${JSON.stringify(data, null, 2)}\n`,
+    result: settingsText === null ? "created" : changed ? "updated" : "unchanged",
+  };
+}
+
+export function removeClaudeHooks(settingsText) {
+  if (settingsText === null) return { text: null, result: "missing" };
+  const data = parseJson(settingsText, ".claude/settings.json");
+  if (!data.hooks) return { text: settingsText, result: "unchanged" };
+  let changed = false;
+  for (const event of Object.keys(data.hooks)) {
+    const before = data.hooks[event];
+    if (!Array.isArray(before)) continue;
+    const next = before.filter((h) => {
+      const cmds = (h.hooks ?? []).map((x) => x.command);
+      return !cmds.some(isOurClaudeCommand);
+    });
+    if (next.length !== before.length) changed = true;
+    if (next.length === 0) delete data.hooks[event];
+    else data.hooks[event] = next;
+  }
+  if (data.hooks && Object.keys(data.hooks).length === 0) delete data.hooks;
+  return { text: `${JSON.stringify(data, null, 2)}\n`, result: changed ? "updated" : "unchanged" };
+}
+
+function fileManagedState(existing, expected, stateHash) {
+  if (existing === null) return "missing";
+  if (stateHash && sha256(existing) === stateHash) return "managed";
+  if (existing === expected) return "managed";
+  return "edited";
+}
+
+// Un fichero sin hash en el estado es nuevo para la skill: se puede escribir.
+// Con hash guardado, cualquier cambio desde la última escritura es manual.
+export function wasEditedByHand(text, previousHash) {
+  return text !== null && Boolean(previousHash) && sha256(text) !== previousHash;
+}
+
+function conservedWarning(path) {
+  return `${path} está editado a mano: se conserva.`;
+}
+
+export function writeManagedJson(path, data, previousHash) {
+  const text = `${JSON.stringify(data, null, 2)}\n`;
+  const existing = readText(path);
+  const state = fileManagedState(existing, text, previousHash);
+  if (state === "edited") return { path, result: "conserved", hash: previousHash ?? null, warning: conservedWarning(path) };
+  writeAtomic(path, text);
+  return { path, result: existing === null ? "created" : existing === text ? "unchanged" : "updated", hash: sha256(text) };
+}
+
+export function removeManagedFile(path, previousHash) {
+  const existing = readText(path);
+  if (existing === null) return { path, result: "missing" };
+  if (wasEditedByHand(existing, previousHash)) {
+    return { path, result: "conserved", warning: conservedWarning(path) };
+  }
+  rmSync(path, { force: true });
+  return { path, result: "removed" };
+}
+
+export function hooksPresence(root) {
+  const claude = readText(join(root, ".claude", "settings.json"));
+  const cursor = readText(join(root, ".cursor", "hooks.json"));
+  const codex = readText(join(root, ".codex", "hooks.json"));
+  const plugin = existsSync(join(root, OPENCODE_PLUGIN_DIR));
+  const claudeHas = claude ? /setup-langfuse\/scripts\/telemetry\/adapters\/claude\.mjs/.test(claude) : false;
+  const cursorHas = cursor ? /setup-langfuse\/scripts\/telemetry\/adapters\/cursor\.mjs/.test(cursor) : false;
+  const codexHas = codex ? /setup-langfuse\/scripts\/telemetry\/adapters\/codex\.mjs/.test(codex) : false;
+  return {
+    claude: { file: ".claude/settings.json", registered: claudeHas },
+    cursor: { file: ".cursor/hooks.json", registered: cursorHas },
+    codex: { file: ".codex/hooks.json", registered: codexHas },
+    opencode: { file: OPENCODE_PLUGIN_DIR, registered: plugin },
+  };
+}
+
+// --- Langfuse dir / compose ---
+
+export function ensureLangfuseDir(root) {
+  const dir = join(root, LANGFUSE_DIR);
+  mkdirSync(dir, { recursive: true });
+  const ignore = join(dir, ".gitignore");
+  if (readText(ignore) !== "*\n") writeFileSync(ignore, "*\n");
+  return dir;
+}
+
+export function writeComposeFiles(root, secrets) {
+  const dir = ensureLangfuseDir(root);
+  const composeDest = join(dir, "docker-compose.yml");
+  cpSync(COMPOSE_TEMPLATE, composeDest);
+  const envLines = Object.entries(secrets).map(([k, v]) => `${k}=${v}`);
+  writeAtomic(join(dir, ".env"), `${envLines.join("\n")}\n`);
+  return { dir, compose: `${LANGFUSE_DIR}/docker-compose.yml` };
+}
+
+export function generateSecrets(random = randomBytes) {
+  const postgresPassword = random(16).toString("hex");
+  const minioPassword = random(16).toString("hex");
+  const redisAuth = random(16).toString("hex");
+  const clickhousePassword = random(16).toString("hex");
+  const publicKey = `pk-lf-${random(16).toString("hex")}`;
+  const secretKey = `sk-lf-${random(32).toString("hex")}`;
+  const userPassword = random(12).toString("hex");
+  return {
+    TELEMETRY_ENABLED: "false",
+    NEXTAUTH_URL: LANGFUSE_HOST_DEFAULT,
+    POSTGRES_USER: "postgres",
+    POSTGRES_PASSWORD: postgresPassword,
+    POSTGRES_DB: "postgres",
+    DATABASE_URL: `postgresql://postgres:${postgresPassword}@postgres:5432/postgres`,
+    SALT: random(16).toString("hex"),
+    ENCRYPTION_KEY: random(32).toString("hex"),
+    NEXTAUTH_SECRET: random(32).toString("hex"),
+    CLICKHOUSE_USER: "clickhouse",
+    CLICKHOUSE_PASSWORD: clickhousePassword,
+    REDIS_AUTH: redisAuth,
+    MINIO_ROOT_USER: "minio",
+    MINIO_ROOT_PASSWORD: minioPassword,
+    LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: minioPassword,
+    LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: minioPassword,
+    LANGFUSE_INIT_ORG_ID: "delivery-workflow",
+    LANGFUSE_INIT_ORG_NAME: "delivery-workflow",
+    LANGFUSE_INIT_PROJECT_ID: "delivery-workflow",
+    LANGFUSE_INIT_PROJECT_NAME: "delivery-workflow",
+    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: publicKey,
+    LANGFUSE_INIT_PROJECT_SECRET_KEY: secretKey,
+    LANGFUSE_INIT_USER_EMAIL: "local@langfuse.local",
+    LANGFUSE_INIT_USER_NAME: "local",
+    LANGFUSE_INIT_USER_PASSWORD: userPassword,
+    _publicKey: publicKey,
+    _secretKey: secretKey,
+  };
+}
+
+function loadState(root) {
+  const text = readText(join(root, LANGFUSE_DIR, STATE_FILE));
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function saveState(root, state) {
+  ensureLangfuseDir(root);
+  writeAtomic(join(root, LANGFUSE_DIR, STATE_FILE), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+// --- Docker ---
+
+export async function checkDocker(run = tryRun) {
+  const docker = await run("docker", ["info", "--format", "{{.ServerVersion}}"]);
+  return {
+    ok: docker.ok,
+    detail: docker.ok
+      ? `Docker ${docker.out}`
+      : docker.missing
+        ? "Docker no está instalado."
+        : "Docker no responde: arranca Docker Desktop o el servicio.",
+  };
+}
+
+export async function composeStatus(root, run = tryRun) {
+  const compose = join(root, LANGFUSE_DIR, "docker-compose.yml");
+  if (!existsSync(compose)) return { exists: false, running: false, detail: `${LANGFUSE_DIR}/docker-compose.yml ausente` };
+  const ps = await run("docker", ["compose", "-f", compose, "--env-file", join(root, LANGFUSE_DIR, ".env"), "ps", "--format", "json"], {
+    cwd: join(root, LANGFUSE_DIR),
+    timeout: 60000,
+  });
+  if (!ps.ok) return { exists: true, running: false, detail: ps.out || "docker compose ps falló" };
+  const lines = ps.out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let running = false;
+  for (const line of lines) {
+    try {
+      const row = JSON.parse(line);
+      if (/running|up/i.test(String(row.State ?? row.Status ?? ""))) running = true;
+    } catch {
+      if (/running|up/i.test(line)) running = true;
+    }
+  }
+  return { exists: true, running, detail: running ? "contenedores en marcha" : "compose presente; contenedores no en marcha" };
+}
+
+export async function composeUp(root, run = tryRun) {
+  const dir = join(root, LANGFUSE_DIR);
+  const compose = join(dir, "docker-compose.yml");
+  const envFile = join(dir, ".env");
+  const r = await run("docker", ["compose", "-f", compose, "--env-file", envFile, "up", "-d"], { cwd: dir, timeout: 600000 });
+  if (!r.ok) throw new SetupLangfuseError(`No se pudo arrancar Langfuse con Docker Compose: ${r.out}`, 4);
+  return { result: "started", detail: r.out || "docker compose up -d" };
+}
+
+export async function composeDown(root, run = tryRun, { volumes = false } = {}) {
+  const dir = join(root, LANGFUSE_DIR);
+  const compose = join(dir, "docker-compose.yml");
+  if (!existsSync(compose)) return { result: "missing" };
+  const args = ["compose", "-f", compose, "--env-file", join(dir, ".env"), "down"];
+  if (volumes) args.push("-v");
+  const r = await run("docker", args, { cwd: dir, timeout: 180000 });
+  return { result: r.ok ? "stopped" : "failed", detail: r.out };
+}
+
+// --- Órdenes ---
+
+export async function detect({ root, run = tryRun }) {
+  const docker = await checkDocker(run);
+  const containers = docker.ok ? await composeStatus(root, run) : { exists: false, running: false, detail: "Docker no disponible" };
+  const envText = readText(join(root, ".env"));
+  return {
+    docker,
+    containers,
+    hooks: hooksPresence(root),
+    sandbox: sandboxPresence(root),
+    env: { exists: envText !== null, keysPresent: langfuseEnvPresence(envText) },
+    langfuseDir: { exists: existsSync(join(root, LANGFUSE_DIR)) },
+    retentionDays: RETENTION_DAYS,
+  };
+}
+
+export async function apply({ root, run = tryRun, random = randomBytes, skipDocker = false }) {
+  const warnings = [];
+  const notes = [
+    `Retención documentada de trazas locales: ${RETENTION_DAYS} días. reset --drop-data borra los datos de inmediato.`,
+    "El envío de telemetría queda condicionado a LANGFUSE_HOST en el .env; sin ella los hooks no envían.",
+    ...executablesApproveNotes(readText(join(root, "apm.yml"))),
+  ];
+
+  let docker = { ok: true, detail: "omitido (--skip-docker)" };
+  if (!skipDocker) {
+    docker = await checkDocker(run);
+    if (!docker.ok) throw new SetupLangfuseError(`${docker.detail} No se ha escrito nada.`, 3);
+  }
+
+  const existingState = loadState(root);
+  const hasComposeEnv = existsSync(join(root, LANGFUSE_DIR, ".env"));
+  const secrets = hasComposeEnv ? null : generateSecrets(random);
+
+  // Si ya hay claves en .env, las reutiliza.
+  const envExisting = parseEnv(readText(join(root, ".env")) ?? "");
+  const composeEnv = hasComposeEnv ? parseEnv(readText(join(root, LANGFUSE_DIR, ".env")) ?? "") : {};
+  const publicKey =
+    envExisting.LANGFUSE_PUBLIC_KEY ||
+    secrets?._publicKey ||
+    composeEnv.LANGFUSE_INIT_PROJECT_PUBLIC_KEY ||
+    existingState?.publicKey;
+  const secretKey =
+    envExisting.LANGFUSE_SECRET_KEY ||
+    secrets?._secretKey ||
+    composeEnv.LANGFUSE_INIT_PROJECT_SECRET_KEY ||
+    existingState?.secretKey;
+  if (!publicKey || !secretKey) throw new SetupLangfuseError("No se pudieron determinar LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY.", 3);
+
+  if (secrets) {
+    writeComposeFiles(root, Object.fromEntries(Object.entries(secrets).filter(([k]) => !k.startsWith("_"))));
+  } else {
+    ensureLangfuseDir(root);
+    if (!existsSync(join(root, LANGFUSE_DIR, "docker-compose.yml"))) {
+      cpSync(COMPOSE_TEMPLATE, join(root, LANGFUSE_DIR, "docker-compose.yml"));
+    }
+  }
+
+  // .env del proyecto
+  const envPath = join(root, ".env");
+  const envBefore = readText(envPath);
+  const envNext = upsertEnvKeys(envBefore, {
+    LANGFUSE_HOST: envExisting.LANGFUSE_HOST || LANGFUSE_HOST_DEFAULT,
+    LANGFUSE_PUBLIC_KEY: publicKey,
+    LANGFUSE_SECRET_KEY: secretKey,
+    LANGFUSE_JUDGE_MODEL: envExisting.LANGFUSE_JUDGE_MODEL || JUDGE_MODEL_DEFAULT,
+  });
+  writeAtomic(envPath, envNext);
+  const envResult = envBefore === null ? "created" : envBefore === envNext ? "unchanged" : "updated";
+
+  // .env.example
+  const examplePath = join(root, ".env.example");
+  const example = ensureEnvExample(readText(examplePath));
+  writeAtomic(examplePath, example.text);
+
+  // Sandbox
+  const claudeSettingsPath = join(root, ".claude", "settings.json");
+  const cursorSandboxPath = join(root, ".cursor", "sandbox.json");
+  const codexConfigPath = join(root, ".codex", "config.toml");
+
+  const claudeBefore = readText(claudeSettingsPath);
+  const cursorBefore = readText(cursorSandboxPath);
+  const codexBefore = readText(codexConfigPath);
+
+  // Los hooks y el sandbox de Claude comparten .claude/settings.json y un solo hash.
+  const claudeEdited = wasEditedByHand(claudeBefore, existingState?.files?.[".claude/settings.json"]);
+  const cursorEdited = wasEditedByHand(cursorBefore, existingState?.files?.[".cursor/sandbox.json"]);
+  const codexEdited = wasEditedByHand(codexBefore, existingState?.files?.[".codex/config.toml"]);
+
+  const claudeMergedHooks = mergeClaudeHooks(claudeBefore);
+  const claudeSandbox = mergeClaudeSandbox(claudeMergedHooks.text);
+  if (claudeEdited) warnings.push(conservedWarning(".claude/settings.json"));
+  else writeAtomic(claudeSettingsPath, claudeSandbox.text);
+
+  const cursorSandbox = mergeCursorSandbox(cursorBefore);
+  if (cursorEdited) warnings.push(conservedWarning(".cursor/sandbox.json"));
+  else writeAtomic(cursorSandboxPath, cursorSandbox.text);
+
+  const codexSandbox = mergeCodexSandbox(codexBefore);
+  if (codexEdited) warnings.push(conservedWarning(".codex/config.toml"));
+  else writeAtomic(codexConfigPath, codexSandbox.text);
+
+  const claudeHooksResult = claudeEdited ? { ...claudeMergedHooks, result: "conserved" } : claudeMergedHooks;
+  const claudeSandboxResult = claudeEdited ? { ...claudeSandbox, added: [], result: "conserved" } : claudeSandbox;
+  const cursorSandboxResult = cursorEdited ? { ...cursorSandbox, added: [], result: "conserved" } : cursorSandbox;
+  const codexSandboxResult = codexEdited ? { ...codexSandbox, added: [], result: "conserved" } : codexSandbox;
+
+  // Hooks Cursor / Codex (ficheros propios)
+  const cursorHooks = writeManagedJson(
+    join(root, ".cursor", "hooks.json"),
+    buildCursorHooks(),
+    existingState?.files?.[".cursor/hooks.json"],
+  );
+  if (cursorHooks.warning) warnings.push(cursorHooks.warning);
+
+  const codexHooks = writeManagedJson(
+    join(root, ".codex", "hooks.json"),
+    buildCodexHooks(),
+    existingState?.files?.[".codex/hooks.json"],
+  );
+  if (codexHooks.warning) warnings.push(codexHooks.warning);
+
+  // OpenCode plugin
+  const pluginDest = join(root, OPENCODE_PLUGIN_DIR);
+  mkdirSync(pluginDest, { recursive: true });
+  cpSync(OPENCODE_PLUGIN_SRC, pluginDest, { recursive: true });
+
+  const state = {
+    version: 1,
+    retentionDays: RETENTION_DAYS,
+    publicKey,
+    secretKey,
+    secretsPreserved: true,
+    sandbox: {
+      claude: claudeSandboxResult.added.length ? claudeSandboxResult.added : existingState?.sandbox?.claude ?? SANDBOX_ENTRIES.claude,
+      cursor: cursorSandboxResult.added.length ? cursorSandboxResult.added : existingState?.sandbox?.cursor ?? SANDBOX_ENTRIES.cursor,
+      codex: codexSandboxResult.added.length ? codexSandboxResult.added : existingState?.sandbox?.codex ?? SANDBOX_ENTRIES.codex,
+    },
+    files: {
+      ".claude/settings.json": claudeEdited ? existingState?.files?.[".claude/settings.json"] ?? null : sha256(claudeSandbox.text),
+      ".cursor/sandbox.json": cursorEdited ? existingState?.files?.[".cursor/sandbox.json"] ?? null : sha256(cursorSandbox.text),
+      ".codex/config.toml": codexEdited ? existingState?.files?.[".codex/config.toml"] ?? null : sha256(codexSandbox.text),
+      ".cursor/hooks.json": cursorHooks.hash ?? existingState?.files?.[".cursor/hooks.json"] ?? null,
+      ".codex/hooks.json": codexHooks.hash ?? existingState?.files?.[".codex/hooks.json"] ?? null,
+    },
+  };
+  saveState(root, state);
+
+  let compose = { result: "skipped", detail: "Docker omitido" };
+  if (!skipDocker) {
+    compose = await composeUp(root, run);
+  }
+
+  return {
+    docker,
+    compose,
+    langfuseDir: LANGFUSE_DIR,
+    env: { path: ".env", result: envResult, keysPresent: langfuseEnvPresence(envNext) },
+    envExample: { path: ".env.example", result: example.result },
+    sandbox: {
+      claude: { path: ".claude/settings.json", result: claudeSandboxResult.result, added: claudeSandboxResult.added },
+      cursor: { path: ".cursor/sandbox.json", result: cursorSandboxResult.result, added: cursorSandboxResult.added },
+      codex: { path: ".codex/config.toml", result: codexSandboxResult.result, added: codexSandboxResult.added },
+    },
+    hooks: {
+      claude: { path: ".claude/settings.json", result: claudeHooksResult.result },
+      cursor: cursorHooks,
+      codex: codexHooks,
+      opencode: { path: OPENCODE_PLUGIN_DIR, result: "created" },
+    },
+    retentionDays: RETENTION_DAYS,
+    warnings,
+    notes,
+  };
+}
+
+export async function reset({ root, dropData = false, run = tryRun, skipDocker = false }) {
+  const warnings = [];
+  const state = loadState(root);
+
+  const claudePath = join(root, ".claude", "settings.json");
+  const claudeText = readText(claudePath);
+  const claudeEdited = wasEditedByHand(claudeText, state?.files?.[".claude/settings.json"]);
+  let claudeHooks = removeClaudeHooks(claudeText);
+  if (claudeEdited) {
+    warnings.push(conservedWarning(".claude/settings.json"));
+    claudeHooks = {
+      ...claudeHooks,
+      result: "conserved",
+      sandbox: { path: ".claude/settings.json", result: "conserved" },
+    };
+  } else if (claudeHooks.text !== null) {
+    const sandboxEntries = state?.sandbox?.claude ?? SANDBOX_ENTRIES.claude;
+    const reverted = revertClaudeSandbox(claudeHooks.text, sandboxEntries);
+    writeAtomic(claudePath, reverted.text);
+    claudeHooks = { ...claudeHooks, sandbox: reverted };
+  }
+
+  const cursorSandboxPath = join(root, ".cursor", "sandbox.json");
+  const cursorBefore = readText(cursorSandboxPath);
+  const cursorEdited = wasEditedByHand(cursorBefore, state?.files?.[".cursor/sandbox.json"]);
+  const cursorSandbox = cursorEdited
+    ? { path: ".cursor/sandbox.json", result: "conserved", warning: conservedWarning(".cursor/sandbox.json") }
+    : revertCursorSandbox(cursorBefore, state?.sandbox?.cursor ?? SANDBOX_ENTRIES.cursor);
+  if (cursorSandbox.warning) warnings.push(cursorSandbox.warning);
+  else if (cursorSandbox.text !== null) writeAtomic(cursorSandboxPath, cursorSandbox.text);
+
+  const codexConfigPath = join(root, ".codex", "config.toml");
+  const codexBefore = readText(codexConfigPath);
+  const codexEdited = wasEditedByHand(codexBefore, state?.files?.[".codex/config.toml"]);
+  const codexSandbox = codexEdited
+    ? { path: ".codex/config.toml", result: "conserved", warning: conservedWarning(".codex/config.toml") }
+    : revertCodexSandbox(codexBefore, state?.sandbox?.codex ?? SANDBOX_ENTRIES.codex);
+  if (codexSandbox.warning) warnings.push(codexSandbox.warning);
+  else if (codexSandbox.text !== null) writeAtomic(codexConfigPath, codexSandbox.text);
+
+  const cursorHooks = removeManagedFile(join(root, ".cursor", "hooks.json"), state?.files?.[".cursor/hooks.json"]);
+  if (cursorHooks.warning) warnings.push(cursorHooks.warning);
+  const codexHooks = removeManagedFile(join(root, ".codex", "hooks.json"), state?.files?.[".codex/hooks.json"]);
+  if (codexHooks.warning) warnings.push(codexHooks.warning);
+
+  const pluginPath = join(root, OPENCODE_PLUGIN_DIR);
+  let opencode = { path: OPENCODE_PLUGIN_DIR, result: "missing" };
+  if (existsSync(pluginPath)) {
+    rmSync(pluginPath, { recursive: true, force: true });
+    opencode = { path: OPENCODE_PLUGIN_DIR, result: "removed" };
+  }
+
+  const envPath = join(root, ".env");
+  const envRemoved = removeEnvKeys(readText(envPath), PROJECT_ENV_KEYS);
+  if (envRemoved.text !== null) writeAtomic(envPath, envRemoved.text);
+
+  let compose = { result: "skipped" };
+  if (!skipDocker && existsSync(join(root, LANGFUSE_DIR, "docker-compose.yml"))) {
+    compose = await composeDown(root, run, { volumes: dropData });
+  }
+
+  let data = { dropped: false };
+  if (dropData) {
+    rmSync(join(root, LANGFUSE_DIR), { recursive: true, force: true });
+    data = { dropped: true, path: `${LANGFUSE_DIR}/` };
+  } else if (state) {
+    // Quita el estado de apply pero conserva datos/compose
+    try {
+      rmSync(join(root, LANGFUSE_DIR, STATE_FILE), { force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return {
+    hooks: {
+      claude: claudeHooks,
+      cursor: cursorHooks,
+      codex: codexHooks,
+      opencode,
+    },
+    sandbox: {
+      claude: claudeHooks.sandbox ?? { result: "missing" },
+      cursor: cursorSandbox,
+      codex: codexSandbox,
+    },
+    env: { removed: envRemoved.removed },
+    compose,
+    data,
+    warnings,
+  };
+}
+
+export async function run(argv) {
+  const opts = parseArgs(argv);
+  if (!["detect", "apply", "reset"].includes(opts.command)) throw new SetupLangfuseError(USAGE, 2);
+  if (opts.dropData && opts.command !== "reset") {
+    throw new SetupLangfuseError("--drop-data solo aplica con reset.", 2);
+  }
+  const root = await resolveRoot(opts);
+  if (opts.command === "detect") return JSON.stringify(await detect({ root }), null, 2);
+  if (opts.command === "reset") {
+    return JSON.stringify(await reset({ root, dropData: opts.dropData, skipDocker: opts.skipDocker }), null, 2);
+  }
+  return JSON.stringify(await apply({ root, skipDocker: opts.skipDocker }), null, 2);
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  run(process.argv.slice(2))
+    .then((out) => console.log(out))
+    .catch((e) => {
+      console.error(e.message);
+      process.exit(e instanceof SetupLangfuseError ? e.code : 1);
+    });
+}
