@@ -577,6 +577,11 @@ check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el 
 # setup-discord-notifications: skill instalable y apagada por defecto.
 sd="${skills}/setup-discord-notifications"
 check "setup-discord-notifications declara su name" grep -qx "name: setup-discord-notifications" "${sd}/SKILL.md"
+sacm="${skills}/setup-auto-configure-models"
+check "setup-auto-configure-models trae el script" test -f "${sacm}/scripts/setup-auto-configure-models.mjs"
+check "configure-models trae post-apm-apply" test -f "${skills}/configure-models/scripts/post-apm-apply.mjs"
+check "setup-auto-configure-models trae una description en español" bash -c "$(declare -f frontmatter); frontmatter '${sacm}/SKILL.md' | grep -qE '^description: .*(Activa|Úsala)'"
+
 check "setup-discord-notifications trae una description en español" bash -c "$(declare -f frontmatter); frontmatter '${sd}/SKILL.md' | grep -qE '^description: .*(Activa|Úsala)'"
 check "setup-discord-notifications nombra detect" grep -q 'detect' "${sd}/SKILL.md"
 check "setup-discord-notifications trae el script y las tres plantillas de workflows" bash -c "test -f '${sd}/scripts/setup-discord-notifications.mjs' && for w in discord-pr-trigger discord-pr-confirmation-trigger discord-pr-publish; do test -f '${sd}/assets/workflows/'\$w.yml || exit 1; done"

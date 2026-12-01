@@ -37,7 +37,7 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 - `/configure-models` parte de lo guardado: con Enter (o `--yes`) se restaura. Sin la skill, `apply` sin argumentos lo hace sin preguntar. Un valor guardado se considera válido si el modelo sigue en la lista actual, si no se pudo leer la lista o si se escribió a mano (en este último caso se emite un aviso, pero se conserva). Si no había nada que proponer (herramienta no disponible, lista vacía), no se guarda nada y el siguiente `apply` vuelve a proponer. Solo `--set agente=inherit` registra «heredar».
 - `apm audit` marcará esos agentes como modificados. Es el comportamiento esperado.
 
-**Automatización (no incluida):** tras `apm lifecycle trust`, un bloque `lifecycle: post-install` en `apm.yml` con el comando `apply` lo ejecutó automáticamente en las pruebas. Se excluye porque ese bloque ejecuta comandos en cada instalación y cada persona debe decidir si lo autoriza.
+**Automatización (opt-in):** `/setup-auto-configure-models` escribe en el `apm.yml` del proyecto entradas `lifecycle` para `post-install` y `post-update` que ejecutan `post-apm-apply.mjs` (equivalente a `configure-models.mjs apply`). Tras el primer `/configure-models`, ejecuta `apm lifecycle trust` en la raíz para autorizar esos scripts en tu máquina. Sin confianza, APM omite el bloque. El paquete no ejecuta `apm lifecycle trust` por ti.
 
 ## Por qué no se suben a git
 
