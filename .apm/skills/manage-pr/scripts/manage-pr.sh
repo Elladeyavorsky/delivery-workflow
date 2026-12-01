@@ -49,7 +49,7 @@ if [[ $# -gt 0 && "${!#}" == --simple-mode ]]; then
 fi
 
 if [[ $# -lt 4 || $# -gt 5 || -z "$1" || -z "$2" || -z "$3" || -z "$4" ]]; then
-  echo "Uso: manage-pr-base.sh RAMA TITULO CUERPO TIPO [BASE] [--simple-mode]" >&2
+  echo "Uso: manage-pr.sh RAMA TITULO CUERPO TIPO [BASE] [--simple-mode]" >&2
   exit 1
 fi
 

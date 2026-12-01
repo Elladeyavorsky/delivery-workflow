@@ -115,7 +115,7 @@ FAKE_GH_LABEL_DENIED=1 "$label" fix >/dev/null 2>&1
 check "ensure-label sin permiso sale con 2" test $? -eq 2
 "$label" feta >/dev/null 2>&1
 check "ensure-label rechaza un tipo mal escrito" test $? -eq 1
-check "ensure-label es igual en manage-issue y manage-pr-base" cmp -s "$label" "${skills}/manage-pr-base/scripts/ensure-label.sh"
+check "ensure-label es igual en manage-issue y manage-pr" cmp -s "$label" "${skills}/manage-pr/scripts/ensure-label.sh"
 
 # check-commit: el mensaje se comprueba antes de crear el commit.
 commit_check="${skills}/commit-changes/scripts/check-commit.sh"
@@ -153,32 +153,32 @@ check "check-title rechaza el tipo en mayúsculas" bash -c "bash '$title' 'Docs(
 check "check-title acepta dos puntos que no son un tipo" bash "$title" "Note: update the readme"
 check "check-title acepta una palabra que empieza como un tipo" bash "$title" "Fixtures: add the login cases"
 check "check-title cuenta igual en cualquier locale" bash -c "LC_ALL=en_US.UTF-8 bash '$title' 'Add $(printf 'x%.0s' {1..67})' && ! LC_ALL=en_US.UTF-8 bash '$title' 'Add $(printf 'x%.0s' {1..68})' 2>/dev/null"
-check "check-title es igual en manage-issue y manage-pr-base" cmp -s "$title" "${skills}/manage-pr-base/scripts/check-title.sh"
+check "check-title es igual en manage-issue y manage-pr" cmp -s "$title" "${skills}/manage-pr/scripts/check-title.sh"
 
-# manage-pr-base: base detectada, draft, asignada y con etiqueta.
+# manage-pr: base detectada, draft, asignada y con etiqueta.
 echo "cuerpo" >"${work}/body.md"
 : >"$FAKE_GH_LOG"
-check "manage-pr-base abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" knowledge
+check "manage-pr abre la PR" "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" knowledge
 check "la PR va contra staging, en draft, asignada y con etiqueta" grep -q -- "pr create --base staging --head 5-knowledge-add-notes --title Add notes --body-file ${work}/body.md --draft --assignee @me --label knowledge" "$FAKE_GH_LOG"
 : >"$FAKE_GH_LOG"
-FAKE_GH_LABEL_DENIED=1 "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" fix >/dev/null 2>&1
+FAKE_GH_LABEL_DENIED=1 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" fix >/dev/null 2>&1
 check "sin permiso de etiquetas, la PR sale sin etiqueta" bash -c "grep -q 'pr create' '$FAKE_GH_LOG' && ! grep -q -- '--label' <(grep 'pr create' '$FAKE_GH_LOG')"
 : >"$FAKE_GH_LOG"
-check "manage-pr-base no abre la PR con el tipo en el título" bash -c "
-  out=\$('${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
+check "manage-pr no abre la PR con el tipo en el título" bash -c "
+  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no lleva el tipo'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
 : >"$FAKE_GH_LOG"
-existing=$(FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "docs: añadir notas" "${work}/body.md" knowledge 2>&1)
-check "con la PR ya abierta, manage-pr-base devuelve su URL sin mirar el título" grep -q "ya existía: https://github.com/owner/repo/pull/3" <<<"$existing"
+existing=$(FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "docs: añadir notas" "${work}/body.md" knowledge 2>&1)
+check "con la PR ya abierta, manage-pr devuelve su URL sin mirar el título" grep -q "ya existía: https://github.com/owner/repo/pull/3" <<<"$existing"
 printf 'Closes #\n\nComo pide la issue #12.\n' >"${work}/body-con-numero.md"
-check "con la PR ya abierta, manage-pr-base tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 '${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
+check "con la PR ya abierta, manage-pr tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 '${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
 check "con la PR ya abierta, no se crea otra" bash -c "! grep -q 'pr create' '$FAKE_GH_LOG'"
 
 : >"$FAKE_GH_LOG"
-check "manage-pr-base rechaza un cuerpo que nombra la issue" bash -c "
-  out=\$('${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
+check "manage-pr rechaza un cuerpo que nombra la issue" bash -c "
+  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no nombra la issue'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
-GIT_WORKFLOW_BASE=main "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" feat >/dev/null 2>&1
+GIT_WORKFLOW_BASE=main "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" feat >/dev/null 2>&1
 check "GIT_WORKFLOW_BASE cambia la base" grep -q -- "pr create --base main" "$FAKE_GH_LOG"
 
 # manage-issue: comprueba el título antes de llamar a gh, con etiqueta y asignada.
@@ -356,9 +356,9 @@ git switch -q -c 8-feat-otra
 check "manage-empty-commit --simple se niega en otra rama" bash -c "! '$empty' 8 --simple 2>/dev/null"
 check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 8 --otra 2>/dev/null"
 
-# manage-pr-base --simple-mode: de staging a la rama por defecto, lista.
+# manage-pr --simple-mode: de staging a la rama por defecto, lista.
 : >"$FAKE_GH_LOG"
-check "manage-pr-base --simple-mode abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
+check "manage-pr --simple-mode abre la PR" "${skills}/manage-pr/scripts/manage-pr.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
 check "la PR va de staging a main, sin draft, asignada y con etiqueta" grep -q -- "pr create --base main --head staging --title Add notes --body-file ${work}/body.md --assignee @me --label feat" "$FAKE_GH_LOG"
 check "la PR sin draft no lleva --draft" bash -c "! grep -q -- '--draft' '$FAKE_GH_LOG'"
 
