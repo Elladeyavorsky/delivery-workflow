@@ -1,0 +1,6 @@
+name: delivery-workflow-opencode-commands
+version: "0.0.0"
+description: Un comando de opencode por cada skill de delivery-workflow, para llamarlas con / en la lista de comandos. Lo instala delivery-workflow como dependencia y solo llega a opencode.
+author: Ventura Rodríguez
+repository: https://github.com/venturars/delivery-workflow
+targets: [opencode]
