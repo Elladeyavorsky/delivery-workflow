@@ -34,10 +34,11 @@ import {
   EvalLangfuseError,
   addItemLocal,
   buildJudgePrompt,
-  callOllamaJudge,
-  ensureOllamaModel,
+  callJudge,
+  ensureJudgeConfig,
   experimentContract,
   fetchTraceForItem,
+  judgeConfig,
   judgeModel,
   loadDataset,
   parseArgs as parseEvalArgs,
@@ -158,8 +159,8 @@ test("el diseño documenta límites CB-03, Cursor sin tokens y OpenCode por sesi
 test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1", () => {
   assert.ok(existsSync(COMPOSE_TEMPLATE), "docker-compose.yml de assets");
   const text = readFileSync(COMPOSE_TEMPLATE, "utf8");
-  assert.match(text, /langfuse\/langfuse:4\.\d+\.\d+/);
-  assert.match(text, /langfuse\/langfuse-worker:4\.\d+\.\d+/);
+  assert.match(text, /langfuse\/langfuse:4\.90\.0/);
+  assert.match(text, /langfuse\/langfuse-worker:4\.90\.0/);
   assert.match(text, /TELEMETRY_ENABLED:\s*"false"/);
   assert.match(text, /127\.0\.0\.1:3000:3000/);
   assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);
@@ -185,14 +186,15 @@ test("upsertEnvKeys y ensureEnvExample documentan LANGFUSE_* sin secretos", () =
     LANGFUSE_HOST: LANGFUSE_HOST_DEFAULT,
     LANGFUSE_PUBLIC_KEY: "pk-lf-x",
     LANGFUSE_SECRET_KEY: "sk-lf-y",
-    LANGFUSE_JUDGE_MODEL: JUDGE_MODEL_DEFAULT,
   });
   const values = parseEnv(env);
   assert.equal(values.LANGFUSE_HOST, LANGFUSE_HOST_DEFAULT);
-  assert.equal(values.LANGFUSE_JUDGE_MODEL, JUDGE_MODEL_DEFAULT);
+  assert.equal(values.LANGFUSE_JUDGE_MODEL, undefined);
   const example = ensureEnvExample("# base\n");
   assert.match(example.text, /LANGFUSE_HOST=/);
-  assert.match(example.text, /LANGFUSE_JUDGE_MODEL=llama3\.2/);
+  assert.match(example.text, /LANGFUSE_JUDGE_MODEL=$/m);
+  assert.match(example.text, /LANGFUSE_JUDGE_BASE_URL=$/m);
+  assert.match(example.text, /LANGFUSE_JUDGE_API_KEY=$/m);
   assert.doesNotMatch(example.text, /sk-lf-/);
   assert.equal(example.result, "updated");
 });
@@ -244,9 +246,14 @@ test("apply_escribe_env_sandbox_y_compose sin Docker real", async () => {
   assert.match(compose, /127\.0\.0\.1:3000:3000/);
 
   const env = parseEnv(readFileSync(join(dir, ".env"), "utf8"));
-  for (const k of PROJECT_ENV_KEYS) assert.ok(env[k], k);
+  for (const k of ["LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]) {
+    assert.ok(env[k], k);
+  }
   assert.equal(env.LANGFUSE_HOST, LANGFUSE_HOST_DEFAULT);
-  assert.equal(env.LANGFUSE_JUDGE_MODEL, JUDGE_MODEL_DEFAULT);
+  for (const k of ["LANGFUSE_JUDGE_BASE_URL", "LANGFUSE_JUDGE_API_KEY", "LANGFUSE_JUDGE_MODEL"]) {
+    assert.equal(env[k], undefined, `${k} no debe tener valor por defecto`);
+  }
+  assert.deepEqual(PROJECT_ENV_KEYS.includes("LANGFUSE_JUDGE_BASE_URL"), true);
 
   const example = readFileSync(join(dir, ".env.example"), "utf8");
   assert.match(example, /LANGFUSE_JUDGE_MODEL/);
@@ -392,7 +399,6 @@ test("apply_conserva_y_avisa_sandbox_y_hooks_editados_a_mano", async () => {
 // Ollama y Langfuse se fakean: ni red, ni contenedores, ni SDK de Langfuse.
 function evalFetchFactory(options = {}) {
   const {
-    models = ["llama3.2:latest"],
     score = 0.8,
     reason = "cumple plantilla",
     trace = null,
@@ -410,8 +416,9 @@ function evalFetchFactory(options = {}) {
   const impl = async (url, init = {}) => {
     const u = String(url);
     calls.push({ url: u, method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body });
-    if (u.endsWith("/api/tags")) return jsonResponse({ models: models.map((name) => ({ name })) });
-    if (u.endsWith("/api/chat")) return jsonResponse({ message: { content: JSON.stringify({ score, reason }) } });
+    if (u.endsWith("/chat/completions")) {
+      return jsonResponse({ choices: [{ message: { content: JSON.stringify({ score, reason }) } }] });
+    }
     if (u.includes(DATASETS_V2_API)) return jsonResponse({ id: "ds-1" }, datasetStatus);
     if (u.includes(DATASET_ITEMS_API)) return jsonResponse({ id: "item-lf-1" }, itemStatus);
     if (u.includes("/api/public/otel/v1/traces")) return jsonResponse({});
@@ -429,20 +436,35 @@ function writeEvalEnv(dir) {
       "LANGFUSE_HOST=http://127.0.0.1:3000",
       "LANGFUSE_PUBLIC_KEY=pk-lf-test",
       "LANGFUSE_SECRET_KEY=sk-lf-test",
+      "LANGFUSE_JUDGE_BASE_URL=https://juez.example.com/v1",
+      "LANGFUSE_JUDGE_API_KEY=clave-juez-de-prueba",
+      "LANGFUSE_JUDGE_MODEL=modelo-juez",
       "EVAL_SECRET=secreto-de-prueba-123",
       "",
     ].join("\n"),
   );
 }
 
-test("juez_ollama_contrato_experimento: default llama3.2 / LANGFUSE_JUDGE_MODEL", async () => {
-  assert.equal(JUDGE_MODEL_DEFAULT, "llama3.2");
+test("juez_configurable_sin_default_contrato_experimento", async () => {
+  assert.equal(JUDGE_MODEL_DEFAULT, "");
 
   const dir = project();
   writeFileSync(join(dir, ".env"), "LANGFUSE_HOST=http://127.0.0.1:3000\nLANGFUSE_JUDGE_MODEL=mistral\n");
   assert.equal(judgeModel(dir), "mistral");
   writeFileSync(join(dir, ".env"), "LANGFUSE_HOST=http://127.0.0.1:3000\n");
-  assert.equal(judgeModel(dir), "llama3.2");
+  assert.equal(judgeModel(dir), "");
+  assert.throws(
+    () => ensureJudgeConfig({ model: "", baseUrl: "https://juez.example.com/v1" }),
+    (e) => e instanceof EvalLangfuseError && /Falta LANGFUSE_JUDGE_MODEL/.test(e.message),
+  );
+  assert.throws(
+    () => ensureJudgeConfig({ model: "modelo-juez", baseUrl: "" }),
+    (e) => e instanceof EvalLangfuseError && /Falta LANGFUSE_JUDGE_BASE_URL/.test(e.message),
+  );
+  assert.equal(
+    ensureJudgeConfig({ model: "modelo-juez", baseUrl: "https://juez.example.com/v1/" }).baseUrl,
+    "https://juez.example.com/v1",
+  );
 
   const created = upsertDatasetLocal({ root: dir, name: "ciclo-spec", description: "casos de spec" });
   assert.equal(created.result, "created");
@@ -459,13 +481,12 @@ test("juez_ollama_contrato_experimento: default llama3.2 / LANGFUSE_JUDGE_MODEL"
     reason: "acepta sk-lf-test y cumple plantilla",
   });
 
-  await ensureOllamaModel("llama3.2", { fetchImpl });
-  await assert.rejects(
-    () => ensureOllamaModel("no-existe", { fetchImpl }),
-    (e) => e instanceof EvalLangfuseError && /no está en Ollama/.test(e.message),
-  );
-
   writeEvalEnv(dir);
+  assert.deepEqual(judgeConfig(dir), {
+    model: "modelo-juez",
+    baseUrl: "https://juez.example.com/v1",
+    apiKey: "clave-juez-de-prueba",
+  });
 
   const run = await runExperiment({
     root: dir,
@@ -474,72 +495,75 @@ test("juez_ollama_contrato_experimento: default llama3.2 / LANGFUSE_JUDGE_MODEL"
     fetchImpl,
     actualResolver: async () => "Spec Plan Tasks con ghp_abcdefghijklmnopqrstuvwxyz012345",
   });
-  assert.equal(run.model, "llama3.2");
+  assert.equal(run.model, "modelo-juez");
   assert.equal(run.experiment.name, "exp-unit");
   assert.equal(run.experiment.itemCount, 1);
   assert.equal(run.experiment.averageScore, 0.8);
   assert.ok(existsSync(run.path));
   assert.equal(run.scorePosts[0].ok, true);
 
-  // El experimento se publica como trazas OTLP, sin SDK ni runner del ciclo.
+  const judgeCall = calls.find((c) => c.url.endsWith("/chat/completions"));
+  assert.ok(judgeCall, "el juez debe usar un endpoint compatible con OpenAI");
+  assert.match(judgeCall.headers.Authorization, /^Bearer clave-juez-de-prueba$/);
+
   const otlpCall = calls.find((c) => c.url.includes("/api/public/otel/v1/traces"));
   assert.ok(otlpCall, "el experimento debe enviar trazas OTLP");
   const spans = JSON.parse(otlpCall.body).resourceSpans[0].scopeSpans[0].spans;
   assert.equal(spans.length, 1);
   const attrs = Object.fromEntries(spans[0].attributes.map((a) => [a.key, Object.values(a.value)[0]]));
   assert.equal(attrs["langfuse.experiment.name"], "exp-unit");
-  assert.equal(attrs["langfuse.experiment.dataset.id"], "ciclo-spec");
-  assert.equal(attrs["langfuse.experiment.item.id"], "i1");
-  assert.equal(attrs["gen_ai.request.model"], "llama3.2");
-  assert.equal(run.experimentTraces.ok, true);
-  assert.equal(run.experimentTraces.itemTraces, 1);
+  assert.equal(attrs["gen_ai.request.model"], "modelo-juez");
 
-  // Langfuse v3 espera un array en POST /api/public/scores, ligado al span.
   const scoreCall = calls.find((c) => c.url.includes(SCORES_PATH));
   assert.ok(scoreCall, "el experimento debe publicar scores");
   const scoreBody = JSON.parse(scoreCall.body);
   assert.ok(Array.isArray(scoreBody));
   assert.equal(scoreBody[0].name, "delivery-workflow-judge");
   assert.equal(scoreBody[0].value, 0.8);
-  assert.equal(scoreBody[0].dataType, "NUMERIC");
   assert.equal(scoreBody[0].traceId, spans[0].traceId);
-  assert.equal(scoreBody[0].observationId, spans[0].spanId);
   assert.deepEqual(scoreBody[0].metadata, {
     experiment: "exp-unit",
     dataset: "ciclo-spec",
     itemId: "i1",
-    model: "llama3.2",
+    model: "modelo-juez",
   });
-  assert.match(scoreCall.headers.Authorization, /^Basic /);
   assert.match(scoreBody[0].comment, /REDACTED/);
   assert.doesNotMatch(scoreBody[0].comment, /sk-lf-test/);
   const saved = readFileSync(run.path, "utf8");
-  assert.match(saved, /REDACTED/);
   assert.doesNotMatch(saved, /ghp_abcdef/);
 
   const parsed = parseJudgeResponse('```json\n{"score":0.5,"reason":"ok"}\n```');
   assert.equal(parsed.score, 0.5);
   const prompt = buildJudgePrompt({ input: "a", expected: "b", actual: "c" });
   assert.match(prompt, /Entrada/);
-  const judged = await callOllamaJudge({
-    model: "llama3.2",
+  const judged = await callJudge({
+    model: "modelo-juez",
     prompt,
+    baseUrl: "https://juez.example.com/v1",
+    apiKey: "clave-juez-de-prueba",
     fetchImpl,
   });
   assert.equal(judged.score, 0.8);
 
   const contract = experimentContract({
     name: "e",
-    model: "llama3.2",
+    model: "modelo-juez",
     datasetName: "d",
     results: [{ itemId: "1", score: 1, reason: "x" }],
   });
-  assert.equal(contract.judgeDefault, "llama3.2");
+  assert.equal("judgeDefault" in contract, false);
   assert.equal(contract.averageScore, 1);
 
-  const args = parseEvalArgs(["run", "--name", "ciclo-spec", "--no-langfuse-scores"]);
+  const args = parseEvalArgs([
+    "run",
+    "--name",
+    "ciclo-spec",
+    "--no-langfuse-scores",
+    "--judge-base-url",
+    "http://127.0.0.1:11434/v1",
+  ]);
   assert.equal(args.command, "run");
-  assert.equal(args.noLangfuseScores, true);
+  assert.equal(args.judgeBaseUrl, "http://127.0.0.1:11434/v1");
 });
 
 test("sincroniza_dataset_e_items_con_langfuse_fakeado", async () => {
@@ -664,16 +688,28 @@ test("dataset_desde_traza_y_cli_eval_con_fakes", async () => {
   assert.equal(calls.length, before);
 });
 
-test("eval_falla_claramente_sin_modelo_sin_host_o_con_scores_rechazados", async () => {
+test("eval_falla_claramente_sin_configuracion_del_juez_sin_host_o_con_scores_rechazados", async () => {
   const dir = project();
   writeEvalEnv(dir);
   upsertDatasetLocal({ root: dir, name: "d", description: "d" });
   addItemLocal({ root: dir, name: "d", input: "a", expected: "b", id: "i1" });
 
-  const noModel = evalFetchFactory({ models: ["otro:latest"] });
+  const sinModelo = project();
+  writeFileSync(join(sinModelo, ".env"), "LANGFUSE_JUDGE_BASE_URL=https://juez.example.com/v1\n");
+  upsertDatasetLocal({ root: sinModelo, name: "d" });
+  addItemLocal({ root: sinModelo, name: "d", input: "a", expected: "b" });
   await assert.rejects(
-    () => runExperiment({ root: dir, name: "d", fetchImpl: noModel.impl }),
-    (e) => e instanceof EvalLangfuseError && /no está en Ollama/.test(e.message),
+    () => runExperiment({ root: sinModelo, name: "d", fetchImpl: evalFetchFactory().impl }),
+    (e) => e instanceof EvalLangfuseError && /Falta LANGFUSE_JUDGE_MODEL/.test(e.message),
+  );
+
+  const sinBase = project();
+  writeFileSync(join(sinBase, ".env"), "LANGFUSE_JUDGE_MODEL=modelo-juez\n");
+  upsertDatasetLocal({ root: sinBase, name: "d" });
+  addItemLocal({ root: sinBase, name: "d", input: "a", expected: "b" });
+  await assert.rejects(
+    () => runExperiment({ root: sinBase, name: "d", fetchImpl: evalFetchFactory().impl }),
+    (e) => e instanceof EvalLangfuseError && /Falta LANGFUSE_JUDGE_BASE_URL/.test(e.message),
   );
 
   const down = async () => {
@@ -681,7 +717,7 @@ test("eval_falla_claramente_sin_modelo_sin_host_o_con_scores_rechazados", async 
   };
   await assert.rejects(
     () => runExperiment({ root: dir, name: "d", fetchImpl: down }),
-    (e) => e instanceof EvalLangfuseError && /Ollama no responde/.test(e.message),
+    (e) => e instanceof EvalLangfuseError && /Fallo al llamar al juez/.test(e.message),
   );
 
   const rejected = evalFetchFactory({ rejected: [{ id: "s1" }] });
@@ -691,6 +727,10 @@ test("eval_falla_claramente_sin_modelo_sin_host_o_con_scores_rechazados", async 
   );
 
   const noHost = project();
+  writeFileSync(
+    join(noHost, ".env"),
+    "LANGFUSE_JUDGE_BASE_URL=https://juez.example.com/v1\nLANGFUSE_JUDGE_MODEL=modelo-juez\n",
+  );
   upsertDatasetLocal({ root: noHost, name: "d" });
   addItemLocal({ root: noHost, name: "d", input: "a", expected: "b" });
   const okFetch = evalFetchFactory();

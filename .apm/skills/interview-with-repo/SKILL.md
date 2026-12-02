@@ -13,4 +13,5 @@ description: "Entrevista en tandas de preguntas para afilar un cambio que vive e
 1. Haz las preguntas que necesites en cada tanda, cada una con su respuesta recomendada. Espera las respuestas antes de la tanda siguiente.
 2. Si la respuesta está en el repositorio, léelo y no preguntes eso.
 3. Cuando un término quede claro, dilo con las palabras del proyecto.
-4. Devuelve qué hay que hacer, cómo se comprueba y qué decisiones no están en el proyecto. Deja los términos y las decisiones en ese resumen, no en ficheros de glosario ni de decisión. El resumen único lo cierra `help-me-to-think` cuando ya no quede otra entrevista.
+4. Si el proyecto no tiene `docs/ARCHITECTURE.md` y la tarea lo hará crear, pregunta si es un solo dominio o varios subdominios con poco en común, con la respuesta recomendada «un solo dominio, solo por capa». No lo preguntes si el árbol, el framework o la petición ya lo responden. La respuesta va al resumen como decisión para `concept-developer`.
+5. Devuelve qué hay que hacer, cómo se comprueba y qué decisiones no están en el proyecto. Deja los términos y las decisiones en ese resumen, no en ficheros de glosario ni de decisión. El resumen único lo cierra `help-me-to-think` cuando ya no quede otra entrevista.
