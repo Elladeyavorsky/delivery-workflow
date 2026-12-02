@@ -81,6 +81,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 - Cómo se reconoce un módulo: una skill (carpeta con `SKILL.md`) o un agente (`.agent.md`).
 - API pública: el nombre de la skill o del agente y la CLI de su script.
 - Los módulos del monitoreo local son `setup-langfuse` (`detect` / `apply` / `reset` con `--drop-data`; `eval.mjs` con `upsert-dataset` / `add-item` / `run`) y `report-feedback` (`draft` / `ensure-label`). `apply` instala además un plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`; no es una skill. Sus reglas viven en los scripts, sin capa de dominio extraída.
+- Las skills `setup-sandbox` y `expand-sandbox` viven en `.apm/skills/`, con script en Servicios (`detect` / `apply`; expand admite alias `diagnose` / `allow`). Escriben la allowlist de red en la copia (`.claude/settings.local.json`, `.cursor/sandbox.json`, `.codex/config.toml`). Ligera.
 
 ### Framework
 
@@ -102,7 +103,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 
 ### Estilo de los casos de uso
 
-Funciones, ES modules y `run(argv)` donde ya existe (`setup-context7`, `setup-discord-notifications`, `issue-spec`).
+Funciones, ES modules y `run(argv)` donde ya existe (`setup-context7`, `setup-discord-notifications`, `issue-spec`, `setup-sandbox`, `expand-sandbox`).
 
 ### Errores de dominio
 

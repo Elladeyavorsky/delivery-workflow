@@ -1,0 +1,287 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync as renameSyncReal, rmSync as rmSyncReal, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as setupSandbox from "../.apm/skills/setup-sandbox/scripts/setup-sandbox.mjs";
+import { run as expandRun, KEYS } from "../.apm/skills/expand-sandbox/scripts/expand-sandbox.mjs";
+
+const { SetupSandboxError, assertInside, OUTSIDE_SESSION, writeAll, run } = setupSandbox;
+
+// git no lee la config global de quien ejecuta los tests: sus reglas de ignore cambiarían los resultados.
+const isolation = mkdtempSync(join(tmpdir(), "ss-git-"));
+writeFileSync(join(isolation, "gitconfig"), "");
+process.env.GIT_CONFIG_GLOBAL = join(isolation, "gitconfig");
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+process.env.XDG_CONFIG_HOME = isolation;
+
+const GITHUB_HOSTS = ["api.github.com", "github.com"];
+const CUT_EXPORTS = ["ALLOW_RULES", "ASK_RULES", "claudeLevel", "verifyChecks", "watchmanState"];
+
+function project({ tools = ["claude", "cursor"], origin = "https://github.com/acme/app.git", gitignore = "node_modules\n" } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "ss-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  if (origin) execFileSync("git", ["remote", "add", "origin", origin], { cwd: root });
+  for (const t of tools) mkdirSync(join(root, `.${t}`, "agents"), { recursive: true });
+  if (gitignore !== null) writeFileSync(join(root, ".gitignore"), gitignore);
+  mkdirSync(join(root, "_home"));
+  return root;
+}
+const homeOf = (root) => join(root, "_home");
+const read = (root, file) => readFileSync(join(root, file), "utf8");
+const json = (root, file) => JSON.parse(read(root, file));
+const write = (base, file, text) => {
+  mkdirSync(join(base, file, ".."), { recursive: true });
+  writeFileSync(join(base, file), text);
+};
+const envOf = (root, extra = {}) => ({ PATH: "", HOME: homeOf(root), ...extra });
+const exec = (root, args, extra = {}) => JSON.parse(run([...args, "--root", root], envOf(root, extra)));
+const expand = (root, args) => JSON.parse(expandRun([...args, "--root", root]));
+const fails = (root, args, code) => {
+  assert.throws(() => run([...args, "--root", root], envOf(root)), (e) => e instanceof SetupSandboxError && e.code === code);
+};
+const expandFails = (root, args, code) => {
+  assert.throws(() => expandRun([...args, "--root", root]), (e) => e instanceof SetupSandboxError && e.code === code);
+};
+const sameHosts = (actual, expected) => {
+  assert.deepEqual([...actual].sort(), [...expected].sort());
+  for (const d of actual) assert.ok(!String(d).includes("*"), d);
+};
+const tomlHosts = (text) => [...String(text).matchAll(/^\s*"([^"]+)"\s*=\s*"allow"\s*$/gm)].map((m) => m[1]);
+const originUrl = (root) => execFileSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" }).trim();
+
+test("detect y apply escriben solo la allowlist de las herramientas presentes", () => {
+  const both = project({ tools: ["claude", "cursor"] });
+  const d = exec(both, ["detect"]);
+  assert.deepEqual(d.files.map((f) => f.tool).sort(), ["claude", "cursor"]);
+  assert.deepEqual(d.files.map((f) => f.result), ["nuevo", "nuevo"]);
+  assert.ok(d.files.every((f) => f.diff.includes("+++ b/")));
+  assert.ok(!existsSync(join(both, ".claude/settings.local.json")), "detect no escribe");
+  assert.ok(!existsSync(join(both, ".cursor/sandbox.json")));
+  assert.ok(!existsSync(join(both, ".codex/config.toml")));
+  assert.match(d.applyCommand, /^node ".*setup-sandbox\.mjs" apply$/);
+  exec(both, ["apply"]);
+  sameHosts(json(both, ".claude/settings.local.json").sandbox.network.allowedDomains, GITHUB_HOSTS);
+  sameHosts(json(both, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+  assert.ok(!existsSync(join(both, ".codex/config.toml")));
+  assert.ok(!existsSync(join(both, ".claude/settings.json")), "no escribe el fichero compartido");
+
+  const onlyCursor = project({ tools: ["cursor"] });
+  assert.deepEqual(exec(onlyCursor, ["detect"]).files.map((f) => f.tool), ["cursor"]);
+  exec(onlyCursor, ["apply"]);
+  assert.ok(!existsSync(join(onlyCursor, ".claude/settings.local.json")));
+  sameHosts(json(onlyCursor, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+
+  const withCodex = project({ tools: ["claude", "cursor", "codex"] });
+  exec(withCodex, ["apply"]);
+  const toml = read(withCodex, ".codex/config.toml");
+  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+  assert.match(toml, /default_permissions = "github-net"/);
+  assert.match(toml, /network_proxy = true/);
+  assert.match(toml, /extends = ":workspace"/);
+  assert.ok(!toml.includes("sandbox_mode"));
+
+  write(both, ".claude/settings.local.json", JSON.stringify({ model: "x", sandbox: { network: { allowedDomains: ["x.com"] } } }));
+  exec(both, ["apply"]);
+  const merged = json(both, ".claude/settings.local.json");
+  assert.equal(merged.model, "x");
+  sameHosts(merged.sandbox.network.allowedDomains, ["x.com", ...GITHUB_HOSTS]);
+});
+
+test("apply dos veces da igual", () => {
+  const root = project({ tools: ["claude", "cursor", "codex"] });
+  exec(root, ["apply", "--gitignore"]);
+  const before = [read(root, ".claude/settings.local.json"), read(root, ".cursor/sandbox.json"), read(root, ".codex/config.toml"), read(root, ".gitignore")];
+  const again = exec(root, ["apply", "--gitignore"]);
+  assert.deepEqual(again.files.map((f) => f.result), ["igual", "igual", "igual"]);
+  assert.equal(again.gitignore.result, "sin cambios");
+  assert.deepEqual([read(root, ".claude/settings.local.json"), read(root, ".cursor/sandbox.json"), read(root, ".codex/config.toml"), read(root, ".gitignore")], before);
+  assert.deepEqual(exec(root, ["detect"]).files.map((f) => f.result), ["igual", "igual", "igual"]);
+});
+
+test("gitignore añade rutas y no saca un fichero versionado", () => {
+  const root = project();
+  const d = exec(root, ["detect"]);
+  assert.ok(d.gitignore.missing.includes(".claude/settings.local.json"));
+  assert.ok(d.gitignore.missing.includes(".cursor/sandbox.json"));
+  assert.ok(d.gitignore.diff.includes("+ .cursor/sandbox.json"));
+  exec(root, ["apply"]);
+  assert.equal(read(root, ".gitignore"), "node_modules\n", "sin --gitignore no cambia");
+  const withGi = exec(root, ["detect", "--gitignore"]);
+  assert.match(withGi.applyCommand, / --gitignore/);
+  exec(root, ["apply", "--gitignore"]);
+  const text = read(root, ".gitignore");
+  assert.equal(text.split("\n").filter((l) => l === ".cursor/sandbox.json").length, 1);
+  assert.equal(exec(root, ["detect"]).gitignore.missing.length, 0);
+  assert.equal(execFileSync("git", ["status", "--porcelain", "--", ".claude", ".cursor"], { cwd: root, encoding: "utf8" }), "");
+
+  const tracked = project({ gitignore: ".claude/settings.local.json\n.cursor/sandbox.json\n" });
+  write(tracked, ".cursor/sandbox.json", "{}\n");
+  execFileSync("git", ["add", "-f", ".cursor/sandbox.json"], { cwd: tracked });
+  const t = exec(tracked, ["detect"]);
+  assert.deepEqual(t.gitignore.missing, []);
+  assert.ok(t.gitignore.notes.some((n) => n.includes("ya está versionado")));
+});
+
+test("con origin GitLab los dominios son el host GitLab", () => {
+  const root = project({ origin: "https://gitlab.com/acme/app.git", tools: ["claude", "cursor", "codex"] });
+  exec(root, ["apply"]);
+  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, ["gitlab.com"]);
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, ["gitlab.com"]);
+  sameHosts(tomlHosts(read(root, ".codex/config.toml")), ["gitlab.com"]);
+  for (const text of [read(root, ".claude/settings.local.json"), read(root, ".cursor/sandbox.json"), read(root, ".codex/config.toml")]) {
+    assert.ok(!text.includes("github.com"));
+    assert.ok(!text.includes("api.github.com"));
+  }
+
+  const custom = project({ origin: "https://git.acme.test/g/app.git", tools: ["cursor"] });
+  exec(custom, ["apply"], { GIT_WORKFLOW_FORGE: "gitlab", GIT_WORKFLOW_FORGE_URL: "https://gitlab.acme.test" });
+  sameHosts(json(custom, ".cursor/sandbox.json").networkPolicy.allow, ["git.acme.test", "gitlab.acme.test"]);
+});
+
+test("expand fusiona un dominio en las herramientas presentes", () => {
+  const root = project({ tools: ["claude", "cursor", "codex"] });
+  exec(root, ["apply"]);
+  write(root, ".claude/settings.local.json", JSON.stringify({ model: "x", sandbox: { network: { allowedDomains: GITHUB_HOSTS } } }));
+  const d = expand(root, ["detect", "--domain", "registry.npmjs.org"]);
+  assert.equal(d.keys.claude, KEYS.domain.claude);
+  assert.equal(d.keys.cursor, KEYS.domain.cursor);
+  assert.equal(d.keys.codex, KEYS.domain.codex);
+  assert.equal(json(root, ".claude/settings.local.json").model, "x");
+  assert.match(d.applyCommand, /expand-sandbox\.mjs" apply --domain registry\.npmjs\.org\b/);
+  expand(root, ["apply", "--domain", "registry.npmjs.org"]);
+  const claude = json(root, ".claude/settings.local.json");
+  assert.equal(claude.model, "x");
+  sameHosts(claude.sandbox.network.allowedDomains, [...GITHUB_HOSTS, "registry.npmjs.org"]);
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, [...GITHUB_HOSTS, "registry.npmjs.org"]);
+  sameHosts(tomlHosts(read(root, ".codex/config.toml")), [...GITHUB_HOSTS, "registry.npmjs.org"]);
+});
+
+test("expand añade el socket en Claude y pasa origin SSH a HTTPS", () => {
+  const root = project({ origin: "git@github.com:acme/app.git", tools: ["claude", "cursor"] });
+  exec(root, ["apply"]);
+  const cursorBefore = read(root, ".cursor/sandbox.json");
+  const sock = join(root, ".claude", "agent.sock");
+  const d = expand(root, ["detect", "--unix-socket", sock]);
+  assert.equal(d.keys.claude, KEYS.socket.claude);
+  assert.ok(!("cursor" in d.keys));
+  expand(root, ["apply", "--unix-socket", sock]);
+  assert.deepEqual(json(root, ".claude/settings.local.json").sandbox.network.allowUnixSockets, [sock]);
+  assert.equal(read(root, ".cursor/sandbox.json"), cursorBefore, "Cursor no cambia con el socket");
+
+  const sshSecret = project({ origin: "ssh://git:SECRETO@github.com/acme/app.git", tools: ["cursor"] });
+  const shown = expandRun(["detect", "--origin-https", "--root", sshSecret]);
+  assert.ok(!shown.includes("SECRETO"));
+  const https = expand(sshSecret, ["apply", "--origin-https"]);
+  assert.equal(https.origin.result, "cambiado");
+  assert.equal(originUrl(sshSecret), "https://github.com/acme/app.git");
+  assert.ok(!JSON.stringify(https).includes("SECRETO"));
+
+  const secret = "https://x-access-token:SECRETO@github.com/acme/app.git";
+  const already = project({ origin: secret, tools: ["cursor"] });
+  const again = expand(already, ["apply", "--origin-https"]);
+  assert.ok(again.notes?.some((n) => n.includes("ya es HTTPS")) || again.origin.result === "sin cambios");
+  assert.equal(originUrl(already), secret);
+});
+
+test("sin agentes sale con error y no escribe", () => {
+  const root = project({ tools: [] });
+  fails(root, ["detect"], 3);
+  fails(root, ["apply"], 3);
+  expandFails(root, ["detect", "--domain", "example.com"], 3);
+  assert.ok(!existsSync(join(root, ".claude/settings.local.json")));
+  assert.ok(!existsSync(join(root, ".cursor/sandbox.json")));
+  assert.ok(!existsSync(join(root, ".codex/config.toml")));
+});
+
+test("JSON inválido no se toca", () => {
+  const root = project();
+  write(root, ".cursor/sandbox.json", "{");
+  fails(root, ["apply"], 3);
+  assert.equal(read(root, ".cursor/sandbox.json"), "{");
+  assert.ok(!existsSync(join(root, ".claude/settings.local.json")));
+
+  const toml = project({ tools: ["codex"] });
+  write(toml, ".codex/config.toml", '{"no":"toml"}');
+  expandFails(toml, ["apply", "--domain", "example.com"], 3);
+  assert.equal(read(toml, ".codex/config.toml"), '{"no":"toml"}');
+});
+
+test("ruta fuera del proyecto se rechaza", () => {
+  const root = project();
+  assert.throws(() => assertInside(root, join(root, "..", "x")), (e) => e instanceof SetupSandboxError && e.code === 1);
+  assert.throws(() => assertInside(root, join(root, "..", ".claude", "settings.json")), SetupSandboxError);
+  assertInside(root, join(root, ".claude", "settings.local.json"));
+  expandFails(root, ["apply", "--unix-socket", "/tmp/fuera.sock"], 1);
+  assert.ok(!existsSync(join(root, ".claude/settings.local.json")));
+});
+
+test("expand sin atribución no escribe", () => {
+  const root = project();
+  expandFails(root, ["detect", "--error", "falló algo sin host ni socket"], 3);
+  expandFails(root, ["apply", "--error", "falló algo sin host ni socket"], 3);
+  assert.ok(!existsSync(join(root, ".claude/settings.local.json")));
+  assert.ok(!existsSync(join(root, ".cursor/sandbox.json")));
+});
+
+test("apply no escribe modos restrictivos ni lee globales", () => {
+  for (const name of CUT_EXPORTS) assert.ok(!(name in setupSandbox), name);
+  const root = project({ origin: "git@github.com:acme/app.git", tools: ["claude", "cursor"] });
+  const home = homeOf(root);
+  write(home, ".claude/settings.json", JSON.stringify({ sandbox: { enabled: false } }));
+  write(home, ".cursor/sandbox.json", JSON.stringify({ networkPolicy: { default: "allow" } }));
+  const beforeHome = [read(home, ".claude/settings.json"), read(home, ".cursor/sandbox.json")];
+  const d = exec(root, ["detect"]);
+  assert.ok(!("globals" in d) || d.globals == null, "no lee configs globales para conflictos");
+  exec(root, ["apply"]);
+  assert.deepEqual([read(home, ".claude/settings.json"), read(home, ".cursor/sandbox.json")], beforeHome);
+  const claude = json(root, ".claude/settings.local.json");
+  const cursor = json(root, ".cursor/sandbox.json");
+  assert.ok(!("enabled" in (claude.sandbox ?? {})));
+  assert.ok(!("failIfUnavailable" in (claude.sandbox ?? {})));
+  assert.ok(!("permissions" in claude));
+  assert.ok(!("default" in (cursor.networkPolicy ?? {})));
+  assert.ok(!read(root, ".claude/settings.local.json").includes("failIfUnavailable"));
+  assert.equal(originUrl(root), "git@github.com:acme/app.git", "el arranque no cambia origin");
+  assert.ok(!d.applyCommand.includes("--origin-https"));
+  assert.ok(!d.applyCommand.includes("--watchman"));
+  assert.throws(() => run(["verify", "--root", root], envOf(root)), SetupSandboxError);
+});
+
+function failingFs(failOn) {
+  return {
+    writeFileSync,
+    mkdirSync,
+    rmSync: rmSyncReal,
+    renameSync: (from, to) => {
+      if (to.endsWith(failOn)) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: "EPERM" });
+      return renameSyncReal(from, to);
+    },
+  };
+}
+
+test("settings.local.json protegido pide la terminal", () => {
+  const root = project();
+  assert.throws(
+    () =>
+      writeAll(
+        root,
+        [
+          { file: ".claude/settings.local.json", path: join(root, ".claude/settings.local.json"), before: null, after: "{}\n" },
+          { file: ".cursor/sandbox.json", path: join(root, ".cursor/sandbox.json"), before: null, after: "{}\n" },
+        ],
+        failingFs("settings.local.json"),
+      ),
+    (e) => {
+      assert.equal(e.code, 5);
+      assert.match(e.message, /terminal/i);
+      assert.ok(e.message.includes(OUTSIDE_SESSION) || /fuera de la sesión/.test(e.message));
+      return true;
+    },
+  );
+  assert.ok(!existsSync(join(root, ".claude/settings.local.json")));
+  assert.ok(!existsSync(join(root, ".cursor/sandbox.json")));
+  const leftovers = ["", ".claude", ".cursor"].flatMap((dir) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)) : []).filter((f) => f.endsWith(".tmp")));
+  assert.deepEqual(leftovers, []);
+});

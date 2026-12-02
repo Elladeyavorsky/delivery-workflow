@@ -67,6 +67,8 @@ Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin public
 
 Haz commit de `apm.yml` y `apm.lock.yaml`. Las skills quedan en la carpeta que APM crea para tu agente. Con opencode, las skills van en `.agents/skills/`, los agentes en `.opencode/agents/` y APM escribe `opencode.json`.
 
+Tras instalar, `/setup-sandbox` deja la allowlist mínima de red en la copia, para Claude Code, Cursor y Codex si están instalados; `/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando. Ver [docs/SANDBOX.md](docs/SANDBOX.md). opencode no entra en esas skills.
+
 **Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
 
 ### El fichero `.env`
@@ -180,6 +182,7 @@ Tras instalar, estos pasos mejoran el resultado.
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
 - **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
 - **Monitoreo local con Langfuse (opcional):** `/setup-langfuse` para ver trazas privadas del ciclo y reportar feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
+- **Sandbox de red en la copia:** `/setup-sandbox` escribe la allowlist mínima (GitHub o el host GitLab) en `.claude/settings.local.json`, `.cursor/sandbox.json` y `.codex/config.toml` según las herramientas instaladas. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. `apply` de Claude va en la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
 - **Constitución del proyecto:** `/setup-constitution` genera `docs/CONSTITUTION.md`, `AGENTS.md` y, con Claude Code, `CLAUDE.md`, para que los agentes entiendan el proyecto sin leer todo el repositorio; lánzala antes de `/setup-compliance`. Ver [docs/PROJECT-CONSTITUTION.md](docs/PROJECT-CONSTITUTION.md).
 - **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Cuando el proyecto declara o activa Langfuse local, refleja el registro local de trazas en la DPIA y en la ficha del sistema, con su fuente. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
@@ -198,6 +201,7 @@ En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-conte
 - [docs/MAINTENANCE.md](docs/MAINTENANCE.md): cómo se prueba y se publica una versión.
 - [CHANGES.md](CHANGES.md): de dónde sale el paquete y qué cambia respecto al original.
 - [GLOSSARY.md](GLOSSARY.md): vocabulario del flujo.
+- [docs/SANDBOX.md](docs/SANDBOX.md): allowlist mínima de red en la copia y cómo ampliarla.
 - [docs/](docs/): el resto de la documentación.
 
 El paquete tiene licencia Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).

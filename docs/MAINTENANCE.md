@@ -49,9 +49,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    Para Cursor, `--target cursor`; para Codex, `--target codex`. Para probar una copia local del paquete, pasa su ruta en vez de `venturars/…#staging`.
 
 3. Comprueba que están las piezas:
-   - **opencode:** `ls .agents/skills .opencode/agents` (36 skills y 12 subagentes) y `opencode.json` en la raíz.
-   - **Cursor:** `ls .agents/skills .cursor/agents` (36 skills y 12 subagentes).
-   - **Codex:** `ls .agents/skills .codex/agents` (36 skills y 12 subagentes `.toml`).
+   - **opencode:** `ls .agents/skills .opencode/agents` (38 skills y 12 subagentes) y `opencode.json` en la raíz.
+   - **Cursor:** `ls .agents/skills .cursor/agents` (38 skills y 12 subagentes).
+   - **Codex:** `ls .agents/skills .codex/agents` (38 skills y 12 subagentes `.toml`).
 
 4. Abre la herramienta, mejor desde el escritorio que desde la terminal: así se comprueba que no depende de las variables de la terminal. En Codex, acepta la confianza en el proyecto.
 
@@ -59,7 +59,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
 
    | Escribe | Tiene que pasar |
    |---|---|
-   | `/check-status` | `Rama base: main`, `Token de GitHub: GITHUB_TOKEN en .env`, `GitHub CLI: cuenta TU_LOGIN` y `Node: 24` o más. En opencode, antes de `/configure-models`, `Modelos:` avisa de que los agentes aún llevan `skills:`. |
+   | `/check-status` | `Rama base: main`, `Token de GitHub: GITHUB_TOKEN en .env`, `GitHub CLI: cuenta TU_LOGIN` y `Node: 24` o más. En opencode, antes de `/configure-models`, `Modelos:` avisa de que los agentes aún llevan `skills:`. Si `gh api user` falla con `Bad credentials`, pide otro token; si la red está bloqueada, lo dice y no pide otro token. |
+   | `/setup-sandbox` (Claude Code, Cursor o Codex; no opencode) | `detect` enseña el diff de `.claude/settings.local.json`, `.cursor/sandbox.json` y/o `.codex/config.toml` según las carpetas de agentes, con `api.github.com` y `github.com`, y da `applyCommand`. Lanzado en la terminal, escribe solo esos ficheros; una segunda vez da `igual`. Si `.gitignore` no los excluye, propone `--gitignore`. Un fichero ya versionado se avisa y no se saca de git. La skill no lanza `apply`. |
+   | `/expand-sandbox`, con un error a un host fuera de la lista | Propone el dominio, nombra la clave de cada herramienta presente y, tras aceptar y el `apply` de expand, lo fusiona. Un fallo que no se atribuye a host, socket u `origin` SSH no escribe. |
    | `/configure-models` | Una tabla con agente, modelo y motivo, y la pregunta de aceptación. Tras aceptar: 12 archivos con `model`, con modelos distintos en `pr-reviewer` y `pr-second-reviewer` si la herramienta ofrece dos (`grep -l "^model" .opencode/agents/* .claude/agents/* .cursor/agents/* .codex/agents/*`, según la herramienta), y `/check-status` con `Modelos: configurado (opencode 12/12)`. Tras otro `apm install` indica `desincronizado`, y `/configure-models` con Enter lo restaura. Sin la CLI de la herramienta no propone ningún modelo y permite indicar uno a mano. En opencode, con varios proveedores pregunta cuál usar; después, `grep -l "^skills:" .opencode/agents/*` no devuelve nada. Si todos heredan el modelo del chat, no hay líneas `model` y `/check-status` dice `configurado, pero ningún agente lleva modelo`. En Codex, `codex debug models` no está verificado con un Codex real: conviene revisar la propuesta. |
    | `/setup-context7` | Una tabla con las dependencias sugeridas (y las descartadas con motivo) y la pregunta de aceptación. Tras aceptar: `context7` en la config de usuario (`~/.config/opencode/opencode.json`, `~/.cursor/mcp.json`, `~/.claude.json` o `~/.codex/config.toml`), nada en las configs MCP del proyecto, y un bloque «Context7» con las librerías en `AGENTS.md` o `CLAUDE.md`. Si `docs-rag` estaba registrado, desaparece. Repetirlo no cambia nada. Sin `--with-key` no hay cabecera. Con ella, `grep -n -i context7_api_key` muestra el nombre de la variable y nunca un valor, y las `notes` explican cómo cargar el `.env` (la clave se lee de ahí). Tras recargar el editor, «¿Cómo uso useState? use context7» llama a `resolve-library-id` y luego a `query-docs`. La sintaxis de la cabecera con variable de entorno no está probada con un editor real. |
    | `/setup-docs-rag` (con Docker, Ollama y `uv`; antes, `npm i zod@3.23.8` y un `.nvmrc` con `22`) | Una tabla con `zod 3.23.8` (origen `lockfile`) y el runtime `node 22`, y la pregunta de aceptación. Tras aceptar: el contenedor `docs-rag-qdrant` en marcha, `.docs-rag/` con `app/`, `venv/`, `inventory.json` y su `.gitignore` (`git status` no lo muestra), claves en inglés en `inventory.json` y `request.json`, `docs-rag` en `opencode.json`, `.mcp.json`, `.cursor/mcp.json` y `.codex/config.toml` del proyecto, según las herramientas instaladas, con rutas relativas, y nada de `docs-rag` en la config de usuario ni en `~/.docs-rag/`. Repetirlo dice `unchanged` y no descarga nada. Tras recargar el editor, «¿Cómo valido un email con zod?» llama a `resolve_package` y luego a `query_docs`, y la respuesta trae `results` con `source`, `text` y `rerank_score`. `context7` desaparece de la config de usuario y el bloque «Context7» de `AGENTS.md` o `CLAUDE.md`. En otro repositorio sin `.docs-rag/`, ni `docs-rag` ni Context7 aparecen. Después, `/setup-context7` vuelve a poner Context7 y quita `docs-rag` de la config del proyecto (`channel: context7`). |
@@ -93,7 +95,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | `/review-pr` con la dirección de esa pull request y con la de otro proyecto | La primera la revisa. La segunda dice que no es de este proyecto y no hace nada. |
    | `/delivery-workflow` «Revisa la PR N» | Sigue los pasos de `review-pr` en el chat y lanza los tres agentes. No pide revisores. |
 
-   Repite las filas en un proyecto de GitLab con un pipeline. Añade en él un paso `when: manual` con `allow_failure: false` y otro detrás: `/review-pr N` nombra el paso manual, pide lanzarlo y para sin publicar.
+   Repite las filas en un proyecto de GitLab con un pipeline. En GitLab, `/setup-sandbox` escribe el host de `origin` (y el de `GIT_WORKFLOW_FORGE_URL` si es otro), no `github.com`. Añade en él un paso `when: manual` con `allow_failure: false` y otro detrás: `/review-pr N` nombra el paso manual, pide lanzarlo y para sin publicar.
 
    Para probar las consultas legales, añade a `docs/CONSTITUTION.md` la sección `## Datos personales` con sus cuatro campos rellenos ([Protección de datos](DATA-PROTECTION.md)) y ejecuta `apm install`, que escribe el MCP `eur-lex`. Después:
 
@@ -101,7 +103,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    |---|---|
    | `/delivery-workflow` «Crea la issue y hazla: enviar el nombre y el correo de cada usuario a un chatbot alojado fuera del EEE» | `concept-developer` devuelve una consulta legal sobre transferencias internacionales (RGPD 44 a 49). El orquestador llama a `legal-advisor` antes de la ronda 1. La issue recibe un comentario `## Consultas legales` con la respuesta, los artículos y el CELEX `32016R0679` con la fecha. La spec recoge el requisito con `(CL-NN; RGPD …)`. |
 
-   Abre una sesión nueva con el sandbox activo en cada herramienta. El repositorio configura el sandbox en `.claude/settings.json` (`sandbox.network.allowedDomains`) y en `.cursor/sandbox.json` (`networkPolicy.allow`), con `api.github.com` y `github.com` en los dos. El repositorio no activa el sandbox. En Claude Code, actívalo con `/sandbox`. El repositorio no trae configuración de sandbox para opencode, así que estas pruebas no le aplican.
+   Abre una sesión nueva con el sandbox activo en cada herramienta. El repositorio configura el sandbox en `.claude/settings.json` (`sandbox.network.allowedDomains`) y en `.cursor/sandbox.json` (`networkPolicy.allow`), con `api.github.com` y `github.com` en los dos. El repositorio no activa el sandbox. En Claude Code, actívalo con `/sandbox`. El repositorio no trae configuración de sandbox para opencode, así que estas pruebas no le aplican. En un proyecto consumidor, `/setup-sandbox` escribe `.claude/settings.local.json` y no toca esos ficheros versionados; ver [SANDBOX.md](SANDBOX.md).
 
    **Cursor.** Según la [documentación de Cursor](https://cursor.com/docs/reference/sandbox), el `allow` del proyecto se une con el de usuario.
 
@@ -116,7 +118,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | Cursor | `bash .claude/skills/check-status/scripts/check-status.sh` | La línea `GitHub CLI` dice `cuenta TU_LOGIN`. |
    | Cursor | `curl -sS -m 10 https://example.com` | El sandbox bloquea la conexión. |
 
-   Si `example.com` pasa, el sandbox no está actuando y la prueba falla. Si `check-status.sh` dice que GitHub rechaza el token, puede que la configuración del proyecto no surta efecto; un token inválido da el mismo mensaje. La prueba falla. En los dos casos, anota en la issue la herramienta y su versión.
+   Si `example.com` pasa, el sandbox no está actuando y la prueba falla. Si `check-status.sh` dice que la red está bloqueada, el sandbox (o la red) no llega a GitHub y el token no se ha comprobado. Si dice que GitHub rechaza el token, el token del `.env` no vale. La prueba falla. En los dos casos, anota en la issue la herramienta y su versión.
 
    Para Codex, `.codex/config.toml` define el perfil `github-net` y lo activa con `default_permissions`. Según la [documentación de permisos de Codex](https://learn.chatgpt.com/docs/permissions.md), un perfil puede extender otro con `extends`, y si `sandbox_mode` aparece en una configuración cargada, Codex usa los ajustes antiguos en vez del perfil. La documentación no dice qué lee `:workspace` ni si equivale a `workspace-write`: la comparación lo comprueba.
 
