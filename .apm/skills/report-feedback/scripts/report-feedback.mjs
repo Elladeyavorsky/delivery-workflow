@@ -25,7 +25,10 @@ export const FEEDBACK_LABEL_DESCRIPTION = "Feedback del paquete desde Langfuse l
 export const MAX_URL_BYTES = 8000;
 export const NEW_ISSUE_BASE = `https://github.com/${FEEDBACK_REPO}/issues/new`;
 export const HEALTH_PATH = "/api/public/health";
-export const TRACES_PATH = "/api/public/traces";
+// Langfuse v4 events_only: no legacy `/api/public/traces`.
+export const TRACES_PATH = "/api/public/v2/observations";
+export const LEGACY_TRACES_PATH = "/api/public/traces";
+export const OBSERVATION_FIELDS = "core,basic,time,io,metadata,model,usage,metrics,trace_context";
 export const DEFAULT_TRACE_LIMIT = 20;
 
 export const USAGE = [
@@ -187,9 +190,12 @@ export async function assertLangfuseUp(config, { fetchImpl = globalThis.fetch } 
   const traces = await langfuseFetch(TRACES_PATH, {
     ...config,
     fetchImpl,
-    query: { limit: 1, page: 1 },
+    query: { limit: 1, fields: OBSERVATION_FIELDS },
   });
-  if (traces.ok) return { endpoint: "traces", status: traces.status };
+  if (traces.ok) return { endpoint: "observations", status: traces.status };
+  // Langfuse v3 no tiene v2 observations; compatibilidad con instancias antiguas.
+  const legacy = await langfuseFetch(LEGACY_TRACES_PATH, { ...config, fetchImpl, query: { limit: 1, page: 1 } });
+  if (legacy.ok) return { endpoint: "traces", status: legacy.status };
   throw new ReportFeedbackError(
     `Langfuse no está arriba o rechaza la API (HTTP ${health.status}/${traces.status}). No se inventa el borrador. Arranca con setup-langfuse apply y revisa LANGFUSE_*.`,
     1,
@@ -223,9 +229,45 @@ function metaOf(trace) {
     subagent: pick("subagent"),
     model: Array.isArray(model) ? model[0] ?? null : model,
     huella: pick("huella"),
-    traceId: trace?.id ?? null,
-    name: trace?.name ?? null,
+    traceId: trace?.id ?? trace?.traceId ?? null,
+    name: trace?.name ?? trace?.traceName ?? null,
   };
+}
+
+export function tracesFromObservations(observations) {
+  const byTrace = new Map();
+  for (const obs of Array.isArray(observations) ? observations : []) {
+    const traceId = obs?.traceId ?? obs?.id ?? null;
+    if (!traceId) continue;
+    if (Array.isArray(obs.observations)) {
+      byTrace.set(traceId, { id: traceId, traceId, name: obs.name ?? null, traceName: obs.traceName ?? obs.name ?? null, timestamp: obs.timestamp ?? obs.startTime ?? null, metadata: obs.metadata ?? {}, observations: obs.observations, input: obs.input ?? null, output: obs.output ?? null, ...obs, id: traceId, traceId });
+      continue;
+    }
+    if (!byTrace.has(traceId)) {
+      byTrace.set(traceId, {
+        id: traceId,
+        traceId,
+        name: obs?.traceName ?? obs?.name ?? null,
+        traceName: obs?.traceName ?? obs?.name ?? null,
+        timestamp: obs?.startTime ?? null,
+        metadata: obs?.metadata ?? {},
+        observations: [],
+        input: null,
+        output: null,
+      });
+    }
+    const trace = byTrace.get(traceId);
+    trace.observations.push(obs);
+    if (obs?.isRootObservation || !trace.input) trace.input = obs?.input ?? trace.input;
+    if (obs?.isRootObservation || !trace.output) trace.output = obs?.output ?? trace.output;
+    if (obs?.isRootObservation) {
+      trace.input = obs.input ?? trace.input;
+      trace.output = obs.output ?? trace.output;
+      trace.metadata = { ...trace.metadata, ...(obs.metadata ?? {}) };
+      trace.name = obs.traceName ?? obs.name ?? trace.name;
+    }
+  }
+  return [...byTrace.values()].sort((a, b) => String(b.timestamp ?? "").localeCompare(String(a.timestamp ?? "")));
 }
 
 /**
@@ -234,7 +276,7 @@ function metaOf(trace) {
 export function selectTrace(traces, traceId = null) {
   const list = Array.isArray(traces) ? traces : [];
   if (traceId) {
-    const found = list.find((t) => t?.id === traceId);
+    const found = list.find((t) => t?.id === traceId || t?.traceId === traceId);
     if (!found) throw new ReportFeedbackError(`No hay traza con id ${traceId} en Langfuse local.`, 1);
     return found;
   }
@@ -491,31 +533,31 @@ export async function draftFeedback(opts, deps = {}) {
 
   let trace;
   if (opts.traceId) {
-    const one = await langfuseFetch(`${TRACES_PATH}/${encodeURIComponent(opts.traceId)}`, {
+    const one = await langfuseFetch(TRACES_PATH, {
       ...config,
       fetchImpl,
+      query: { traceId: opts.traceId, fields: OBSERVATION_FIELDS, limit: 1000 },
     });
-    if (!one.ok || !one.body) {
-      throw new ReportFeedbackError(
-        `No se pudo leer la traza ${opts.traceId} (HTTP ${one.status}).`,
-        1,
-      );
+    let data = Array.isArray(one.body?.data) ? one.body.data : Array.isArray(one.body) ? one.body : [];
+    if (!one.ok || data.length === 0) {
+      const legacy = await langfuseFetch(`${LEGACY_TRACES_PATH}/${encodeURIComponent(opts.traceId)}`, { ...config, fetchImpl });
+      if (legacy.ok && legacy.body) data = [legacy.body];
     }
-    trace = one.body;
+    if (!one.ok && data.length === 0) throw new ReportFeedbackError(`No se pudo leer la traza ${opts.traceId} (HTTP ${one.status}).`, 1);
+    trace = selectTrace(tracesFromObservations(data), opts.traceId);
   } else {
     const listed = await langfuseFetch(TRACES_PATH, {
       ...config,
       fetchImpl,
-      query: { limit: opts.limit, page: 1 },
+      query: { limit: Math.max(opts.limit * 20, 100), fields: OBSERVATION_FIELDS },
     });
-    if (!listed.ok) {
-      throw new ReportFeedbackError(
-        `Langfuse rechazó el listado de trazas (HTTP ${listed.status}). No se inventa el borrador.`,
-        1,
-      );
+    let data = listed.ok ? (Array.isArray(listed.body?.data) ? listed.body.data : Array.isArray(listed.body) ? listed.body : []) : [];
+    if (!listed.ok || data.length === 0) {
+      const legacy = await langfuseFetch(LEGACY_TRACES_PATH, { ...config, fetchImpl, query: { limit: opts.limit, page: 1 } });
+      if (legacy.ok) data = Array.isArray(legacy.body?.data) ? legacy.body.data : Array.isArray(legacy.body) ? legacy.body : [];
     }
-    const data = Array.isArray(listed.body?.data) ? listed.body.data : Array.isArray(listed.body) ? listed.body : [];
-    trace = selectTrace(data, null);
+    if (!listed.ok && data.length === 0) throw new ReportFeedbackError(`Langfuse rechazó el listado de trazas (HTTP ${listed.status}). No se inventa el borrador.`, 1);
+    trace = selectTrace(tracesFromObservations(data).slice(0, opts.limit), null);
   }
 
   const meta = metaOf(trace);

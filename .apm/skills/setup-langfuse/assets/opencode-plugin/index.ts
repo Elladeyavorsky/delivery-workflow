@@ -1,6 +1,6 @@
-// Plugin OpenCode: id delivery-workflow.langfuse (API V2 Plugin.define cuando el runtime lo aporta).
-// Subagentes = sesiones hijas (parentID); no inventar SubagentStart/Stop (CB-03).
+// Plugin OpenCode V2: eventos `event.data`, spans completos y correlación de sesión/subagente.
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,42 +8,149 @@ export const id = "delivery-workflow.langfuse";
 
 const EVENT_TYPES = [
   "session.created",
+  "session.agent.selected",
+  "session.model.selected",
   "session.inbox.enqueued",
-  "session.step.ended",
-  "session.step.failed",
+  "session.execution.started",
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
+  "session.step.started",
+  "session.step.first-token",
+  "session.step.streamed",
+  "session.step.ended",
+  "session.step.failed",
+  "session.text.ended",
+  "session.reasoning.ended",
+  "session.tool.called",
+  "session.tool.success",
+  "session.tool.failed",
+  "session.usage.updated",
+  "session.usage.recorded",
 ] as const;
+
+type JsonRecord = Record<string, unknown>;
+type ModelRef = { id?: string; providerID?: string; variant?: string } | string;
+type TokenUsage = { input?: number; output?: number; reasoning?: number; cache?: { read?: number; write?: number } };
 
 type PluginCtx = {
   location?: { directory?: string };
   event?: {
-    subscribe: (opts: {
-      types?: string[];
-      signal?: AbortSignal;
-    }) => AsyncIterable<{ type: string; properties?: Record<string, unknown> }>;
+    subscribe: (opts: { types?: string[]; signal?: AbortSignal }) => AsyncIterable<{ type?: string; properties?: JsonRecord; data?: JsonRecord; created?: number }>;
   };
 };
+
+type SessionState = {
+  sessionID: string;
+  parentID: string | null;
+  agent: string | null;
+  model: string | null;
+  modelParameters?: unknown;
+  traceId: string;
+  sessionSpanId: string;
+  executionSpanId?: string;
+  executionStarted?: number;
+  lastPrompt?: unknown;
+  lastOutput?: unknown;
+  traceName?: string;
+};
+
+type StepState = {
+  assistantMessageID: string;
+  sessionID: string;
+  agent: string | null;
+  model: string | null;
+  modelParameters?: unknown;
+  started?: number;
+  eventCreated?: number;
+  spanId: string;
+  parentSpanId?: string;
+  traceId: string;
+  completionStartTime?: number;
+};
+
+type ToolState = { started?: number; input?: unknown; name?: string; toolCallId?: string; spanId: string; parentSpanId?: string; traceId: string };
+
+const sessionState = new Map<string, SessionState>();
+const stepState = new Map<string, StepState>();
+const toolState = new Map<string, ToolState>();
+
+function hexId(bytes: number): string {
+  return randomBytes(bytes).toString("hex");
+}
+
+function nowMs(): number {
+  return Date.now();
+}
+
+function msToNano(value: number | null | undefined): string | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? String(Math.trunc(value) * 1_000_000) : undefined;
+}
+
+function modelName(modelRef: ModelRef | undefined | null): string | null {
+  if (!modelRef) return null;
+  if (typeof modelRef === "string") return modelRef;
+  if (!modelRef.id) return null;
+  const provider = modelRef.providerID ? `${modelRef.providerID}/` : "";
+  const variant = modelRef.variant ? `#${modelRef.variant}` : "";
+  return `${provider}${modelRef.id}${variant}`;
+}
+
+function eventProps(event: { type?: string; properties?: JsonRecord; data?: JsonRecord; created?: number } | JsonRecord): JsonRecord {
+  if (!event || typeof event !== "object") return {};
+  if (event.data && typeof event.data === "object") return event.data;
+  if ((event as { properties?: JsonRecord }).properties && typeof (event as { properties?: JsonRecord }).properties === "object") return (event as { properties?: JsonRecord }).properties!;
+  return event as JsonRecord;
+}
+
+function sessionIdFrom(props: JsonRecord): string {
+  return String(props.sessionID ?? props.sessionId ?? props.session_id ?? "");
+}
+
+function eventCreatedMs(event: { created?: number } | JsonRecord, props: JsonRecord): number | null {
+  const created = (event as { created?: number }).created ?? props.created ?? props.eventCreated ?? props.started;
+  return typeof created === "number" && Number.isFinite(created) ? created : null;
+}
+
+function ensureSession(props: JsonRecord): SessionState | null {
+  const sessionID = sessionIdFrom(props);
+  if (!sessionID) return null;
+  let state = sessionState.get(sessionID);
+  if (!state) {
+    const parentID = props.parentID ? String(props.parentID) : null;
+    const parent = parentID ? sessionState.get(parentID) : null;
+    state = {
+      sessionID,
+      parentID,
+      agent: props.agent ? String(props.agent) : null,
+      model: modelName(props.model as ModelRef | undefined),
+      modelParameters: props.modelParameters ?? null,
+      traceId: parent?.traceId ?? hexId(16),
+      sessionSpanId: hexId(8),
+      traceName: props.title ? String(props.title) : undefined,
+    };
+    sessionState.set(sessionID, state);
+  }
+  if (props.parentID) state.parentID = String(props.parentID);
+  if (props.agent) state.agent = String(props.agent);
+  const model = modelName(props.model as ModelRef | undefined);
+  if (model) state.model = model;
+  if (props.modelParameters) state.modelParameters = props.modelParameters;
+  return state;
+}
 
 function findSendScript(root: string): string | null {
   const candidates = [
     join(root, ".agents/skills/setup-langfuse/scripts/telemetry/send.mjs"),
     join(root, ".claude/skills/setup-langfuse/scripts/telemetry/send.mjs"),
   ];
-  for (const path of candidates) {
-    if (existsSync(path)) return path;
-  }
+  for (const path of candidates) if (existsSync(path)) return path;
   return null;
 }
 
 function fireAndForget(script: string, payload: Record<string, unknown>, cwd: string) {
   try {
-    const child = spawn(process.execPath, [script], {
-      cwd,
-      stdio: ["pipe", "ignore", "ignore"],
-      env: process.env,
-    });
+    const child = spawn(process.execPath, [script], { cwd, stdio: ["pipe", "ignore", "ignore"], env: process.env });
     child.stdin?.end(`${JSON.stringify(payload)}\n`);
     child.on("error", () => {});
   } catch {
@@ -52,57 +159,251 @@ function fireAndForget(script: string, payload: Record<string, unknown>, cwd: st
 }
 
 export function mapOpenCodeEvent(
-  event: { type?: string; properties?: Record<string, unknown> } | Record<string, unknown>,
+  event: { type?: string; properties?: Record<string, unknown>; data?: Record<string, unknown>; created?: number } | Record<string, unknown>,
+  options: { emit?: boolean } = {},
 ) {
   const type = String((event as { type?: string }).type ?? "");
-  const props =
-    ((event as { properties?: Record<string, unknown> }).properties as Record<string, unknown> | undefined) ??
-    (event as Record<string, unknown>);
+  const props = eventProps(event);
+  const sessionID = sessionIdFrom(props);
+  const session = ensureSession(props);
+  const parentID = props.parentID ? String(props.parentID) : session?.parentID ?? null;
+  const agent = props.agent ? String(props.agent) : session?.agent ?? null;
+  const model = modelName(props.model as ModelRef | undefined) ?? session?.model ?? null;
+  const eventCreated = eventCreatedMs(event as { created?: number }, props) ?? nowMs();
+  const assistantMessageID = props.assistantMessageID ? String(props.assistantMessageID) : null;
 
-  const sessionId = String(props.sessionID ?? props.sessionId ?? "");
-  const parentID = props.parentID ? String(props.parentID) : null;
-  const agent = props.agent ? String(props.agent) : null;
-  const modelRef = props.model as { id?: string; providerID?: string } | string | undefined;
-  const model =
-    typeof modelRef === "string"
-      ? modelRef
-      : modelRef?.id
-        ? modelRef.providerID
-          ? `${modelRef.providerID}/${modelRef.id}`
-          : modelRef.id
-        : null;
-
-  const base: Record<string, unknown> = {
+  const base = {
     tool: "opencode",
     harnessEvent: type,
-    sessionId: sessionId || null,
+    sessionId: sessionID || null,
+    sessionID: sessionID || null,
+    sessionParentId: parentID,
     parentSpanKey: parentID,
-    subagent: parentID ? agent || parentID : agent,
+    subagent: agent,
+    agent,
+    orchestrator: parentID ? "opencode" : null,
     model,
+    modelParameters: props.modelParameters ?? session?.modelParameters ?? null,
+    traceId: session?.traceId ?? null,
+    eventCreated,
+    created: eventCreated,
+    eventId: props.id ? String(props.id) : null,
+    assistantMessageID,
+    observationType: "event",
+    name: type,
+    traceName: session?.traceName ?? `opencode/${sessionID || "session"}`,
   };
 
-  if (type === "session.created" && parentID) {
-    base.subagent = agent || parentID;
+  // Eventos de actualización no se reenvían como spans incompletos; se usan para correlación.
+  if (
+    type === "session.agent.selected" ||
+    type === "session.model.selected" ||
+    type === "session.execution.started" ||
+    type === "session.step.started" ||
+    type === "session.step.first-token" ||
+    type === "session.step.streamed" ||
+    type === "session.text.started" ||
+    type === "session.reasoning.started" ||
+    type === "session.tool.called" ||
+    type === "session.tool.input.started" ||
+    type === "session.tool.input.ended"
+  ) {
+    if (type === "session.execution.started" && session) {
+      session.executionSpanId = hexId(8);
+      session.executionStarted = eventCreated;
+    }
+    if (type === "session.step.started" && assistantMessageID && session) {
+      const key = `${sessionID}:${assistantMessageID}`;
+      const parentSpanId = session.executionSpanId ?? session.sessionSpanId;
+      const spanId = hexId(8);
+      stepState.set(key, {
+        assistantMessageID,
+        sessionID,
+        agent,
+        model,
+        modelParameters: base.modelParameters,
+        started: typeof props.started === "number" ? props.started : eventCreated,
+        eventCreated,
+        spanId,
+        parentSpanId,
+        traceId: session.traceId,
+      });
+    }
+    if (type === "session.step.first-token" && assistantMessageID) {
+      const key = `${sessionID}:${assistantMessageID}`;
+      const st = stepState.get(key);
+      if (st) st.completionStartTime = eventCreated;
+    }
+    if (type === "session.tool.called" && props.id && session) {
+      const toolCallId = String(props.id);
+      toolState.set(toolCallId, {
+        started: eventCreated,
+        input: props.input ?? null,
+        name: props.name ? String(props.name) : undefined,
+        toolCallId,
+        spanId: hexId(8),
+        parentSpanId: session.executionSpanId ?? session.sessionSpanId,
+        traceId: session.traceId,
+      });
+    }
+    // Para compatibilidad, devuelve el mapa pero no lo emite.
+    return { ...base, observationType: "event", output: null, input: props.input ?? null };
+  }
+
+  if (type === "session.created") {
+    const s = ensureSession(props);
+    return {
+      ...base,
+      observationType: "event",
+      spanId: s?.sessionSpanId ?? null,
+      parentSpanId: parentID ? sessionState.get(parentID)?.sessionSpanId ?? null : null,
+      started: eventCreated,
+      endTimeUnixNano: msToNano(eventCreated),
+      startTimeUnixNano: msToNano(eventCreated),
+    };
   }
 
   if (type === "session.inbox.enqueued") {
-    const text =
-      (props.item as { text?: string } | undefined)?.text ??
-      (props.message as { text?: string } | undefined)?.text ??
-      props.text ??
-      "";
-    base.promptText = typeof text === "string" ? text : "";
+    const item = (props.item as { text?: string } | undefined) ?? (props.message as { text?: string } | undefined);
+    const text = item?.text ?? props.text ?? "";
+    if (session) session.lastPrompt = text;
+    return {
+      ...base,
+      observationType: "event",
+      input: text,
+      promptText: typeof text === "string" ? text : "",
+      spanId: hexId(8),
+      parentSpanId: session?.sessionSpanId ?? null,
+      startTimeUnixNano: msToNano(eventCreated),
+      endTimeUnixNano: msToNano(eventCreated),
+    };
+  }
+
+  if (type === "session.text.ended" || type === "session.reasoning.ended") {
+    const text = props.text ? String(props.text) : null;
+    if (session && type === "session.text.ended") session.lastOutput = text;
+    return {
+      ...base,
+      observationType: "event",
+      output: text,
+      spanId: hexId(8),
+      parentSpanId: session?.executionSpanId ?? session?.sessionSpanId ?? null,
+      startTimeUnixNano: msToNano(eventCreated),
+      endTimeUnixNano: msToNano(eventCreated),
+    };
   }
 
   if (type === "session.step.ended" || type === "session.step.failed") {
-    const tokens = props.tokens as { input?: number; output?: number } | undefined;
-    base.inputTokens = tokens?.input ?? null;
-    base.outputTokens = tokens?.output ?? null;
-    if (type === "session.step.failed") base.error = props.error ?? "step.failed";
+    const key = `${sessionID}:${assistantMessageID ?? ""}`;
+    const st = assistantMessageID ? stepState.get(key) : null;
+    const tokens = props.tokens as TokenUsage | undefined;
+    const native = props.native && typeof props.native === "object" ? (props.native as JsonRecord) : {};
+    const nativeInput = native.input ?? (native as { messages?: unknown }).messages ?? null;
+    const nativeOutput = native.output ?? (native as { response?: unknown }).response ?? null;
+    const output = nativeOutput ?? props.output ?? session?.lastOutput ?? null;
+    const input = nativeInput ?? props.input ?? session?.lastPrompt ?? null;
+    const started = st?.started ?? eventCreated;
+    const spanId = st?.spanId ?? hexId(8);
+    const parentSpanId = st?.parentSpanId ?? session?.executionSpanId ?? session?.sessionSpanId ?? null;
+    const traceId = st?.traceId ?? session?.traceId ?? null;
+    if (assistantMessageID) stepState.delete(key);
+
+    return {
+      ...base,
+      observationType: "GENERATION",
+      name: `opencode/${type}`,
+      input,
+      output,
+      spanId,
+      parentSpanId,
+      traceId,
+      started,
+      eventCreated,
+      startTimeUnixNano: msToNano(started),
+      endTimeUnixNano: msToNano(eventCreated),
+      completionStartTime: st?.completionStartTime ? new Date(st.completionStartTime).toISOString() : null,
+      timeToFirstTokenMs: st?.completionStartTime ? st.completionStartTime - started : null,
+      model: modelName(props.model as ModelRef | undefined) ?? st?.model ?? model,
+      agent: st?.agent ?? agent,
+      subagent: st?.agent ?? agent,
+      modelParameters: st?.modelParameters ?? base.modelParameters,
+      inputTokens: typeof tokens?.input === "number" ? tokens.input : null,
+      outputTokens: typeof tokens?.output === "number" ? tokens.output : null,
+      reasoningTokens: typeof tokens?.reasoning === "number" ? tokens.reasoning : null,
+      cacheReadTokens: typeof tokens?.cache?.read === "number" ? tokens.cache.read : null,
+      cacheWriteTokens: typeof tokens?.cache?.write === "number" ? tokens.cache.write : null,
+      cost: typeof props.cost === "number" ? props.cost : null,
+      error: type === "session.step.failed" ? props.error ?? "step.failed" : null,
+    };
   }
 
-  if (type === "session.execution.failed" || type === "session.execution.interrupted") {
-    base.error = type;
+  if (type === "session.tool.success" || type === "session.tool.failed") {
+    const toolCallId = props.id ? String(props.id) : null;
+    const ts = toolCallId ? toolState.get(toolCallId) : null;
+    const started = ts?.started ?? eventCreated;
+    const output = type === "session.tool.success" ? props.content ?? null : props.content ?? props.error ?? null;
+    const name = props.name ? String(props.name) : ts?.name ?? null;
+    if (toolCallId) toolState.delete(toolCallId);
+    return {
+      ...base,
+      observationType: "TOOL",
+      name: `opencode/${name ?? type}`,
+      toolName: name,
+      toolCallId,
+      input: ts?.input ?? props.input ?? null,
+      output,
+      spanId: ts?.spanId ?? hexId(8),
+      parentSpanId: ts?.parentSpanId ?? session?.executionSpanId ?? session?.sessionSpanId ?? null,
+      traceId: ts?.traceId ?? session?.traceId ?? null,
+      started,
+      eventCreated,
+      startTimeUnixNano: msToNano(started),
+      endTimeUnixNano: msToNano(eventCreated),
+      error: type === "session.tool.failed" ? props.error ?? "tool.failed" : null,
+    };
+  }
+
+  if (type === "session.usage.updated" || type === "session.usage.recorded") {
+    const tokens = props.tokens as TokenUsage | undefined;
+    return {
+      ...base,
+      observationType: "event",
+      inputTokens: typeof tokens?.input === "number" ? tokens.input : null,
+      outputTokens: typeof tokens?.output === "number" ? tokens.output : null,
+      reasoningTokens: typeof tokens?.reasoning === "number" ? tokens.reasoning : null,
+      cacheReadTokens: typeof tokens?.cache?.read === "number" ? tokens.cache.read : null,
+      cacheWriteTokens: typeof tokens?.cache?.write === "number" ? tokens.cache.write : null,
+      cost: typeof props.cost === "number" ? props.cost : null,
+      spanId: hexId(8),
+      parentSpanId: session?.executionSpanId ?? session?.sessionSpanId ?? null,
+      startTimeUnixNano: msToNano(eventCreated),
+      endTimeUnixNano: msToNano(eventCreated),
+    };
+  }
+
+  if (type === "session.execution.succeeded" || type === "session.execution.failed" || type === "session.execution.interrupted") {
+    const started = session?.executionStarted ?? eventCreated;
+    const spanId = session?.executionSpanId ?? hexId(8);
+    const parentSpanId = session?.parentID ? sessionState.get(session.parentID)?.sessionSpanId ?? null : null;
+    const result = {
+      ...base,
+      observationType: "AGENT",
+      name: `opencode/${type}`,
+      input: session?.lastPrompt ?? null,
+      output: type === "session.execution.succeeded" ? session?.lastOutput ?? null : null,
+      spanId,
+      parentSpanId,
+      started,
+      eventCreated,
+      startTimeUnixNano: msToNano(started),
+      endTimeUnixNano: msToNano(eventCreated),
+      error: type === "session.execution.succeeded" ? null : props.error ?? type,
+    };
+    if (session) {
+      session.executionSpanId = undefined;
+      session.executionStarted = undefined;
+    }
+    return result;
   }
 
   return base;
@@ -111,19 +412,41 @@ export function mapOpenCodeEvent(
 export async function setup(ctx: PluginCtx = {}) {
   const root = ctx.location?.directory || process.cwd();
   const script = findSendScript(root);
-  if (!script || !ctx.event?.subscribe) {
-    return () => {};
-  }
+  if (!script || !ctx.event?.subscribe) return () => {};
 
   const controller = new AbortController();
   void (async () => {
     try {
-      for await (const event of ctx.event!.subscribe({
-        types: [...EVENT_TYPES],
-        signal: controller.signal,
-      })) {
+      for await (const event of ctx.event!.subscribe({ types: [...EVENT_TYPES], signal: controller.signal })) {
         try {
-          fireAndForget(script, mapOpenCodeEvent(event), root);
+          const props = eventProps(event);
+          const type = String(event.type ?? "");
+          const mapped = mapOpenCodeEvent(event);
+
+          // No emitir eventos de actualización ni spans incompletos.
+          if (
+            type === "session.agent.selected" ||
+            type === "session.model.selected" ||
+            type === "session.execution.started" ||
+            type === "session.step.started" ||
+            type === "session.step.first-token" ||
+            type === "session.step.streamed" ||
+            type === "session.text.started" ||
+            type === "session.reasoning.started" ||
+            type === "session.tool.called" ||
+            type === "session.tool.input.started" ||
+            type === "session.tool.input.ended"
+          ) {
+            continue;
+          }
+
+          // `session.created` sirve para correlación; no se emite span incompleto.
+          if (type === "session.created") continue;
+
+          // `session.step.started` no se emite.
+          if (type === "session.step.started") continue;
+
+          fireAndForget(script, mapped as Record<string, unknown>, root);
         } catch {
           /* evento individual */
         }

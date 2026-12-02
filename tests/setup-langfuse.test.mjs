@@ -155,11 +155,11 @@ test("el diseño documenta límites CB-03, Cursor sin tokens y OpenCode por sesi
   assert.match(String(cursorStop.role), /tokens null|límite/i);
 });
 
-test("compose plantilla fija versiones Langfuse v3 y publica solo en 127.0.0.1", () => {
+test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1", () => {
   assert.ok(existsSync(COMPOSE_TEMPLATE), "docker-compose.yml de assets");
   const text = readFileSync(COMPOSE_TEMPLATE, "utf8");
-  assert.match(text, /langfuse\/langfuse:3\.\d+/);
-  assert.match(text, /langfuse\/langfuse-worker:3\.\d+/);
+  assert.match(text, /langfuse\/langfuse:4\.\d+\.\d+/);
+  assert.match(text, /langfuse\/langfuse-worker:4\.\d+\.\d+/);
   assert.match(text, /TELEMETRY_ENABLED:\s*"false"/);
   assert.match(text, /127\.0\.0\.1:3000:3000/);
   assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);

@@ -1,9 +1,9 @@
-# Plantilla de Langfuse v3 para setup-langfuse.
+# Plantilla de Langfuse v4 para setup-langfuse.
 # Imágenes con versión fija (docker-best-practices). Puertos solo en 127.0.0.1.
 # TELEMETRY_ENABLED=false apaga la telemetría anónima del producto Langfuse.
 services:
   langfuse-worker:
-    image: docker.io/langfuse/langfuse-worker:3.227.1
+    image: docker.io/langfuse/langfuse-worker:4.90.0
     restart: unless-stopped
     depends_on: &langfuse-depends-on
       postgres:
@@ -47,7 +47,7 @@ services:
       REDIS_AUTH: ${REDIS_AUTH}
 
   langfuse-web:
-    image: docker.io/langfuse/langfuse:3.227.1
+    image: docker.io/langfuse/langfuse:4.90.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     ports:
