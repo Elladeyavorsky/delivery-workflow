@@ -24,6 +24,20 @@ Los tests de GitLab usan `tests/fixtures/fake-gitlab.mjs`, un GitLab simulado. L
 
 Cada skill que lleva `scripts/gitlab.mjs` tiene la misma copia. Las copias tienen que ser iguales y un test las compara: al cambiar una, copia el cambio a las demás.
 
+## Comandos de las skills
+
+Cada skill de `.apm/skills/` tiene su comando en `.apm/prompts/<skill>.prompt.md`. APM los instala en `.opencode/commands/`, `.claude/commands/` y `.cursor/commands/`; Codex no tiene comandos en APM. El comando lleva la `description` de la skill y le pide al agente que cargue la skill con los argumentos que escribió la persona.
+
+Los prompts salen de las skills y no se editan a mano. Al añadir, renombrar o quitar una skill, o al cambiar su `description`, regenéralos desde la raíz del repositorio y sube el resultado:
+
+```bash
+node .github/scripts/generate-skill-commands.mjs
+```
+
+`node .github/scripts/generate-skill-commands.mjs --check` no escribe nada: sale con error si falta un comando, sobra uno o no coincide con su skill. Lo ejecuta `tests/skill-commands.test.mjs`. La cabecera de cada skill lleva `name` igual que su carpeta y `description` entre comillas dobles en una sola línea.
+
+Si la persona ya tiene un comando propio con el nombre de una skill, `apm install` lo conserva y avisa; con `--force` lo sobrescribe. APM regenera los comandos que instaló: una edición a mano se pierde.
+
 ## Probar el paquete
 
 Una prueba de unos veinte minutos en un repositorio desechable, para comprobar el paquete en tu herramienta antes de usarlo en un proyecto de verdad. Está pensada sobre todo para opencode, Cursor y Codex, que no se han probado de punta a punta.
@@ -55,7 +69,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
 
 4. Abre la herramienta, mejor desde el escritorio que desde la terminal: así se comprueba que no depende de las variables de la terminal. En Codex, acepta la confianza en el proyecto.
 
-5. En el chat del agente, sigue estos pasos y comprueba el resultado de cada uno. Acepta los permisos que pida la herramienta. En opencode 2.x, pide «usa la skill NOMBRE». En Codex, llama a las skills con `$` en vez de `/`.
+5. En el chat del agente, sigue estos pasos y comprueba el resultado de cada uno. Acepta los permisos que pida la herramienta. En Codex, llama a las skills con `$` en vez de `/`.
 
    | Escribe | Tiene que pasar |
    |---|---|
