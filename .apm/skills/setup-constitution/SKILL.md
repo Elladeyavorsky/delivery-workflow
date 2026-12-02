@@ -14,7 +14,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 1. **Orden** _(Obligatorio)_:
    - `detect`: no escribe nada. Devuelve JSON con:
-     - `files`: el estado (`ausente` o `existe`) de `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`. Un `AGENTS.md` que fuera del bloque de Context7 solo tiene espacios sale `ausente` y con `context7: true`. De `docs/CONSTITUTION.md` dice además si tiene `## Datos personales`, sin distinguir mayúsculas (`personalData`: `true` o `false`, y `false` si el fichero falta). De `CLAUDE.md` dice además si tiene `@AGENTS.md` (`importsAgents`).
+     - `files`: el estado (`ausente` o `existe`) de `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`. Un `AGENTS.md` que fuera del bloque de Context7 solo tiene espacios sale `ausente` y con `context7: true`. De `docs/CONSTITUTION.md` dice además si tiene `## Datos personales`, sin distinguir mayúsculas y sin contar un encabezado dentro de un bloque de código (`personalData`: `true` o `false`, y `false` si el fichero falta). De `CLAUDE.md` dice además si tiene `@AGENTS.md` (`importsAgents`).
      - `manifests`: cada manifiesto con `file`, `ecosystem`, `manager` y `commands`; uno ilegible trae `error` y no para el resto.
      - `docs`: cuáles de `README.md`, `docs/ARCHITECTURE.md`, `docs/STYLE.md` y `docs/COMMANDS.md` existen.
      - `tools`: las herramientas instaladas (`opencode`, `claude`, `cursor`, `codex`).
@@ -39,11 +39,12 @@ Están en `<carpeta de esta skill>/assets/`:
 - **Tú hablas, el script no**: El script nunca pregunta. Las preguntas las haces tú y le pasas el contenido con `--from`.
 - **Nunca pisa**: Si el fichero existe, `write` devuelve `conservado` sin tocarlo. La skill no regenera ni completa ficheros que existen. Una `docs/CONSTITUTION.md` que existe sale `conservado` aunque esté vacía o solo tenga el bloque de Context7; esa excepción es solo de `AGENTS.md`. Si `CLAUDE.md` y `AGENTS.md` son el mismo fichero (uno es un enlace simbólico al otro), `write --doc claude` devuelve `conservado` y no toca ninguno.
 - **Rechazos**: `write` sale con código distinto de 0, sin escribir, y nombra cada problema en stderr cuando:
-  - falta una sección `##` de la plantilla, o una sección de la plantilla no tiene más texto que espacios y comentarios HTML (el código cuenta como texto);
+  - falta una sección `##` de la plantilla, o una sección de la plantilla no tiene más texto que espacios y comentarios HTML (el código cuenta como texto). Un encabezado `##` dentro de un bloque de código no cuenta como sección, ni abre ni cierra `## Datos personales`;
   - `AGENTS.md` conserva el título `#` de la plantilla, o le falta el enlace a `docs/CONSTITUTION.md` antes de su primera sección;
   - a `## Datos personales` (el encabezado se reconoce sin distinguir mayúsculas) le falta uno de sus cuatro campos, o un campo trae un comentario HTML que no es todo su valor;
   - un enlace relativo apunta a algo que no existe. Los destinos se leen decodificados (`mi%20doc.md`) y con paréntesis equilibrados, y no cuenta lo que está en código en línea o en un bloque de código;
   - la carpeta de destino, con su ruta real, queda fuera de la raíz del proyecto;
+  - la ruta del temporal junto al destino (`<destino>.<pid>.tmp`) ya existe, sea fichero, carpeta o enlace simbólico: `write` no la sigue, no la pisa ni la borra, y el error nombra esa ruta. No se arregla corrigiendo el contenido: díselo a la persona para que la borre y repitas;
   - `--root`, `--doc` o `--from` llegan sin valor. Sale con código 2, también en `detect` (ver «Especificación de Argumentos»).
 
   Corrige el contenido y repite.

@@ -16,7 +16,7 @@
 
 La skill toma el modo de trabajo y la rama base de `/check-status`. Después, la orden `detect` de su script lee el proyecto sin escribir nada y sin abrir el `.env`:
 
-- Si existen `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`; si la constitución tiene `## Datos personales` (`personalData`), con el encabezado en cualquier combinación de mayúsculas, como lo lee `/setup-compliance`; y si `CLAUDE.md` ya tiene `@AGENTS.md`.
+- Si existen `docs/CONSTITUTION.md`, `AGENTS.md` y `CLAUDE.md`; si la constitución tiene `## Datos personales` (`personalData`); y si `CLAUDE.md` ya tiene `@AGENTS.md`. El encabezado `## Datos personales` se reconoce en cualquier combinación de mayúsculas, como en `/setup-compliance`, y no cuenta si está dentro de un bloque de código.
 - Los manifiestos y sus comandos: los `scripts` de `package.json`, con el gestor que indica su lockfile (pnpm, yarn o bun; sin lockfile, npm); `[project.scripts]` de `pyproject.toml`, con uv o poetry si hay lockfile; y los objetivos de un `Makefile`. De `requirements.txt`, `go.mod` y `Cargo.toml` solo saca el ecosistema. En un repositorio git busca en los ficheros que git conoce y no ignora; sin git, recorre hasta 3 niveles.
 - Cuáles de `README.md`, `docs/ARCHITECTURE.md`, `docs/STYLE.md` y `docs/COMMANDS.md` existen.
 - Las herramientas instaladas (opencode, Claude Code, Cursor y Codex), por la carpeta de agentes que deja `apm install`.
@@ -52,7 +52,7 @@ La skill escribe la constitución, después `AGENTS.md` y después `CLAUDE.md`, 
 
 Un fichero que existe sale `conservado` sin mirar el contenido nuevo. Para uno que falta, el script rechaza el contenido, no escribe nada y nombra cada problema cuando:
 
-- falta una sección `##` de la plantilla, o una sección de la plantilla no tiene más texto que espacios y comentarios HTML hasta la siguiente. El código en línea y los bloques de código cuentan como texto;
+- falta una sección `##` de la plantilla, o una sección de la plantilla no tiene más texto que espacios y comentarios HTML hasta la siguiente. El código en línea y los bloques de código cuentan como texto. Un encabezado `##` dentro de un bloque de código no cuenta como sección: no abre ni cierra ninguna, tampoco `## Datos personales`;
 - `AGENTS.md` conserva el título `#` de la plantilla;
 - a `AGENTS.md` le falta el enlace a `docs/CONSTITUTION.md` antes de su primera sección;
 - queda un comentario HTML (`<!-- … -->`) fuera de `## Datos personales`, o dentro de la sección un comentario no es todo el valor de un campo. Un campo con solo el comentario de la plantilla vale; `- **Rol en el tratamiento:** responsable <!-- … -->` no;
@@ -64,8 +64,11 @@ La skill corrige el contenido y repite.
 El script tampoco escribe nada, y el error nombra la causa, cuando:
 
 - la carpeta de destino, una vez resueltos los enlaces simbólicos, queda fuera del proyecto o es un enlace roto. Un `docs/` que es un enlace a otra carpeta del proyecto vale;
+- el temporal en el que escribe antes de renombrarlo al destino, `<destino>.<pid>.tmp` en la misma carpeta, ya existe: un fichero, una carpeta o un enlace simbólico, roto o no. El script no lo sigue, no lo pisa ni lo borra, y el error nombra esa ruta; la skill te pide que la borres antes de repetir;
 - al escribir `CLAUDE.md` con Claude Code instalado, `AGENTS.md` falta o solo tiene el bloque de Context7;
 - `--root`, `--doc` o `--from` llegan sin valor. Sale con código 2, también con `detect`.
+
+Si la escritura falla después de crear el temporal, al escribirlo o al renombrarlo, el script borra ese temporal, deja el destino como estaba y sale con el error.
 
 ## El bloque de Context7
 

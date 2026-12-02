@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -260,8 +260,21 @@ function writeAtomic(root, path, text) {
   assertInsideRoot(root, path);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
+  let fd;
   try {
-    writeFileSync(tmp, text);
+    fd = openSync(tmp, "wx");
+  } catch (e) {
+    if (e.code === "EEXIST") {
+      throw new SetupConstitutionError(`Ya existe ${tmp}; no se escribe nada. Bórralo y vuelve a lanzar.`, 2);
+    }
+    throw e;
+  }
+  try {
+    try {
+      writeFileSync(fd, text);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
@@ -270,9 +283,7 @@ function writeAtomic(root, path, text) {
 }
 
 const headings = (text) =>
-  text
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/\r/g, "")
+  maskCode(text.replace(/<!--[\s\S]*?-->/g, "").replace(/\r/g, ""))
     .split("\n")
     .filter((l) => /^##\s/.test(l))
     .map((l) => l.replace(/^##\s+/, "").trim());
@@ -292,13 +303,14 @@ function personalDataLabels() {
 
 // Rango [start, end) de `## Datos personales` en el texto, o null.
 function personalDataRange(text) {
+  const masked = maskCode(text);
   const re = /^##[ \t]+(.+?)[ \t]*$/gm;
   let m;
-  while ((m = re.exec(text))) {
+  while ((m = re.exec(masked))) {
     if (m[1].toLowerCase() === PERSONAL_DATA_HEADING.toLowerCase()) {
       const next = /^##[ \t]/gm;
       next.lastIndex = m.index + m[0].length;
-      const n = next.exec(text);
+      const n = next.exec(masked);
       return [m.index, n ? n.index : text.length];
     }
   }
@@ -323,7 +335,8 @@ function maskCode(text) {
     out += "\n";
   }
   out = out.slice(0, -1);
-  return out.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (all) => blank(all));
+  // El código en línea acaba en su párrafo: no cruza una línea en blanco ni un encabezado.
+  return out.replace(/(`+)((?:(?!\n[ \t]*\n|\n {0,3}#{1,6}(?:[ \t]|\n|$))[\s\S])*?[^`])\1(?!`)/g, (all) => blank(all));
 }
 
 // Destinos de los enlaces [texto](destino "título") con su posición. El destino acaba en el `)` que equilibra los paréntesis.

@@ -1,4 +1,6 @@
-import { test } from "node:test";
+import { test, mock } from "node:test";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
@@ -529,4 +531,103 @@ test("la skill trae SKILL.md, plantillas y script", () => {
   }
   const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
   assert.match(skill, /^---\nname: setup-constitution\ndescription: /);
+});
+
+test("write no sigue un enlace simbólico en la ruta del temporal", () => {
+  const root = project();
+  mkdirSync(join(root, "docs"));
+  const victim = join(root, "victima.txt");
+  writeFileSync(victim, "intacto\n");
+  const tmp = join(root, "docs", `CONSTITUTION.md.${process.pid}.tmp`);
+  symlinkSync(victim, tmp);
+  rejects(() => write(root, "constitution", CONSTITUTION()), new RegExp(`${process.pid}\\.tmp`));
+  assert.equal(read(root, "victima.txt"), "intacto\n");
+  assert.equal(lstatSync(tmp).isSymbolicLink(), true);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write no sigue un enlace simbólico roto en la ruta del temporal", () => {
+  const root = project();
+  mkdirSync(join(root, "docs"));
+  const tmp = join(root, "docs", `CONSTITUTION.md.${process.pid}.tmp`);
+  symlinkSync(join(root, "no-existe.txt"), tmp);
+  rejects(() => write(root, "constitution", CONSTITUTION()), /\.tmp/);
+  assert.equal(existsSync(join(root, "no-existe.txt")), false);
+  assert.equal(lstatSync(tmp).isSymbolicLink(), true);
+});
+
+test("write no pisa ni borra un fichero en la ruta del temporal", () => {
+  const root = project();
+  const tmp = join(root, "docs", `CONSTITUTION.md.${process.pid}.tmp`);
+  put(root, `docs/CONSTITUTION.md.${process.pid}.tmp`, "ajeno\n");
+  rejects(() => write(root, "constitution", CONSTITUTION()), new RegExp(`${process.pid}\\.tmp`));
+  assert.equal(readFileSync(tmp, "utf8"), "ajeno\n");
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write borra su temporal si el renombrado falla", () => {
+  const root = project();
+  put(root, "docs/.keep", "");
+  mock.method(fs, "renameSync", () => {
+    throw new Error("rename simulado");
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => write(root, "constitution", CONSTITUTION()), /rename simulado/);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+  assert.deepEqual(readdirSync(join(root, "docs")), [".keep"]);
+  assert.equal(write(root, "constitution", CONSTITUTION()).result, "creado");
+});
+
+test("write no cuenta una sección de la plantilla dentro de un bloque de código", () => {
+  const root = project();
+  const text = CONSTITUTION("").replace("## Principios\n\nSin dependencias nuevas.\n", "```\n## Principios\n\nSin dependencias nuevas.\n```\n");
+  rejects(() => write(root, "constitution", text), /Principios/);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("write nombra las secciones que siguen a un bloque de código sin cerrar (CB-02)", () => {
+  const root = project();
+  const text = CONSTITUTION("").replace("## Principios", "```\n## Principios");
+  rejects(() => write(root, "constitution", text), /Principios/);
+  assert.equal(existsSync(join(root, "docs/CONSTITUTION.md")), false);
+});
+
+test("detect no cuenta ## Datos personales dentro de un bloque de código", () => {
+  const root = project();
+  put(root, "docs/CONSTITUTION.md", "# C\n\n```\n## Datos personales\n\n- **Rol en el tratamiento:** x\n```\n");
+  assert.equal(detect(root).files.constitution.personalData, false);
+});
+
+test("write acepta una constitución cuyo ## Datos personales solo está en un bloque de código", () => {
+  const root = project();
+  const text = CONSTITUTION("```\n## Datos personales\n```\n");
+  assert.equal(write(root, "constitution", text).result, "creado");
+});
+
+test("un encabezado dentro de código no cierra ## Datos personales", () => {
+  const root = project();
+  const withCode = PD().replace("- **Interesados:", "```\n## Ejemplo\n```\n\n- **Interesados:");
+  assert.equal(write(root, "constitution", CONSTITUTION(withCode)).result, "creado");
+  const pd = JSON.parse(runCompliance(["detect", "--root", root])).personalData;
+  assert.equal(pd.declared, true);
+  assert.equal(detect(root).files.constitution.personalData, true);
+});
+
+test("un encabezado dentro de código no abre ## Datos personales ni exige sus campos", () => {
+  const root = project();
+  const text = CONSTITUTION("```\n## Datos personales\n\n- sin campos\n```\n");
+  assert.equal(write(root, "constitution", text).result, "creado");
+});
+
+test("un acento grave suelto en dos secciones no oculta las que hay entre ellas (CB-03)", () => {
+  const root = project();
+  const text = CONSTITUTION("")
+    .replace("Gestionar tareas.", "Gestionar ` tareas.")
+    .replace("Sin dependencias nuevas.", "Sin ` dependencias nuevas.");
+  assert.equal(write(root, "constitution", text).result, "creado");
 });
