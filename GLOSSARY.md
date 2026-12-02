@@ -5,7 +5,7 @@ El paquete lleva una tarea desde que se piensa hasta que se pide su revisión: l
 ## Momentos
 
 **Momento**:
-Cada punto del trabajo en el que el orquestador interviene. Hay seis: pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, cambios pedidos y otra pasada.
+Cada punto del trabajo en el que el orquestador interviene. Hay siete: pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos y otra pasada.
 _Evitar_: paso, fase, etapa
 
 **Pensar la tarea**:
@@ -20,6 +20,10 @@ Momento en que una parte del trabajo queda en un commit y en el remoto, a petici
 **Que la revisen**:
 Momento en que la pull request recibe revisores y sale de draft.
 
+**Revisar una pull request**:
+Momento en que la persona pide que el agente revise el contenido de una pull request. La skill [`review-pr`](.apm/skills/review-pr/SKILL.md) mira los checks, lanza a los revisores y al juez, explica cada problema y la persona decide. Pedir revisión a otras personas es «que la revisen».
+_Evitar_: code review, revisión automática
+
 **Cambios pedidos**:
 Momento en que la pull request abierta tiene `CHANGES_REQUESTED`. En GitLab basta un hilo sin resolver de alguien distinto del autor. En simple mode es cuando la persona los pide en el chat. Spec, plan y tasks van en un comentario de la issue y se repite el ciclo.
 
@@ -28,6 +32,19 @@ El comentario de la issue que empieza por `<!-- Revisión N -->` y lleva las pla
 
 **Cuenta aceptada**:
 La cuenta cuyo texto `issue-spec` entrega a los agentes desde la revisión. Cuáles son lo dice la skill [`issue-spec`](.apm/skills/issue-spec/SKILL.md).
+
+**Revisor**:
+Cada uno de los dos subagentes, `pr-reviewer` y `pr-second-reviewer`, que revisan una pull request con modelos distintos. La persona a la que se pide revisión en el forge no es este revisor.
+
+**Juez**:
+El subagente `pr-judge`, que contrasta lo que encuentran los dos revisores con el código y entrega el resultado.
+_Evitar_: árbitro, tercer revisor
+
+**Rechazo**:
+El comentario que `/review-pr` publica con un check en rojo. Empieza por `## Revisión rechazada: checks en rojo` y nombra el commit.
+
+**Advertencia**:
+El comentario `## Advertencia de revisión` sobre un punto que se queda sin cambiar. No cuenta como cambio pedido.
 
 **Otra pasada**:
 Momento en que la persona confirma que el ciclo vuelve a empezar después de que falle la novena ronda o su cierre.
@@ -64,7 +81,7 @@ Lo que se quiere hacer, desde la idea hasta la revisión. Tiene una issue, una p
 _Evitar_: ticket, historia
 
 **Tipo**:
-La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta, el nombre de la rama y el del commit.
+La clase de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Decide la plantilla, la etiqueta y el nombre de la rama. Los commits usan el mismo o uno que describa mejor el trozo, como `ci` o `perf`.
 _Evitar_: categoría
 
 **Etiqueta**:
@@ -109,11 +126,15 @@ _Evitar_: ejecución, run
 Las tasks de código de la issue, que se comprueban juntas contra la documentación.
 
 **Cierre del bloque**:
-Lo que sigue a la última task de código: `concept-developer` actualiza la documentación pendiente y `concept-tester` comprueba el bloque. Las observaciones de redacción se corrigen y se vuelven a comprobar una vez. No gasta ronda.
+Lo que sigue a la última task de código: `concept-developer` actualiza la documentación pendiente y `concept-tester` comprueba el bloque. Las observaciones de documentación y de redacción se corrigen y se vuelven a comprobar una vez. No gasta ronda.
 
 **Veredicto**:
-Lo que concluye un tester: pasa o falla, con las comprobaciones que fallaron. `concept-tester` puede concluir que pasa con observaciones de redacción.
+Lo que concluye un tester: pasa o falla, con las comprobaciones que fallaron. `concept-tester` puede concluir que pasa con observaciones.
 _Evitar_: resultado
+
+**Observación**:
+Un hallazgo de `concept-tester` que no bloquea: de documentación (un desajuste menor que no engaña a quien lee) o de redacción (`say-it-straight`).
+_Evitar_: aviso, nota
 
 ## Piezas
 

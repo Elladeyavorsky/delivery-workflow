@@ -245,3 +245,152 @@ test("las plantillas traen aviso, fuente y hueco", () => {
   }
   assert.equal(readdirSync(assets).filter((f) => DOCS.includes(f.replace(/\.md$/, ""))).length, DOCS.length);
 });
+
+// --- Registro local de trazas: RF-16 / escenario 10 ---
+
+const sectionOf = (text, heading) => text.split(new RegExp(`^## ${heading}\\s*$`, "m"))[1]?.split(/^## /m)[0] ?? "";
+
+test("traceMonitoring sin señales: ni declarado ni activo, sin fuente y retención de 30", () => {
+  const root = project();
+  put(root, ".env", "LANGFUSE_HOST=\n");
+  assert.deepEqual(exec(root, ["detect"]).traceMonitoring, {
+    declared: false,
+    active: false,
+    source: null,
+    sources: [],
+    retentionDays: 30,
+  });
+});
+
+test("traceMonitoring ignora un LANGFUSE_HOST comentado en .env", () => {
+  const root = project();
+  put(root, ".env", "# LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  const tm = exec(root, ["detect"]).traceMonitoring;
+  assert.equal(tm.declared, false);
+  assert.equal(tm.active, false);
+  assert.equal(tm.source, null);
+});
+
+test("traceMonitoring con LANGFUSE_HOST en .env está activo y no filtra secretos", () => {
+  const root = project();
+  const secret = "valor-secreto-de-prueba-no-real";
+  const publicKey = "clave-publica-de-prueba-no-real";
+  put(root, ".env", [
+    "LANGFUSE_HOST=http://127.0.0.1:3000",
+    `LANGFUSE_PUBLIC_KEY=${publicKey}`,
+    `LANGFUSE_SECRET_KEY=${secret}`,
+    "LANGFUSE_JUDGE_MODEL=llama3.2",
+  ].join("\n"));
+  const json = run(["detect", "--root", root]);
+  const tm = JSON.parse(json).traceMonitoring;
+  assert.equal(tm.declared, true);
+  assert.equal(tm.active, true);
+  assert.equal(tm.source, ".env");
+  assert.deepEqual(tm.sources, [".env"]);
+  assert.equal(tm.retentionDays, 30);
+  assert.ok(!json.includes(secret), "no devuelve LANGFUSE_SECRET_KEY");
+  assert.ok(!json.includes(publicKey), "no devuelve LANGFUSE_PUBLIC_KEY");
+});
+
+test("traceMonitoring documentado pero no activo distingue declared de active", () => {
+  const root = project();
+  put(root, ".env.example", "# LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  const tm = exec(root, ["detect"]).traceMonitoring;
+  assert.equal(tm.declared, true);
+  assert.equal(tm.active, false);
+  assert.equal(tm.source, ".env.example");
+  assert.deepEqual(tm.sources, [".env.example"]);
+  assert.equal(tm.retentionDays, 30);
+});
+
+test("traceMonitoring cita la documentación local sin activar el monitoreo", () => {
+  const root = project();
+  put(root, ".env.example", "# LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  put(root, "docs/LANGFUSE.md", "# Langfuse local\n\nRetención de 30 días.\n");
+  const tm = exec(root, ["detect"]).traceMonitoring;
+  assert.equal(tm.declared, true);
+  assert.equal(tm.active, false);
+  assert.deepEqual(tm.sources, [".env.example", "docs/LANGFUSE.md"]);
+  assert.equal(tm.source, ".env.example");
+  assert.equal(tm.retentionDays, 30);
+});
+
+test("traceMonitoring reúne compose, hooks y plugin con la primera fuente citable", () => {
+  const root = project();
+  const hook = JSON.stringify({ hooks: { Stop: ["node .apm/skills/setup-langfuse/scripts/telemetry.mjs"] } });
+  put(root, ".langfuse/docker-compose.yml", "services: {}\n");
+  put(root, ".claude/settings.json", hook);
+  put(root, ".cursor/hooks.json", hook);
+  put(root, ".codex/hooks.json", hook);
+  mkdirSync(join(root, ".opencode/plugins/delivery-workflow-langfuse"), { recursive: true });
+  put(root, ".env.example", "# LANGFUSE_HOST=http://127.0.0.1:3000\n");
+  put(root, "docs/LANGFUSE.md", "# Langfuse local\n");
+  const tm = exec(root, ["detect"]).traceMonitoring;
+  assert.equal(tm.declared, true);
+  assert.equal(tm.active, true);
+  assert.equal(tm.source, ".langfuse/docker-compose.yml");
+  assert.deepEqual(tm.sources, [
+    ".langfuse/docker-compose.yml",
+    ".claude/settings.json",
+    ".cursor/hooks.json",
+    ".codex/hooks.json",
+    ".opencode/plugins/delivery-workflow-langfuse",
+    ".env.example",
+    "docs/LANGFUSE.md",
+  ]);
+  assert.equal(tm.retentionDays, 30);
+});
+
+test("dpia_menciona_registro_local_langfuse", () => {
+  const text = readFileSync(new URL("dpia.md", assets), "utf8");
+  const section = sectionOf(text, "Registro local de trazas");
+  assert.ok(section, "la DPIA trae la sección «Registro local de trazas»");
+  assert.match(section, /Langfuse/);
+  assert.match(section, /traceMonitoring/);
+  assert.match(section, /monitoreo local/i);
+  assert.match(section, /cuánto tiempo se conservan/i);
+  assert.match(section, /sin copiar secretos/i);
+  assert.match(section, /no afirmes conformidad legal/i);
+  assert.ok(section.includes("Fuente:"), "la sección cita su fuente");
+  assert.ok(section.includes(HUECO_PREFIX), "la sección deja un hueco");
+  assert.ok(!/cumple/i.test(section), "sin afirmar conformidad");
+  assert.equal(text.split("\n").filter((l) => l.trim() !== "").at(-1).trim(), DISCLAIMER);
+});
+
+test("system_card_menciona_el_registro_local_en_la_evaluación", () => {
+  const text = readFileSync(new URL("system-card.md", assets), "utf8");
+  const section = sectionOf(text, "Evaluación");
+  assert.match(section, /traceMonitoring/);
+  assert.match(section, /Langfuse/);
+  assert.match(section, /registro local de trazas/i);
+  assert.match(section, /sin copiar secretos/i);
+  assert.match(section, /no una afirmación de conformidad/i);
+  assert.ok(section.includes("Fuente:"), "la sección cita su fuente");
+  assert.ok(section.includes(HUECO_PREFIX), "la sección deja un hueco");
+  assert.ok(!/cumple/i.test(section), "sin afirmar conformidad");
+  assert.equal(text.split("\n").filter((l) => l.trim() !== "").at(-1).trim(), DISCLAIMER);
+});
+
+test("write genera una DPIA con el registro local citado y sin conformidad", () => {
+  const root = project();
+  const text = [
+    "# DPIA",
+    "",
+    "## Registro local de trazas",
+    "",
+    "- **Monitoreo local de trazas:** Langfuse local, con retención de 30 días.",
+    "",
+    "Fuente: .env",
+    "",
+    `${HUECO_PREFIX} quién puede ver las trazas`,
+    "",
+    DISCLAIMER,
+    "",
+  ].join("\n");
+  assert.equal(exec(root, ["write", "--doc", "dpia", "--from", source(root, text)]).result, "creado");
+  const written = read(root, "docs/dpia.md");
+  assert.match(written, /## Registro local de trazas/);
+  assert.match(written, /Fuente: \.env/);
+  assert.ok(written.includes(HUECO_PREFIX));
+  assert.ok(!/cumple/i.test(written));
+});

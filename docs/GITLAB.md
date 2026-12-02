@@ -25,6 +25,8 @@ Si tu sandbox limita los dominios, permite `gitlab.com` o el host de tu instanci
 
 - **Cambios pedidos:** los marca un revisor, o queda sin resolver un hilo de alguien distinto del autor. En simple mode se piden en el chat y cuentan también los hilos y comentarios del autor.
 - **Aprobado:** hay al menos una aprobación y ninguna pendiente.
+- **Checks de `/review-pr`:** cuentan los del pipeline del último commit o los de su mezcla con la rama base. Si no puede comprobar que la mezcla contiene ese commit, los trata como sin ejecutar. Con el pipeline parado en un paso manual y ningún fallo, la revisión nombra el paso, pide lanzarlo y para.
+- **Rechazo de `/review-pr`:** en el merge request de otra persona abre un hilo sin resolver, que cuenta como cambio pedido. Para que impida fusionar, el proyecto tiene que exigir los hilos resueltos. Un job que admite fallo, uno manual y uno cancelado no rechazan: el cancelado detiene la revisión hasta que se relanza.
 - **Revisores:** algunos planes admiten solo uno. El flujo nombra a quien queda sin pedir.
 - **Cierre de una issue:** GitLab no guarda el motivo.
 - **Etiquetas:** crearlas pide el rol Planner o superior. Sin él, la issue y el merge request quedan sin etiqueta.

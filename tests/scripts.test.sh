@@ -115,7 +115,26 @@ FAKE_GH_LABEL_DENIED=1 "$label" fix >/dev/null 2>&1
 check "ensure-label sin permiso sale con 2" test $? -eq 2
 "$label" feta >/dev/null 2>&1
 check "ensure-label rechaza un tipo mal escrito" test $? -eq 1
-check "ensure-label es igual en manage-issue y manage-pr-base" cmp -s "$label" "${skills}/manage-pr-base/scripts/ensure-label.sh"
+check "ensure-label es igual en manage-issue y manage-pr" cmp -s "$label" "${skills}/manage-pr/scripts/ensure-label.sh"
+
+# check-commit: el mensaje se comprueba antes de crear el commit.
+commit_check="${skills}/commit-changes/scripts/check-commit.sh"
+check "check-commit acepta un commit con desglose" bash "$commit_check" $'perf(web): memoize the formatters\n\nRefs #50'
+check "check-commit rechaza un mensaje sin tipo" bash -c "! bash '$commit_check' 'Update files.' 2>/dev/null"
+check "check-commit exige BREAKING CHANGE con !" bash -c "! bash '$commit_check' 'feat!: drop the flag' 2>/dev/null"
+check "check-commit acepta ! con su pie" bash "$commit_check" $'feat!: drop the flag\n\nBREAKING CHANGE: the flag is gone'
+check "check-commit une las líneas del asunto como git" bash -c "! bash '$commit_check' \$'fix: keep the total\\nand more.' 2>/dev/null"
+commit_repo=$(mktemp -d)
+git -C "$commit_repo" init -q
+git -C "$commit_repo" config user.name Test
+git -C "$commit_repo" config user.email test@example.com
+git -C "$commit_repo" config commit.gpgsign false
+git -C "$commit_repo" config core.hooksPath /dev/null
+git -C "$commit_repo" commit -q --allow-empty -m "chore: start"
+echo uno >"$commit_repo/uno.txt"
+check "commit-changes no crea un commit con un mensaje mal formado" bash -c "cd '$commit_repo' && ! bash '${skills}/commit-changes/scripts/commit-changes.sh' 'Update files.' uno.txt >/dev/null 2>&1 && [[ \$(git rev-list --count HEAD) == 1 ]] && git diff --cached --quiet"
+check "commit-changes crea el commit con un mensaje válido" bash -c "cd '$commit_repo' && bash '${skills}/commit-changes/scripts/commit-changes.sh' 'ci: add the file' uno.txt >/dev/null && [[ \$(git log -1 --format=%s) == 'ci: add the file' ]]"
+rm -rf "$commit_repo"
 
 # check-title: inglés con verbo delante, sin tipo, sin número y con menos de 72 caracteres.
 title="${skills}/manage-issue/scripts/check-title.sh"
@@ -134,32 +153,32 @@ check "check-title rechaza el tipo en mayúsculas" bash -c "bash '$title' 'Docs(
 check "check-title acepta dos puntos que no son un tipo" bash "$title" "Note: update the readme"
 check "check-title acepta una palabra que empieza como un tipo" bash "$title" "Fixtures: add the login cases"
 check "check-title cuenta igual en cualquier locale" bash -c "LC_ALL=en_US.UTF-8 bash '$title' 'Add $(printf 'x%.0s' {1..67})' && ! LC_ALL=en_US.UTF-8 bash '$title' 'Add $(printf 'x%.0s' {1..68})' 2>/dev/null"
-check "check-title es igual en manage-issue y manage-pr-base" cmp -s "$title" "${skills}/manage-pr-base/scripts/check-title.sh"
+check "check-title es igual en manage-issue y manage-pr" cmp -s "$title" "${skills}/manage-pr/scripts/check-title.sh"
 
-# manage-pr-base: base detectada, draft, asignada y con etiqueta.
+# manage-pr: base detectada, draft, asignada y con etiqueta.
 echo "cuerpo" >"${work}/body.md"
 : >"$FAKE_GH_LOG"
-check "manage-pr-base abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" knowledge
+check "manage-pr abre la PR" "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" knowledge
 check "la PR va contra staging, en draft, asignada y con etiqueta" grep -q -- "pr create --base staging --head 5-knowledge-add-notes --title Add notes --body-file ${work}/body.md --draft --assignee @me --label knowledge" "$FAKE_GH_LOG"
 : >"$FAKE_GH_LOG"
-FAKE_GH_LABEL_DENIED=1 "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" fix >/dev/null 2>&1
+FAKE_GH_LABEL_DENIED=1 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" fix >/dev/null 2>&1
 check "sin permiso de etiquetas, la PR sale sin etiqueta" bash -c "grep -q 'pr create' '$FAKE_GH_LOG' && ! grep -q -- '--label' <(grep 'pr create' '$FAKE_GH_LOG')"
 : >"$FAKE_GH_LOG"
-check "manage-pr-base no abre la PR con el tipo en el título" bash -c "
-  out=\$('${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
+check "manage-pr no abre la PR con el tipo en el título" bash -c "
+  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no lleva el tipo'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
 : >"$FAKE_GH_LOG"
-existing=$(FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "docs: añadir notas" "${work}/body.md" knowledge 2>&1)
-check "con la PR ya abierta, manage-pr-base devuelve su URL sin mirar el título" grep -q "ya existía: https://github.com/owner/repo/pull/3" <<<"$existing"
+existing=$(FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "docs: añadir notas" "${work}/body.md" knowledge 2>&1)
+check "con la PR ya abierta, manage-pr devuelve su URL sin mirar el título" grep -q "ya existía: https://github.com/owner/repo/pull/3" <<<"$existing"
 printf 'Closes #\n\nComo pide la issue #12.\n' >"${work}/body-con-numero.md"
-check "con la PR ya abierta, manage-pr-base tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 '${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
+check "con la PR ya abierta, manage-pr tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 '${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
 check "con la PR ya abierta, no se crea otra" bash -c "! grep -q 'pr create' '$FAKE_GH_LOG'"
 
 : >"$FAKE_GH_LOG"
-check "manage-pr-base rechaza un cuerpo que nombra la issue" bash -c "
-  out=\$('${skills}/manage-pr-base/scripts/manage-pr-base.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
+check "manage-pr rechaza un cuerpo que nombra la issue" bash -c "
+  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no nombra la issue'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
-GIT_WORKFLOW_BASE=main "${skills}/manage-pr-base/scripts/manage-pr-base.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" feat >/dev/null 2>&1
+GIT_WORKFLOW_BASE=main "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" feat >/dev/null 2>&1
 check "GIT_WORKFLOW_BASE cambia la base" grep -q -- "pr create --base main" "$FAKE_GH_LOG"
 
 # manage-issue: comprueba el título antes de llamar a gh, con etiqueta y asignada.
@@ -232,10 +251,10 @@ CA
 chmod +x "${work}/bin/cursor-agent"
 check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set manage-branch=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 9/9)" <<<"$status"
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 12/12)" <<<"$status"
 cp "${package}/.apm/agents/manage-pr.agent.md" .cursor/agents/manage-pr.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 8/9)" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 11/12)" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
@@ -337,9 +356,9 @@ git switch -q -c 8-feat-otra
 check "manage-empty-commit --simple se niega en otra rama" bash -c "! '$empty' 8 --simple 2>/dev/null"
 check "manage-empty-commit rechaza una opción desconocida" bash -c "! '$empty' 8 --otra 2>/dev/null"
 
-# manage-pr-base --simple-mode: de staging a la rama por defecto, lista.
+# manage-pr --simple-mode: de staging a la rama por defecto, lista.
 : >"$FAKE_GH_LOG"
-check "manage-pr-base --simple-mode abre la PR" "${skills}/manage-pr-base/scripts/manage-pr-base.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
+check "manage-pr --simple-mode abre la PR" "${skills}/manage-pr/scripts/manage-pr.sh" staging "Add notes" "${work}/body.md" feat main --simple-mode
 check "la PR va de staging a main, sin draft, asignada y con etiqueta" grep -q -- "pr create --base main --head staging --title Add notes --body-file ${work}/body.md --assignee @me --label feat" "$FAKE_GH_LOG"
 check "la PR sin draft no lleva --draft" bash -c "! grep -q -- '--draft' '$FAKE_GH_LOG'"
 
@@ -521,7 +540,7 @@ check "legal-advisor está en agent-profiles con nivel pesado" node -e '
   const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   process.exit(p.agents?.["legal-advisor"]?.tier === "heavy" ? 0 : 1);
 ' "${skills}/configure-models/assets/agent-profiles.json"
-check "el paquete tiene 9 agentes" test "$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')" = 9
+check "el paquete tiene 12 agentes" test "$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')" = 12
 for agent in concept-developer concept-tester; do
   check "${agent} no usa el MCP eur-lex" grep -qF 'No usa el MCP `eur-lex`' "${package}/.apm/agents/${agent}.agent.md"
   check "${agent} devuelve «Consultas legales»" grep -qF "Consultas legales" "${package}/.apm/agents/${agent}.agent.md"
@@ -543,7 +562,13 @@ for agent in concept-developer concept-tester; do
 done
 check "delivery-workflow cierra el bloque sin gastar ronda" bash -c "grep -qF '**Cierre del bloque:** No gasta ronda.' '$dw'"
 check "delivery-workflow comprueba el rastro antes de dar por pasada la spec" grep -qF '`issue-spec trace N` confirma que cada task marcada tiene rastro' "$dw"
-check "delivery-workflow corrige las observaciones de redacción sin gastar ronda" grep -qF 'se corrigen una sola vez, sin gastar ronda' "$dw"
+check "delivery-workflow corrige las observaciones sin gastar ronda" grep -qF 'Si pasa con observaciones, de documentación o de redacción, se corrigen una sola vez, sin gastar ronda' "$dw"
+check "delivery-workflow publica las dos listas de observaciones" grep -qF 'sus observaciones de documentación y de redacción en dos listas' "$dw"
+check "delivery-workflow y los agentes comparten el encargo de observaciones" bash -c "grep -qF 'con el encargo de observaciones' '$dw' && grep -qF 'la palabra observaciones' '${package}/.apm/agents/concept-developer.agent.md' && grep -qF 'tras una corrección de observaciones' '${package}/.apm/agents/concept-tester.agent.md'"
+check "concept-tester separa las dos listas de observaciones" bash -c 'grep -qF "«Observaciones de documentación» y las «Observaciones de redacción» en dos listas separadas" "$1" && grep -qF "**Fallo**, solo en estos casos:" "$1"' _ "${package}/.apm/agents/concept-tester.agent.md"
+check "concept-developer fija texto literal solo en contratos" grep -qF 'Fija un texto literal solo si la issue lo pide de forma expresa o si es un contrato' "${package}/.apm/agents/concept-developer.agent.md"
+check "la plantilla de plan no pide frases exactas" bash -c '! grep -qF "**Frase:**" "$1" && grep -qF "**Tiene que decir:**" "$1" && grep -qF "→ Comprobación de concepto" "$1"' _ "${skills}/issue-spec/assets/plan.md"
+check "code-tester deja la documentación fuera del veredicto" bash -c 'grep -qF "La documentación que falta o está desfasada no lo cambia" "$1" && grep -qF "son de \`concept-tester\`" "$1" && grep -qF "**Si la ronda no tiene task de \`code-developer\`:**" "$1"' _ "${package}/.apm/agents/code-tester.agent.md"
 check "la plantilla de tasks no reserva una task al linter" bash -c "! grep -qi 'ejecutar el linter' '${skills}/issue-spec/assets/tasks.md'"
 check "delivery-workflow nombra legal-advisor en herramientas" grep -qF '**Subagente `legal-advisor`:**' "$dw"
 check "delivery-workflow acepta en simple mode los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
@@ -552,6 +577,11 @@ check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el 
 # setup-discord-notifications: skill instalable y apagada por defecto.
 sd="${skills}/setup-discord-notifications"
 check "setup-discord-notifications declara su name" grep -qx "name: setup-discord-notifications" "${sd}/SKILL.md"
+sacm="${skills}/setup-auto-configure-models"
+check "setup-auto-configure-models trae el script" test -f "${sacm}/scripts/setup-auto-configure-models.mjs"
+check "configure-models trae post-apm-apply" test -f "${skills}/configure-models/scripts/post-apm-apply.mjs"
+check "setup-auto-configure-models trae una description en español" bash -c "$(declare -f frontmatter); frontmatter '${sacm}/SKILL.md' | grep -qE '^description: .*(Activa|Úsala)'"
+
 check "setup-discord-notifications trae una description en español" bash -c "$(declare -f frontmatter); frontmatter '${sd}/SKILL.md' | grep -qE '^description: .*(Activa|Úsala)'"
 check "setup-discord-notifications nombra detect" grep -q 'detect' "${sd}/SKILL.md"
 check "setup-discord-notifications trae el script y las tres plantillas de workflows" bash -c "test -f '${sd}/scripts/setup-discord-notifications.mjs' && for w in discord-pr-trigger discord-pr-confirmation-trigger discord-pr-publish; do test -f '${sd}/assets/workflows/'\$w.yml || exit 1; done"
@@ -660,9 +690,13 @@ check "la guía condensada declara el número real de reglas" node -e '
   }
 ' "${lag}/assets/layered-architecture-guide.md"
 cd_agent="${package}/.apm/agents/concept-developer.agent.md"
-check "concept-developer elige intensidad por módulo" bash -c 'grep -qF "Elige la intensidad de cada módulo según «Intensidad y variante» de layered-architecture-guideline: ligera si es un CRUD sin reglas de negocio, completa en cuanto hay una; si no está claro y no puedes preguntar, ligera y anotada." "$1" && grep -qF "Lo que no puedas decidir (framework, cómo se entregan los errores de dominio) queda como \`Por decidir\` y va a «Huecos»." "$1" && ! grep -qF "(intensidad, framework" "$1"' _ "$cd_agent"
+check "concept-developer elige intensidad por módulo" bash -c 'grep -qF "Elige la intensidad de cada módulo (o la del proyecto, si no hay módulos) según «Intensidad y variante» de layered-architecture-guideline: ligera si es un CRUD sin reglas de negocio, completa en cuanto hay una; si no está claro y no puedes preguntar, ligera y anotada." "$1" && grep -qF "Lo que no puedas decidir (framework, organización, cómo se entregan los errores de dominio) queda como \`Por decidir\` y va a «Huecos»." "$1" && ! grep -qF "(intensidad, framework" "$1"' _ "$cd_agent"
 check "SKILL.md paso 2 imita forma y hueco sin intensidad" bash -c 'grep -qF "imita la forma de los vecinos, no sus incumplimientos" "$1" && grep -qF "Hueco: framework o fronteras." "$1" && ! grep -qF "Hueco: intensidad" "$1" && test "$(wc -w < "$1")" -le 1500' _ "${lag}/SKILL.md"
-check "plantilla anota intensidad por módulo" bash -c 'grep -qF "Una línea por módulo, ligera o completa según «Intensidad y variante»." "$1" && grep -qF "\`<módulo>\`: ligera | completa" "$1" && ! grep -qF "Intensidad: Por decidir" "$1"' _ "$tpl"
+check "plantilla anota intensidad por módulo" bash -c 'grep -qF "Una línea por módulo (una sola, del proyecto, si no hay módulos), ligera o completa según «Intensidad y variante»." "$1" && grep -qF "\`<módulo>\`: ligera | completa" "$1" && ! grep -qF "Intensidad: Por decidir" "$1"' _ "$tpl"
+check "concept-developer usa modules/ solo con varios subdominios y deja la organización como hueco" bash -c 'grep -qF "\`modules/\` solo en ese caso" "$1" && grep -qF "un solo dominio va solo por capa" "$1" && grep -qF "(framework, organización, cómo se entregan" "$1"' _ "$cd_agent"
+check "names-and-folders: solo por capa por defecto, módulo con varios subdominios" bash -c 'a=$(grep -n "por defecto): solo por capa" "$1" | head -1 | cut -d: -f1); b=$(grep -n "modules/<módulo>" "$1" | head -1 | cut -d: -f1); test -n "$a" && test -n "$b" && test "$a" -lt "$b" && grep -qF "Varios subdominios con poco en común: por módulo y capa" "$1"' _ "${lag}/references/names-and-folders.md"
+check "la plantilla pone solo por capa como default de un dominio" grep -qF "solo por capa si hay un solo dominio" "$tpl"
+check "interview-with-repo pregunta dominio o subdominios al crear ARCHITECTURE.md" bash -c 'grep -qF "un solo dominio o varios subdominios con poco en común" "$1" && grep -qF "docs/ARCHITECTURE.md" "$1"' _ "${package}/.apm/skills/interview-with-repo/SKILL.md"
 check "R-AGT-03 imita forma no incumplimientos" bash -c 'grep -qE "^\- \*\*R-AGT-03 \(DEF\)\*\*.*Imita la forma, no los incumplimientos de reglas que tengan\." "$1" && test "$(grep -cE "^\- \*\*R-AGT-03 " "$1")" -eq 1' _ "${lag}/assets/layered-architecture-guide.md"
 check "grep intensidad sin hueco ni Por decidir" bash -c 'hits=$(git -C "$1" grep -n -i "intensidad" -- .apm) && test -n "$hits" && ! git -C "$1" grep -n -i -E "Intensidad:[[:space:]]*Por decidir|\(intensidad,[[:space:]]*framework|Hueco:[[:space:]]*intensidad" -- .apm' _ "$package"
 

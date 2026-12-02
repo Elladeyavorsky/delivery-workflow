@@ -87,7 +87,7 @@ test("apm install --target opencode deja agentes, skills y eur-lex", { skip: has
     mkdirSync(join(work, "home"));
     execFileSync("git", ["init", "-q"], { cwd: target });
     execFileSync("apm", ["install", "../pkg", "--target", "opencode"], { cwd: target, stdio: "pipe", env: { ...process.env, HOME: join(work, "home") } });
-    assert.equal(readdirSync(join(target, ".opencode", "agents")).length, 9);
+    assert.equal(readdirSync(join(target, ".opencode", "agents")).length, 12);
     assert.equal(readdirSync(join(target, ".agents", "skills")).length, readdirSync(SKILLS).length);
     assert.equal(json(target, "opencode.json").mcp["eur-lex"].type, "local");
   } finally {
@@ -255,10 +255,10 @@ test("un fallo del comando que existe no pasa al de la app", async () => {
   assert.deepEqual(tried, ["opencode"]);
 });
 
-test("con un proveedor, apply escribe un modelo por nivel en los 9 agentes", async () => {
+test("con un proveedor, apply escribe un modelo por nivel en los 12 agentes", async () => {
   const p = project();
   const [r] = await cli(p, ["apply"]);
-  assert.equal(r.agents.length, 9);
+  assert.equal(r.agents.length, 12);
   assert.equal(getModelMd(agent(p, "concept-developer")), "anthropic/claude-opus-5-5");
   assert.equal(getModelMd(agent(p, "code-developer")), "anthropic/claude-sonnet-5-5");
   assert.equal(getModelMd(agent(p, "manage-commit")), "anthropic/claude-haiku-5-5");
@@ -329,7 +329,7 @@ test("apply quita skills solo en los agentes del paquete de opencode, aunque no 
   const claude = agent(p, "manage-commit", "claude");
   const [r] = await cli(p, ["apply", "--target", "opencode"], models("", "missing"));
   assert.ok(r.agents.every((a) => a.model === null && a.result === "cambiado"));
-  assert.ok(r.notes.some((n) => n.includes("«skills:» de 9 agentes")));
+  assert.ok(r.notes.some((n) => n.includes("«skills:» de 12 agentes")));
   assert.deepEqual(agentsWithSkills({ profiles, root: p.base, tool: "opencode" }), []);
   assert.equal(agent(p, "manage-commit"), stripSkills(before));
   assert.equal(agent(p, "manage-commit", "claude"), claude);
@@ -350,7 +350,7 @@ test("apply sin modelos queda anotado en opencode, con el proveedor elegido", as
   const p = project();
   const free = "libre/uno\nlibre/dos\notro/tres\n";
   await cli(p, ["apply", "--provider", "libre"], models(free));
-  assert.equal(statusLine({ profiles, root: p.base }), "configurado, pero ningún agente lleva modelo (opencode 9/9): heredan el del chat");
+  assert.equal(statusLine({ profiles, root: p.base }), "configurado, pero ningún agente lleva modelo (opencode 12/12): heredan el del chat");
   const [after] = await cli(p, ["detect"], models(free));
   assert.equal(after.provider, "libre");
   assert.equal(after.saved, false);
@@ -368,7 +368,7 @@ test("status pide configure-models mientras un agente de opencode lleve skills",
   const p = project();
   assert.match(statusLine({ profiles, root: p.base }), /sin configurar \(ejecuta \/configure-models: los agentes de opencode/);
   await cli(p, ["apply"]);
-  assert.equal(statusLine({ profiles, root: p.base }), "configurado (opencode 9/9)");
+  assert.equal(statusLine({ profiles, root: p.base }), "configurado (opencode 12/12)");
   const file = join(p.base, ".opencode/agents/manage-pr.md");
   writeFileSync(file, readFileSync(file, "utf8").replace("---\n", "---\nskills:\n  - x\n"));
   assert.match(statusLine({ profiles, root: p.base }), /^desincronizado .*skills.*\/configure-models/);

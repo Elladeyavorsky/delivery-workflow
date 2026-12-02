@@ -12,7 +12,10 @@ Si no existe `docs/ARCHITECTURE.md`:
 2. Identifica las rutas que impone el framework y las convenciones de nombres que ya se usan.
 3. Para un rol sin ubicación, propone la más coherente con lo existente y evita niveles nuevos en la raíz. Si hace falta una carpeta nueva (por ejemplo, para shared o platform), usa el nombre habitual del stack (`core/`, `lib/`, `internal/`...); si no hay ninguno, el del rol (`shared/`, `platform/`). Anótala en el mapa.
 4. Registra el mapa inferido en `docs/ARCHITECTURE.md` y, si el flujo es interactivo, confírmalo.
-5. Solo si el proyecto está vacío y el framework no impone nada puedes usar, de referencia: por módulo y capa (`modules/<módulo>/{presentation,application,domain,infrastructure}` + `shared/` + `platform/`) o solo por capa.
+5. Solo si el proyecto está vacío y ni la petición, ni el mapa, ni el árbol, ni el framework fijan la organización, decide así:
+   - **Un solo producto o dominio (por defecto): solo por capa.** Una carpeta por capa (`presentation/`, `application/`, `domain/`, `infrastructure/`) más `shared/` y `platform/`, bajo la raíz de código del stack (`src/`, `app/`...). Donde el framework mande otro nombre, se usa el suyo.
+   - **Varios subdominios con poco en común: por módulo y capa.** `modules/<módulo>/{presentation,application,domain,infrastructure}` + `shared/` + `platform/`. También si la petición o el mapa lo piden.
+   - Si no está claro y puedes preguntar, pregunta. Si no, solo por capa, anotada en el mapa; si hay duda real, `Por decidir` y va a «Huecos» con la recomendación «solo por capa».
 
 Las desviaciones se escriben en «Excepciones y decisiones» de `docs/ARCHITECTURE.md`.
 

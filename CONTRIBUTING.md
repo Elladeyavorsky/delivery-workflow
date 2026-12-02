@@ -58,7 +58,7 @@ Cualquier otro cambio, y todo cambio de diseño del paquete, necesita una issue 
 | Rama | `número-tipo-descripcion`, en minúsculas y con guiones. Ejemplo: `44-fix-setup-context7-subfolders`. | Inglés |
 | Commit | `tipo: qué hace el cambio`, en imperativo, con la descripción en minúscula y sin punto final. Si rompe algo que ya funcionaba, `tipo!:` y `BREAKING CHANGE:` en el cuerpo. | Inglés |
 
-El tipo es el mismo en la etiqueta de la issue, la rama y el commit: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`, con [Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/). Elige el que describe el cambio: el release lee los commits para decidir la versión.
+El tipo de la tarea es el mismo en la etiqueta de la issue y en la rama: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Los commits siguen [Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/) con el tipo de la tarea o, si describe mejor el trozo, `build`, `ci`, `perf`, `style` o `revert`. Elige el que describe el cambio: el release lee los commits para decidir la versión. La regla del mensaje está en [`check-commit.sh`](.apm/skills/commit-changes/scripts/check-commit.sh). Los commits de merge no se comprueban.
 
 ## Flujo de trabajo
 

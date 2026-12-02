@@ -14,3 +14,9 @@ Con la sección:
 - Una duda que el checklist no resuelve va a `legal-advisor` como consulta legal ([LEGAL-CONSULTATIONS.md](LEGAL-CONSULTATIONS.md)).
 
 Los artículos citados viajan en la skill como copia informativa de los textos consolidados, con su fuente y su fecha. El checklist está pendiente de revisión jurídica.
+
+## Registro local de trazas
+
+Cuando el proyecto activa o declara el monitoreo local con Langfuse, las trazas del ciclo quedan en su equipo con una retención documentada de 30 días; `reset --drop-data` las borra de inmediato. `/setup-compliance` refleja ese registro en la señal `traceMonitoring` y lo lleva, con su fuente, a la sección «Registro local de trazas» de la DPIA y a la sección «Evaluación» de la ficha del sistema. Sin señales, deja el hueco. [docs/LANGFUSE.md](LANGFUSE.md) describe qué se guarda, el host local, la retención y los límites por herramienta, y sirve de fuente citable para esos textos.
+
+La guía no decide si ese registro exige una evaluación de impacto ni fija su base jurídica: la persona responsable del proyecto decide. Ni la guía ni `/setup-compliance` afirman que el proyecto cumpla la ley.

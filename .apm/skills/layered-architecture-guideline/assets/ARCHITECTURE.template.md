@@ -2,7 +2,7 @@
 
 Estas rutas son la única referencia válida para ubicar archivos. La plantilla se adapta al proyecto, nunca al revés.
 
-Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, añade las secciones que falten; no sustituyas el fichero ni cambies las rutas que ya hay.
+Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, añade las secciones que falten (salvo «Módulos» si el proyecto no los tiene); no sustituyas el fichero ni cambies las rutas que ya hay.
 
 ## Mapa de capas
 
@@ -21,6 +21,8 @@ Si el proyecto tiene varias partes (por ejemplo backend y frontend), repite esta
 
 ## Módulos
 
+Si el proyecto no tiene módulos (organización solo por capa), elimina esta sección completa, con su título.
+
 - Cómo se reconoce un módulo: Por decidir
 - API pública: Por decidir
 
@@ -32,10 +34,10 @@ Si el proyecto tiene varias partes (por ejemplo backend y frontend), repite esta
 
 ## Intensidad y organización
 
-Una línea por módulo, ligera o completa según «Intensidad y variante».
+Una línea por módulo (una sola, del proyecto, si no hay módulos), ligera o completa según «Intensidad y variante».
 - Intensidad:
   - `<módulo>`: ligera | completa
-- Organización: Por decidir (por módulo y capa, o solo por capa)
+- Organización: Por decidir (solo por capa si hay un solo dominio, que es lo habitual en un proyecto nuevo; por módulo y capa si hay varios subdominios con poco en común; la petición, el mapa, el árbol y el framework mandan antes)
 - Nombres de archivo: Por decidir
 - Unidades por archivo: Por decidir
 

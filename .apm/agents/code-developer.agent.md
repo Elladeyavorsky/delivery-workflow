@@ -22,7 +22,7 @@ skills:
 
 ## 3. Flujo de Trabajo (Paso a Paso)
 
-1. **Recepción:** El encargo trae el número de la issue, la ronda y la task. Si es un ciclo de cambios pedidos, trae también revisión.
+1. **Recepción:** El encargo empieza por el bloque fijo `Issue:` / `Huella:` / `Ronda:` / `Task:` del orquestador (`delivery-workflow`, «Formato del encargo»). De ahí saca el número de la issue, la huella, la ronda y la task. Si es un ciclo de cambios pedidos, tras el bloque trae también revisión.
 2. **Validación:** Lee los documentos del proyecto que existan: `docs/CONSTITUTION.md`, `docs/STYLE.md`, `docs/ARCHITECTURE.md` y `docs/COMMANDS.md`. Lee la spec, el plan y las tasks con `issue-spec read` (con `--revision` si el encargo es de revisión).
 3. **Procesamiento:** Implementa únicamente la task de la ronda. Antes de cerrar, ejecuta el linter y el formateador del proyecto sobre el código tocado, si los tiene, y el `Comando` de `docs/ARCHITECTURE.md`. Una task que solo pida el linter o el formateador se ejecuta igual. Cada fichero nuevo va en la capa y la ruta que dice `docs/ARCHITECTURE.md`, según `layered-architecture-guideline`. Si falla, corrige el código. Si `Comando` es `Por decidir`, no existe o no se puede ejecutar, dilo al cerrar como «fronteras no comprobadas» con la causa; no lo des por bueno. Cada operación nueva lleva el nombre que fija el plan o el «Vocabulario de operaciones» de `docs/ARCHITECTURE.md`, sin los nombres genéricos que prohíbe R-EST-09.
 4. **Formateo:** Lista los ficheros de código que has cambiado, el resultado del linter, el formateador y las fronteras, y qué documentación ha quedado desfasada con su motivo. La documentación se queda como está para `concept-developer`. El ciclo es quien da la spec por pasada, no este agente.
