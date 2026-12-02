@@ -6,6 +6,8 @@ repository: https://github.com/venturars/delivery-workflow
 keywords: [git, github, gitlab, workflow, spec, agents, opencode, claude-code, cursor, codex]
 targets: [opencode, claude, cursor, codex]
 dependencies:
+  apm:
+    - ./opencode-commands
   mcp:
     - name: eur-lex
       registry: false

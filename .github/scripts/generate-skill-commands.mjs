@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Genera un comando por skill: `.apm/prompts/<skill>.prompt.md`. APM los instala como
-// comandos de opencode, Claude Code y Cursor. La fuente es `.apm/skills/*/SKILL.md`: el nombre y la
+// Genera un comando por skill: `opencode-commands/.apm/prompts/<skill>.prompt.md`. Es un paquete
+// APM aparte, con `targets: [opencode]`, que `apm.yml` declara como `./opencode-commands`: los
+// comandos llegan solo a opencode, porque Claude Code y Cursor ya listan las skills como `/skill`.
+// La fuente es `.apm/skills/*/SKILL.md`: el nombre y la
 // descripción del comando salen de la skill, y los prompts no se editan a mano. Solo para quien
 // mantiene el paquete.
 //
 // Uso: node .github/scripts/generate-skill-commands.mjs [--check] [--root RUTA]
 //   sin opciones  escribe los prompts y borra los que generó para skills que ya no existen
 //   --check       no escribe: sale con 1 y lista lo que falta, lo que sobra y lo que difiere
-// Los comandos escritos a mano en `.apm/prompts/`, sin skill, se dejan como están.
+// Los comandos escritos a mano en esa carpeta, sin skill, se dejan como están.
 //
 // Sin parser YAML: el repositorio no tiene `package.json` ni dependencias, y un parser sería una
 // dependencia nueva para leer dos campos. En su lugar, `readSkillHeader` rechaza con un error que dice el
@@ -20,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = join(here, "..", "..");
 export const PROMPT_SUFFIX = ".prompt.md";
+export const PROMPTS_PATH = "opencode-commands/.apm/prompts";
 
 export class CommandsError extends Error {}
 
@@ -69,13 +72,13 @@ function currentPrompts(promptsDir) {
 }
 
 // Un prompt sin skill solo sobra si lo escribió este generador: su cuerpo es el de `promptText`.
-// Un comando que alguien escribió a mano en `.apm/prompts/` no se toca ni se borra.
+// Un comando que alguien escribió a mano en esa carpeta no se toca ni se borra.
 const GENERATED_BODY = /^Carga la skill `[^`\n]+` y ejecútala con estos argumentos: \$ARGUMENTS$/m;
 
 // Compara los prompts del disco con los que salen de las skills.
 export function diffPrompts(root = DEFAULT_ROOT) {
   const expected = expectedPrompts(root);
-  const current = currentPrompts(join(root, ".apm", "prompts"));
+  const current = currentPrompts(join(root, PROMPTS_PATH));
   return {
     missing: [...expected.keys()].filter((name) => !current.has(name)),
     extra: [...current].filter(([name, text]) => !expected.has(name) && GENERATED_BODY.test(text)).map(([name]) => name),
@@ -95,16 +98,16 @@ export function run(argv = [], { root: defaultRoot = DEFAULT_ROOT } = {}) {
   if (check) {
     if (!stale) return "Los comandos están al día con las skills.";
     const lines = [
-      ...diff.missing.map((name) => `falta .apm/prompts/${name}${PROMPT_SUFFIX}`),
-      ...diff.extra.map((name) => `sobra .apm/prompts/${name}${PROMPT_SUFFIX}: no hay skill ${name}`),
-      ...diff.different.map((name) => `.apm/prompts/${name}${PROMPT_SUFFIX} no coincide con la skill ${name}`),
+      ...diff.missing.map((name) => `falta ${PROMPTS_PATH}/${name}${PROMPT_SUFFIX}`),
+      ...diff.extra.map((name) => `sobra ${PROMPTS_PATH}/${name}${PROMPT_SUFFIX}: no hay skill ${name}`),
+      ...diff.different.map((name) => `${PROMPTS_PATH}/${name}${PROMPT_SUFFIX} no coincide con la skill ${name}`),
     ];
     throw new CommandsError(
       `${lines.join("\n")}\nEjecuta node .github/scripts/generate-skill-commands.mjs y sube los cambios.`,
     );
   }
 
-  const promptsDir = join(root, ".apm", "prompts");
+  const promptsDir = join(root, PROMPTS_PATH);
   mkdirSync(promptsDir, { recursive: true });
   for (const [name, text] of expectedPrompts(root)) writeFileSync(join(promptsDir, `${name}${PROMPT_SUFFIX}`), text);
   for (const name of diff.extra) rmSync(join(promptsDir, `${name}${PROMPT_SUFFIX}`));

@@ -26,7 +26,11 @@ Cada skill que lleva `scripts/gitlab.mjs` tiene la misma copia. Las copias tiene
 
 ## Comandos de las skills
 
-Cada skill de `.apm/skills/` tiene su comando en `.apm/prompts/<skill>.prompt.md`. APM los instala en `.opencode/commands/`, `.claude/commands/` y `.cursor/commands/`; Codex no tiene comandos en APM. El comando lleva la `description` de la skill y le pide al agente que cargue la skill con los argumentos que escribió la persona.
+opencode no lista las skills al escribir `/`; Claude Code y Cursor sí. Por eso cada skill de `.apm/skills/` tiene un comando solo para opencode, en `opencode-commands/.apm/prompts/<skill>.prompt.md`. El comando lleva la `description` de la skill y le pide al agente que cargue la skill con los argumentos que escribió la persona. Codex no tiene comandos en APM.
+
+`opencode-commands/` es un paquete APM aparte con `targets: [opencode]`. El `apm.yml` de la raíz lo declara en `dependencies.apm` como `./opencode-commands`, así que se instala con el paquete principal y APM lo deja solo en `.opencode/commands/`. En un proyecto que no usa opencode, `apm install` salta el paquete y avisa de que sus `targets` no coinciden; no falla.
+
+Declara el paquete con la ruta relativa, no como `venturars/delivery-workflow/opencode-commands#vX.Y.Z`. El paquete no puede listarse a sí mismo con otra etiqueta ([Publicar una versión](#publicar-una-versión)): `apm update` pediría dos commits del mismo repositorio. La ruta relativa sale siempre del mismo commit que el paquete principal, y `self-release.py` y la comprobación de la pull request, que solo buscan `venturars/delivery-workflow` o `venturars/delivery-workflow#…`, no la tocan. `tests/skill-commands.test.mjs` lo comprueba. La `version` de `opencode-commands/apm.yml` no se usa: no la cambies.
 
 Los prompts salen de las skills y no se editan a mano. Al añadir, renombrar o quitar una skill, o al cambiar su `description`, regenéralos desde la raíz del repositorio y sube el resultado:
 
@@ -34,7 +38,7 @@ Los prompts salen de las skills y no se editan a mano. Al añadir, renombrar o q
 node .github/scripts/generate-skill-commands.mjs
 ```
 
-`node .github/scripts/generate-skill-commands.mjs --check` no escribe nada: sale con error si falta un comando, sobra uno o no coincide con su skill. Lo ejecuta `tests/skill-commands.test.mjs`. La cabecera de cada skill lleva `name` igual que su carpeta y `description` entre comillas dobles en una sola línea. El generador solo borra los prompts que él escribió para una skill que ya no existe: un comando escrito a mano en `.apm/prompts/`, sin skill, se queda.
+`node .github/scripts/generate-skill-commands.mjs --check` no escribe nada: sale con error si falta un comando, sobra uno o no coincide con su skill. Lo ejecuta `tests/skill-commands.test.mjs`. La cabecera de cada skill lleva `name` igual que su carpeta y `description` entre comillas dobles en una sola línea. El generador solo borra los prompts que él escribió para una skill que ya no existe: un comando escrito a mano en esa carpeta, sin skill, se queda.
 
 Si la persona ya tiene un comando propio con el nombre de una skill, `apm install` lo conserva y avisa; con `--force` lo sobrescribe. APM regenera los comandos que instaló: una edición a mano se pierde.
 

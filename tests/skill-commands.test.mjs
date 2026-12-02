@@ -1,13 +1,14 @@
-// Los comandos de las skills: cada skill de .apm/skills/ tiene su .apm/prompts/<skill>.prompt.md
+// Los comandos de las skills: cada skill de .apm/skills/ tiene su opencode-commands/.apm/prompts/<skill>.prompt.md
 // y el generador los mantiene al día.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CommandsError, DEFAULT_ROOT, diffPrompts, expectedPrompts, promptText, readSkillHeader, run,
+  CommandsError, DEFAULT_ROOT, PROMPTS_PATH, diffPrompts, expectedPrompts, promptText, readSkillHeader, run,
 } from "../.github/scripts/generate-skill-commands.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,7 +38,7 @@ test("cada skill del paquete tiene su comando y ningún comando queda sin skill"
 test("el comando lleva la descripción de la skill y carga la skill por su nombre", () => {
   for (const [name, text] of expectedPrompts(root)) {
     const skill = readSkillHeader(join(root, ".apm", "skills", name, "SKILL.md"));
-    const file = readFileSync(join(root, ".apm", "prompts", `${name}.prompt.md`), "utf8");
+    const file = readFileSync(join(root, PROMPTS_PATH, `${name}.prompt.md`), "utf8");
     assert.equal(file, text);
     assert.ok(file.startsWith(`---\ndescription: ${skill.description}\n---\n`), name);
     assert.ok(file.includes(`la skill \`${name}\``), name);
@@ -58,35 +59,35 @@ test("--check dice qué comando falta, cuál sobra y cuál no coincide", () => {
   assert.equal(run(["--check"], { root: dir }), "Los comandos están al día con las skills.");
 
   rmPrompt(dir, "alfa");
-  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
-  writeFileSync(join(dir, ".apm", "prompts", "beta.prompt.md"), "editado a mano\n");
+  writeFileSync(join(dir, PROMPTS_PATH, "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
+  writeFileSync(join(dir, PROMPTS_PATH, "beta.prompt.md"), "editado a mano\n");
   assert.deepEqual(diffPrompts(dir), { missing: ["alfa"], extra: ["fantasma"], different: ["beta"] });
   assert.throws(() => run(["--check"], { root: dir }), (e) => {
     assert.ok(e instanceof CommandsError);
-    for (const line of ["falta .apm/prompts/alfa.prompt.md", "sobra .apm/prompts/fantasma.prompt.md", "no coincide con la skill beta"]) {
+    for (const line of [`falta ${PROMPTS_PATH}/alfa.prompt.md`, `sobra ${PROMPTS_PATH}/fantasma.prompt.md`, "no coincide con la skill beta"]) {
       assert.ok(e.message.includes(line), line);
     }
     return true;
   });
-  assert.equal(existsSync(join(dir, ".apm", "prompts", "alfa.prompt.md")), false, "--check no escribe");
+  assert.equal(existsSync(join(dir, PROMPTS_PATH, "alfa.prompt.md")), false, "--check no escribe");
 });
 
 test("sin opciones repone lo que falta, corrige lo que difiere y borra lo que sobra", () => {
   const dir = packageWith({ alfa: header("alfa"), beta: header("beta") });
   run([], { root: dir });
   rmPrompt(dir, "alfa");
-  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
-  writeFileSync(join(dir, ".apm", "prompts", "beta.prompt.md"), "editado a mano\n");
+  writeFileSync(join(dir, PROMPTS_PATH, "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
+  writeFileSync(join(dir, PROMPTS_PATH, "beta.prompt.md"), "editado a mano\n");
 
   assert.equal(run([], { root: dir }), "Comandos escritos: 2. Borrados: 1.");
   assert.deepEqual(diffPrompts(dir), { missing: [], extra: [], different: [] });
-  assert.equal(existsSync(join(dir, ".apm", "prompts", "fantasma.prompt.md")), false);
+  assert.equal(existsSync(join(dir, PROMPTS_PATH, "fantasma.prompt.md")), false);
 });
 
 test("un comando escrito a mano, sin skill, no se señala ni se borra", () => {
   const dir = packageWith({ alfa: header("alfa") });
   run([], { root: dir });
-  const propio = join(dir, ".apm", "prompts", "propio.prompt.md");
+  const propio = join(dir, PROMPTS_PATH, "propio.prompt.md");
   writeFileSync(propio, "---\ndescription: Mío\n---\n\nHaz lo mío.\n");
 
   assert.deepEqual(diffPrompts(dir), { missing: [], extra: [], different: [] });
@@ -100,7 +101,7 @@ test("una skill nueva sin comando hace fallar --check con su nombre", () => {
   run([], { root: dir });
   mkdirSync(join(dir, ".apm", "skills", "nueva"));
   writeFileSync(join(dir, ".apm", "skills", "nueva", "SKILL.md"), `---\n${header("nueva")}\n---\n`);
-  assert.throws(() => run(["--check"], { root: dir }), /falta \.apm\/prompts\/nueva\.prompt\.md/);
+  assert.throws(() => run(["--check"], { root: dir }), /falta opencode-commands\/\.apm\/prompts\/nueva\.prompt\.md/);
 });
 
 test("una cabecera mal escrita para el generador da un error que dice dónde", () => {
@@ -118,13 +119,32 @@ test("--root sin ruta da un error claro", () => {
   assert.throws(() => run(["--root"]), /--root pide una ruta/);
 });
 
-test(".gitignore ignora los comandos que APM copia en cada herramienta", () => {
-  const ignored = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
-  for (const line of [".opencode/", ".claude/commands/", ".cursor/commands/"]) {
-    assert.ok(ignored.includes(line), `${line} falta en .gitignore`);
-  }
+test("los comandos van en un paquete aparte solo para opencode, que apm.yml declara con ruta relativa", () => {
+  const main = readFileSync(join(root, "apm.yml"), "utf8");
+  const sub = readFileSync(join(root, "opencode-commands", "apm.yml"), "utf8");
+  assert.match(main, /^dependencies:\n {2}apm:\n {4}- \.\/opencode-commands$/m);
+  assert.match(sub, /^targets: \[opencode\]$/m);
+  assert.equal(existsSync(join(root, ".apm", "prompts")), false, "los prompts no van en el paquete principal");
+});
+
+test("la ruta relativa no es una autodependencia: ni la comprobación ni el release la tocan", () => {
+  const selfRelease = join(root, ".github/scripts/self-release.py");
+  const repo = "venturars/delivery-workflow";
+  const py = (...args) => execFileSync("python3", [selfRelease, ...args], { encoding: "utf8" });
+  const manifest = join(root, "apm.yml");
+  assert.equal(py("pin", repo, "--file", manifest), "", "la comprobación de la pull request no ve autodependencia");
+  assert.equal(py("align", repo, "--check", "--file", manifest).trim(), "absent");
+
+  // Lo que hace el release sobre staging: poner la versión y quitar la autodependencia.
+  const copy = join(mkdtempSync(join(tmpdir(), "skill-commands-")), "apm.yml");
+  writeFileSync(copy, readFileSync(manifest, "utf8"));
+  py("set-version", "9.9.9", "--file", copy);
+  py("align", repo, "--file", copy);
+  const after = readFileSync(copy, "utf8");
+  assert.match(after, /^version: "?9\.9\.9"?$/m);
+  assert.match(after, /^dependencies:\n {2}apm:\n {4}- \.\/opencode-commands$/m);
 });
 
 function rmPrompt(dir, name) {
-  rmSync(join(dir, ".apm", "prompts", `${name}.prompt.md`));
+  rmSync(join(dir, PROMPTS_PATH, `${name}.prompt.md`));
 }

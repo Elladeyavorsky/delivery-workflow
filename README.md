@@ -109,7 +109,7 @@ Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setu
 
 Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
-Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. Cada skill del paquete es también un comando en opencode, Claude Code y Cursor: escribe `/` y elige la que quieras, por ejemplo `/check-status`. En Codex, llama a las skills con `$` en vez de `/`.
+Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode, cada skill del paquete es también un comando: escribe `/` y elige la que quieras, por ejemplo `/check-status`. Claude Code y Cursor ya listan las skills con `/`. En Codex, llámalas con `$` en vez de `/`.
 
 | Pide | Qué pasa |
 |---|---|
