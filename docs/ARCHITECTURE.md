@@ -74,7 +74,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 | Servicios (Langfuse) | `.apm/skills/setup-langfuse/scripts/setup-langfuse.mjs`, `.apm/skills/setup-langfuse/scripts/eval.mjs` | `detect` / `apply` / `reset` y evaluación local: datasets, juez Ollama y experimentos. Ligera. |
 | Servicios (telemetría) | `.apm/skills/setup-langfuse/scripts/telemetry/**/*.mjs` | Envío OTLP, enmascarado, cola local, estado de sesión y parseo del encargo. Ligera. |
 | Servicios (feedback) | `.apm/skills/report-feedback/scripts/*.mjs`, `.apm/skills/report-feedback/scripts/*.sh` | Borrador desde trazas, dedupe y apertura de `issues/new`. Ligera. |
-| Shared (Langfuse) | `.apm/skills/setup-langfuse/assets/`, `.apm/skills/report-feedback/` | Compose de Langfuse v3, matriz de capacidades, diseño de adaptadores y plugin OpenCode. La plantilla y la etiqueta de feedback viven en `.github/ISSUE_TEMPLATE/`. |
+| Shared (Langfuse) | `.apm/skills/setup-langfuse/assets/`, `.apm/skills/report-feedback/` | Compose de Langfuse v4, matriz de capacidades, diseño de adaptadores y plugin OpenCode. La plantilla y la etiqueta de feedback viven en `.github/ISSUE_TEMPLATE/`. |
 
 ### Módulos
 

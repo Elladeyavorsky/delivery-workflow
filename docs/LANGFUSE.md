@@ -119,6 +119,6 @@ Los ítems se escriben a mano o se toman de una traza real con `--trace-id`, que
 
 La política de retención documentada para las trazas locales es de **30 días**. El paquete no ejecuta una purga automática: `reset --drop-data` es la orden que borra los datos de inmediato y la persona responsable decide cuándo lanzarla.
 
-`/setup-compliance` detecta el registro local de trazas sin activarlo. Su señal `traceMonitoring` distingue entre proyecto que lo declara y proyecto que lo tiene activo, cita una fuente (`source`) y lista todas (`sources`): `.env`, `.langfuse/docker-compose.yml`, los ficheros de hooks, el plugin de OpenCode, `.env.example` y este documento. Con señales, la DPIA incluye la sección «Registro local de trazas» y la ficha del sistema la sección «Evaluación», con la retención de 30 días y la fuente; sin señales, deja el hueco. Este documento es la fuente citable para esos textos. Ver [COMPLIANCE.md](COMPLIANCE.md) y [DATA-PROTECTION.md](DATA-PROTECTION.md).
+`/setup-compliance` detecta este registro con la señal `traceMonitoring`, sin activarlo, y cita este documento como fuente en la DPIA y en la ficha del sistema: ver [COMPLIANCE.md](COMPLIANCE.md#registro-local-de-trazas).
 
 Esta documentación describe el comportamiento del paquete. No declara conformidad legal ni sustituye la evaluación que haga la persona responsable del proyecto.
