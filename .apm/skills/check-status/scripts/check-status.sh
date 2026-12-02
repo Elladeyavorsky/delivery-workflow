@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Resume la rama, la rama base, el modo, el forge, el token del .env, Node, el remoto y los cambios locales.
+# Resume la rama, la rama base, el modo, el forge, el token del .env, Node, OpenCode si hay CLI, el remoto y los cambios locales.
 
 set -euo pipefail
 
@@ -238,6 +238,37 @@ else
     echo "Node: ${node_version}"
   else
     echo "Node: ${node_version}. Hace falta Node 24 o superior."
+  fi
+fi
+
+# OpenCode: solo si está en el PATH. Nunca para el script.
+opencode_at_least() {
+  local got=$1 need=$2 i
+  local -a g n
+  IFS=. read -r -a g <<<"$got"
+  IFS=. read -r -a n <<<"$need"
+  for i in 0 1 2; do
+    if (( 10#${g[i]:-0} > 10#${n[i]:-0} )); then
+      return 0
+    fi
+    if (( 10#${g[i]:-0} < 10#${n[i]:-0} )); then
+      return 1
+    fi
+  done
+  return 0
+}
+
+if command -v opencode >/dev/null 2>&1; then
+  if opencode_raw=$(opencode --version 2>/dev/null) &&
+    [[ "$opencode_raw" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+    opencode_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+    if opencode_at_least "$opencode_version" 2.4.3; then
+      echo "OpenCode: ${opencode_version}"
+    else
+      echo "OpenCode: ${opencode_version}. Hace falta OpenCode 2.4.3 o superior."
+    fi
+  else
+    echo "OpenCode: no se pudo leer la versión. Hace falta OpenCode 2.4.3 o superior."
   fi
 fi
 
