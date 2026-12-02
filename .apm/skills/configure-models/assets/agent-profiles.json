@@ -3,7 +3,8 @@
   "tiers": {
     "heavy": "Pesado: el modelo más capaz que tengas.",
     "standard": "Estándar: buen equilibrio entre calidad y coste.",
-    "light": "Ligero: el más rápido y barato."
+    "light": "Ligero: el más rápido y barato.",
+    "second": "Segunda opinión: uno capaz y distinto del primer revisor."
   },
   "agents": {
     "concept-developer": {
@@ -25,6 +26,19 @@
     "legal-advisor": {
       "tier": "heavy",
       "why": "Responde dudas legales con su fuente: una respuesta mal leída acaba como requisito en la spec."
+    },
+    "pr-reviewer": {
+      "tier": "heavy",
+      "why": "Revisa la pull request: un fallo que no ve puede llegar a fusionarse."
+    },
+    "pr-second-reviewer": {
+      "tier": "second",
+      "differsFrom": "pr-reviewer",
+      "why": "Revisa la misma pull request con otro modelo, que ve otros fallos."
+    },
+    "pr-judge": {
+      "tier": "heavy",
+      "why": "Contrasta las dos revisiones con el código y decide el resultado."
     },
     "manage-issue": {
       "tier": "light",
@@ -68,6 +82,12 @@
           "/.*(^|[-_./])mini($|[-_.])",
           "/(.*/)?gemini-[^/]*flash[^/]*$",
           "/(.*/)?claude-[^/]*sonnet[^/]*$"
+        ],
+        "second": [
+          "/(.*/)?gpt-[\\d.]+-codex$",
+          "/(.*/)?gpt-[\\d.]+$",
+          "/(.*/)?claude-[^/]*sonnet[^/]*$",
+          "/(.*/)?claude-[^/]*opus[^/]*$"
         ]
       }
     },
@@ -89,6 +109,13 @@
         "light": [
           "^claude-.*haiku",
           "(^|[-_.])mini($|[-_.])",
+          "^composer"
+        ],
+        "second": [
+          "^gpt-5(\\.\\d+)?-high$",
+          "^gpt-5(\\.\\d+)?$",
+          "^claude-.*sonnet",
+          "^claude-.*opus",
           "^composer"
         ]
       }
@@ -121,6 +148,12 @@
           "^claude-.*haiku",
           "^sonnet$",
           "^claude-.*sonnet"
+        ],
+        "second": [
+          "^sonnet$",
+          "^claude-.*sonnet",
+          "^opus$",
+          "^claude-.*opus"
         ]
       }
     },
@@ -141,6 +174,10 @@
           "(^|[-_.])mini($|[-_.])",
           "^gpt-[\\d.]+-codex$",
           "^gpt-[\\d.]+$"
+        ],
+        "second": [
+          "^gpt-[\\d.]+$",
+          "^gpt-[\\d.]+-codex$"
         ]
       }
     }

@@ -71,11 +71,16 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 | Platform | Node 24+, `gh`, APM | |
 | Raíz de composición | `apm.yml` | Manifiesto del paquete. |
 | Pruebas | `tests/*.mjs`, `tests/scripts.test.sh`, `tests/docs_rag/` | |
+| Servicios (Langfuse) | `.apm/skills/setup-langfuse/scripts/setup-langfuse.mjs`, `.apm/skills/setup-langfuse/scripts/eval.mjs` | `detect` / `apply` / `reset` y evaluación local: datasets, juez Ollama y experimentos. Ligera. |
+| Servicios (telemetría) | `.apm/skills/setup-langfuse/scripts/telemetry/**/*.mjs` | Envío OTLP, enmascarado, cola local, estado de sesión y parseo del encargo. Ligera. |
+| Servicios (feedback) | `.apm/skills/report-feedback/scripts/*.mjs`, `.apm/skills/report-feedback/scripts/*.sh` | Borrador desde trazas, dedupe y apertura de `issues/new`. Ligera. |
+| Shared (Langfuse) | `.apm/skills/setup-langfuse/assets/`, `.apm/skills/report-feedback/` | Compose de Langfuse v3, matriz de capacidades, diseño de adaptadores y plugin OpenCode. La plantilla y la etiqueta de feedback viven en `.github/ISSUE_TEMPLATE/`. |
 
 ### Módulos
 
 - Cómo se reconoce un módulo: una skill (carpeta con `SKILL.md`) o un agente (`.agent.md`).
 - API pública: el nombre de la skill o del agente y la CLI de su script.
+- Los módulos del monitoreo local son `setup-langfuse` (`detect` / `apply` / `reset` con `--drop-data`; `eval.mjs` con `upsert-dataset` / `add-item` / `run`) y `report-feedback` (`draft` / `ensure-label`). `apply` instala además un plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`; no es una skill. Sus reglas viven en los scripts, sin capa de dominio extraída.
 
 ### Framework
 
@@ -83,6 +88,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 | --- | --- | --- |
 | `.apm/skills/*/SKILL.md` | Presentación | Frontmatter YAML y prosa; el script no pregunta. |
 | `.apm/agents/*.agent.md` | Presentación | Frontmatter del agente. |
+| `.apm/skills/setup-langfuse/assets/opencode-plugin/index.ts` | Integración | Plantilla del plugin que `apply` copia a `.opencode/plugins/delivery-workflow-langfuse/`; API V2 `Plugin.define`. |
 | `apm.yml` | Manifiesto | Versión, destinos y MCP. |
 
 ### Intensidad y organización

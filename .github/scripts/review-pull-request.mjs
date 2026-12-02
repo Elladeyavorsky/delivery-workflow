@@ -9,7 +9,7 @@ const BRANCH_NAME = new RegExp(
   `^[1-9][0-9]*-(${TYPES})-[a-z0-9]+(?:-[a-z0-9]+)*$`,
 );
 const TITLE_SCRIPT = fileURLToPath(new URL(
-  '../../.apm/skills/manage-pr-base/scripts/check-title.sh',
+  '../../.apm/skills/manage-pr/scripts/check-title.sh',
   import.meta.url,
 ));
 const COMMIT_SCRIPT = fileURLToPath(new URL(

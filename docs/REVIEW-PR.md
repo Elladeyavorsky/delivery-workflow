@@ -1,0 +1,76 @@
+# Revisar una pull request
+
+`/review-pr` revisa una pull request contigo cuando lo pides, tuya o de otra persona. La revisan dos agentes con modelos distintos y un tercero decide el resultado. Usa el token del [fichero `.env`](../README.md#el-fichero-env), en GitHub y en [GitLab](GITLAB.md). En GitLab, la pull request es el merge request. Los pasos que sigue el agente están en la skill [`review-pr`](../.apm/skills/review-pr/SKILL.md).
+
+## Antes de la primera revisión
+
+1. Instala el paquete (`apm install`), que deja la skill y los agentes.
+2. Ejecuta `/configure-models` y comprueba que `pr-reviewer` y `pr-second-reviewer` llevan modelos distintos ([Modelos de los agentes](MODELS.md)).
+
+## Cómo se lanza
+
+| Escribes | Qué revisa |
+|---|---|
+| `/review-pr` | La pull request de la rama en la que estás. Si no estás en ninguna, pide el número. |
+| `/review-pr N` | La pull request número `N`. |
+| `/review-pr URL` | La pull request de esa dirección. |
+
+Cambia `N` y `URL` por los de tu pull request. Por ejemplo, `/review-pr 12` o `/review-pr https://github.com/equipo/proyecto/pull/12`. El número y el proyecto son inventados.
+
+La dirección tiene que ser del proyecto en el que estás. La de otro proyecto se rechaza sin revisar nada.
+
+En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». También puedes pedirla a [`/delivery-workflow`](../README.md#uso): «Revisa la PR 12».
+
+## Checks
+
+La revisión empieza por los checks: los de GitHub Actions o los del pipeline de GitLab. Si alguien sube cambios antes de que empiecen los agentes, vuelve a leerlos.
+
+| Estado | Qué pasa |
+|---|---|
+| Alguno falla | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
+| Alguno sin terminar | Lo dice y para. |
+| GitLab está parado en un paso manual | No rechaza: nombra el paso, pide lanzarlo y para. |
+| Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
+| Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
+| En verde | Sigue con la revisión. |
+
+## Los tres agentes
+
+| Agente | Qué hace |
+|---|---|
+| `pr-reviewer` | Revisa el cambio con un modelo. |
+| `pr-second-reviewer` | Revisa lo mismo con otro modelo, sin ver lo que encuentra el primero. |
+| `pr-judge` | Comprueba los puntos de los dos contra el código, junta los repetidos, resuelve las contradicciones, descarta los que el código no sostiene y entrega una sola lista. |
+
+Los dos que revisan comprueban que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto. Leen la lista de ficheros cambiados y después cada fichero, por tramos si hace falta, y dicen cuáles no han revisado. Los tres solo leen: no publican, no editan y no ejecutan el código.
+
+Cada revisión lanza tres agentes, así que consume más que una con uno solo.
+
+### Con un solo modelo
+
+Si los dos que revisan no tienen modelo, o tienen el mismo, la revisión lo dice, recomienda `/configure-models` y pregunta si sigue con uno solo. Con tu sí, revisa `pr-reviewer`, no se lanza `pr-judge` y el resultado indica que fue con un solo modelo.
+
+La comprobación compara los nombres escritos en los agentes. No puede saber qué modelo usa la herramienta al lanzarlos: dos nombres distintos pueden ser el mismo modelo, y Cursor usa el del chat sin avisar si no reconoce un nombre ([Notas por herramienta](MODELS.md#notas-por-herramienta)).
+
+## Resultado y decisión
+
+La revisión va en el idioma del chat. El código, las rutas y los encabezados de los comentarios no se traducen.
+
+1. Si hay ficheros sin revisar, los nombra. Dice cuántos puntos descartó `pr-judge` y da el motivo si lo pides.
+2. Enseña un resumen: qué puede pasarte, cómo se arregla y qué importancia tiene cada punto.
+3. Explica un problema cada vez, como a una persona junior: un ejemplo, qué pasa hoy y qué debería pasar, ficheros, líneas y arreglo.
+4. Preguntas lo que no entiendas y decides punto por punto.
+5. Por lo que se quede sin cambiar, sugiere un comentario `## Advertencia de revisión`, que no cuenta como cambio pedido.
+
+Si un agente falla, la revisión lo dice y pregunta si lo repite. No presenta como completa una revisión a medias.
+
+## Final
+
+- **Team mode:** si la pull request es de otra persona, ofrece un comentario con los puntos que elijas. Después te recomienda avisar a mano a la otra parte.
+- **Simple mode:** si es la pull request de la tarea abierta, los cambios que aceptes siguen «La PR pide cambios» del [flujo](../README.md#uso). Los de otra pull request solo se listan.
+
+## Límites
+
+- Los comentarios de advertencia y de puntos se publican solo si los confirmas.
+- La revisión no aprueba, no retira un rechazo, no edita código y no avisa a nadie.
+- Un rechazo lo retira la persona: saca su pull request de draft, aprueba o descarta la revisión en GitHub, o resuelve el hilo en GitLab.

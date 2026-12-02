@@ -1,0 +1,63 @@
+name: Feedback del paquete
+description: Reporta un fallo o mejora de delivery-workflow con evidencia de Langfuse local
+title: "Report package feedback"
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Feedback del paquete hacia `venturars/delivery-workflow`. Preferible generar el borrador con la skill `report-feedback` (Langfuse local). Sin pegar la transcripción completa del chat ni secretos.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qué se esperaba
+      description: Comportamiento esperado del paquete o del ciclo.
+      placeholder: El subagente code-developer debía dejar pasar los tests de la task.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: Qué pasó
+      description: Qué observaste. Sin volcar el chat completo.
+      placeholder: El script salió 1 y el ciclo se detuvo en la ronda 3.
+    validations:
+      required: true
+  - type: input
+    id: subagent
+    attributes:
+      label: Subagente
+      description: Nombre del subagente implicado, si aplica.
+      placeholder: code-developer
+  - type: input
+    id: round
+    attributes:
+      label: Ronda
+      description: Ronda o cierre del ciclo.
+      placeholder: ronda 3
+  - type: input
+    id: package_version
+    attributes:
+      label: Versión del paquete
+      placeholder: 2.3.1
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Herramienta
+      options:
+        - opencode
+        - claude
+        - cursor
+        - codex
+        - otra / varias
+  - type: input
+    id: model
+    attributes:
+      label: Modelo
+      description: Modelo del span o del subagente.
+      placeholder: claude-sonnet-4
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notas
+      description: Traza Langfuse (id), issue de origen u otros datos útiles. Sin secretos.
