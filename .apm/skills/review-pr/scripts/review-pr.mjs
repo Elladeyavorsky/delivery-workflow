@@ -23,7 +23,7 @@ export const REJECT_HEADING = "## Revisión rechazada: checks en rojo";
 export const COMMENT_HEADINGS = { advertencia: WARNING_HEADING, puntos: "## Puntos de la revisión" };
 
 const USAGE =
-  "Uso: status [N] | diff N [--sha COMMIT] [--files | FICHERO...] | log N ID | reject N --sha COMMIT FICHERO | comment N advertencia|puntos FICHERO. N es el número o la dirección de la pull request.";
+  "Uso: status [N] | diff N [--sha COMMIT] [--files | FICHERO...] | log N ID | reject N --sha COMMIT FICHERO | comment N advertencia|puntos FICHERO | review N --sha COMMIT advertencia|puntos FICHERO [--request-changes]. N es el número o la dirección de la pull request.";
 
 // Códigos de salida: 2 los checks no están en rojo, 3 el commit cambió, 4 el texto parece un secreto,
 // 5 el rechazo quedó a medias, 6 GitLab ejecutaría una línea como comando.
@@ -141,6 +141,17 @@ export function githubForge(run = ghRunner()) {
     comment: (info, body) => withTemporary(body, (path) => call(["pr", "comment", String(info.number), "--body-file", path])),
     requestChanges: (info, body) =>
       withTemporary(body, (path) => call(["pr", "review", String(info.number), "--request-changes", "--body-file", path])),
+    // Una sola revisión con sus comentarios en las líneas del código. Sin --request-changes no pide cambios.
+    review: (info, { body, comments, requestChanges }) =>
+      withTemporary(
+        JSON.stringify({
+          commit_id: info.sha,
+          event: requestChanges ? "REQUEST_CHANGES" : "COMMENT",
+          body,
+          comments: comments.map((item) => ({ path: item.path, line: item.line, side: "RIGHT", body: item.body })),
+        }),
+        (path) => call(["api", "--method", "POST", `repos/{owner}/{repo}/pulls/${info.number}/reviews`, "--input", path]),
+      ),
     toDraft: (info) => call(["pr", "ready", String(info.number), "--undo"]),
   };
 }
@@ -227,7 +238,7 @@ export function gitlabForge(client) {
       return {
         number: mr.iid, url: mr.web_url, title: mr.title, body: mr.description ?? "", author: mr.author.username, own,
         open: mr.state === "opened", draft: mr.draft, base: mr.target_branch, sha: mr.sha,
-        checks, others: [], state: overallState(checks),
+        checks, others: [], state: overallState(checks), refs: mr.diff_refs,
         rejected: trusted.some((note) => namesCommit(note, mr.sha)),
         active: [...active],
       };
@@ -245,6 +256,19 @@ export function gitlabForge(client) {
     comment: (info, body) => client.request("POST", mrPath(info.number, "/notes"), { body: { body } }),
     // Un hilo sin resolver de alguien distinto del autor es un cambio pedido, en cualquier plan de GitLab.
     requestChanges: (info, body) => client.request("POST", mrPath(info.number, "/discussions"), { body: { body } }),
+    // Cada comentario es un hilo en su línea; el hilo sin resolver ya cuenta como cambio pedido.
+    async review(info, { body, comments }) {
+      const { base_sha: baseSha, start_sha: startSha, head_sha: headSha } = info.refs ?? {};
+      if (!baseSha || !startSha || !headSha) throw new ReviewError("GitLab no dio las referencias del diff. No se publica nada.");
+      for (const item of comments) {
+        const position = {
+          position_type: "text", base_sha: baseSha, start_sha: startSha, head_sha: headSha,
+          old_path: item.path, new_path: item.path, new_line: item.line,
+        };
+        await client.request("POST", mrPath(info.number, "/discussions"), { body: { body: item.body, position } });
+      }
+      if (body) await client.request("POST", mrPath(info.number, "/notes"), { body: { body } });
+    },
     toDraft: (info) => setDraft(client, info.number, true),
   };
 }
@@ -337,7 +361,7 @@ function checkPublishable(forge, body) {
 
 async function reject(forge, id, sha, file, cwd) {
   const explanation = withoutHeading(await readText(file, cwd), REJECT_HEADING);
-  // Se vuelve a leer justo antes de publicar: el rechazo no pide confirmación.
+  // Se vuelve a leer justo antes de publicar: el commit y los checks tienen que ser los que vio la persona.
   const info = await forge.read(id);
   requireOpen(info);
   if (info.sha !== sha) {
@@ -377,6 +401,47 @@ async function publishComment(forge, id, kind, file, cwd) {
   checkPublishable(forge, body);
   await forge.comment(info, body);
   return `Pull request #${info.number}: comentario de ${kind} publicado.`;
+}
+
+// Los comentarios de una revisión: un JSON {"body": "...", "comments": [{"path", "line", "body"}]}. La línea es
+// la del fichero nuevo, en el commit revisado. Con kind «advertencia», cada texto lleva el encabezado de advertencia.
+function parseReview(text, heading) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ReviewError("El fichero de la revisión debe ser un JSON con body y comments.");
+  }
+  const comments = data?.comments ?? [];
+  const valid = Array.isArray(comments) && comments.every(
+    (item) => typeof item?.path === "string" && item.path && Number.isInteger(item.line) && item.line > 0
+      && typeof item.body === "string" && item.body.trim(),
+  );
+  if (!valid) throw new ReviewError("Cada comentario necesita path, line (entero positivo) y body.");
+  const body = typeof data?.body === "string" ? data.body.trim() : "";
+  if (!body && !comments.length) throw new ReviewError("La revisión no tiene ni resumen ni comentarios.");
+  const head = (value) => `${heading}\n\n${withoutHeading(value, heading)}`;
+  return {
+    body: body ? head(body) : "",
+    comments: comments.map((item) => ({ path: item.path, line: item.line, body: head(item.body.trim()) })),
+  };
+}
+
+async function publishReview(forge, id, sha, kind, file, requestChanges, cwd) {
+  const heading = Object.hasOwn(COMMENT_HEADINGS, kind) ? COMMENT_HEADINGS[kind] : null;
+  if (!heading) throw new ReviewError(USAGE);
+  const review = parseReview(await readText(file, cwd), heading);
+  const info = await forge.read(id);
+  requireOpen(info);
+  if (info.sha !== sha) {
+    throw new ReviewError(`El commit cambió de ${sha} a ${info.sha}. No se publica nada: vuelve a leer la pull request.`, 3);
+  }
+  if (requestChanges && (info.own || kind !== "puntos")) {
+    throw new ReviewError("Pedir cambios solo vale con los puntos de la pull request de otra persona. No se publica nada.");
+  }
+  for (const text of [review.body, ...review.comments.map((item) => item.body)]) if (text) checkPublishable(forge, text);
+  await forge.review(info, { ...review, requestChanges });
+  return `Pull request #${info.number}: ${review.comments.length} comentarios en el código${review.body ? " y un resumen" : ""} publicados${requestChanges ? ". Quedan pedidos los cambios." : "."}`;
 }
 
 // El proyecto de una dirección de remoto o de pull request, sin host: «grupo/proyecto».
@@ -507,7 +572,7 @@ async function chooseForge() {
 export async function run(args, { forge, cwd = process.cwd() } = {}) {
   try {
     const [command, first, ...rest] = args;
-    if (!["status", "diff", "log", "reject", "comment"].includes(command)) throw new ReviewError(USAGE);
+    if (!["status", "diff", "log", "reject", "comment", "review"].includes(command)) throw new ReviewError(USAGE);
     const parsed = command === "status" && first === undefined ? null : parseTarget(first);
     const target = parsed?.number;
     const found = forge ?? (await chooseForge());
@@ -522,6 +587,11 @@ export async function run(args, { forge, cwd = process.cwd() } = {}) {
     if (command === "log" && rest.length === 1) return await log(chosen, target, rest[0]);
     if (command === "reject" && rest.length === 3 && rest[0] === "--sha") {
       return await reject(chosen, target, rest[1], rest[2], cwd);
+    }
+    if (command === "review" && rest[0] === "--sha" && [4, 5].includes(rest.length)) {
+      const flag = rest[4];
+      if (flag !== undefined && flag !== "--request-changes") throw new ReviewError(USAGE);
+      return await publishReview(chosen, target, rest[1], rest[2], rest[3], flag !== undefined, cwd);
     }
     if (command === "comment" && rest.length === 2) return await publishComment(chosen, target, rest[0], rest[1], cwd);
     throw new ReviewError(USAGE);

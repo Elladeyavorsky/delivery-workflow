@@ -27,7 +27,7 @@ La revisión empieza por los checks: los de GitHub Actions o los del pipeline de
 
 | Estado | Qué pasa |
 |---|---|
-| Alguno falla | **Rechaza la pull request sin pedir confirmación**, explica cómo repararlo y para. En la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Cada commit se rechaza una sola vez. |
+| Alguno falla | Explica cómo repararlo, pregunta si quieres rechazar la pull request y para. Con tu sí, en la de otra persona pide cambios; en la tuya deja un comentario y la pasa a draft. Sin tu sí no publica nada. Cada commit se rechaza una sola vez. |
 | Alguno sin terminar | Lo dice y para. |
 | GitLab está parado en un paso manual | No rechaza: nombra el paso, pide lanzarlo y para. |
 | Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
@@ -62,15 +62,17 @@ La revisión va en el idioma del chat. El código, las rutas y los encabezados d
 4. Preguntas lo que no entiendas y decides punto por punto.
 5. Por lo que se quede sin cambiar, sugiere un comentario `## Advertencia de revisión`, que no cuenta como cambio pedido.
 
+Un punto o una advertencia que habla de un fragmento concreto se publica como comentario en esa línea del código, en una sola revisión. Lo que no depende de una línea va en el resumen de esa revisión.
+
 Si un agente falla, la revisión lo dice y pregunta si lo repite. No presenta como completa una revisión a medias.
 
 ## Final
 
-- **Team mode:** si la pull request es de otra persona, ofrece un comentario con los puntos que elijas. Después te recomienda avisar a mano a la otra parte.
+- **Team mode:** si la pull request es de otra persona, ofrece publicar los puntos que elijas, cada uno en su línea. Pide cambios solo si tú lo pides. Después te recomienda avisar a mano a la otra parte.
 - **Simple mode:** si es la pull request de la tarea abierta, los cambios que aceptes siguen «La PR pide cambios» del [flujo](../README.md#uso). Los de otra pull request solo se listan.
 
 ## Límites
 
-- Los comentarios de advertencia y de puntos se publican solo si los confirmas.
+- Los comentarios, los rechazos y los cambios pedidos se publican solo si los confirmas. Los agentes no piden cambios por su cuenta.
 - La revisión no aprueba, no retira un rechazo, no edita código y no avisa a nadie.
 - Un rechazo lo retira la persona: saca su pull request de draft, aprueba o descarta la revisión en GitHub, o resuelve el hilo en GitLab.

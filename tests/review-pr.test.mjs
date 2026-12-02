@@ -44,7 +44,11 @@ function github({ pr = {}, checks = [ghCheck("fail")], viewer = "ada", fail = {}
     if (order === "pr checks") return JSON.stringify(checks);
     if (order === "run view") return log;
     const file = args.indexOf("--body-file");
-    published.push({ order, args, body: file < 0 ? null : readFileSync(args[file + 1], "utf8") });
+    const input = args.indexOf("--input");
+    published.push({
+      order, args, body: file < 0 ? null : readFileSync(args[file + 1], "utf8"),
+      payload: input < 0 ? null : JSON.parse(readFileSync(args[input + 1], "utf8")),
+    });
     return "";
   };
   return { forge: githubForge(gh), published, item };
@@ -299,6 +303,7 @@ function gitlab({ mr = {}, jobs = [{ id: 5, name: "tests", status: "failed" }], 
   const item = {
     iid: 3, state: "opened", title: "Add notes", description: "Closes #7", draft: false, sha: SHA, target_branch: "staging",
     author: BOB, web_url: "https://gitlab.com/grupo/proyecto/-/merge_requests/3",
+    diff_refs: { base_sha: "b".repeat(40), start_sha: "c".repeat(40), head_sha: SHA },
     head_pipeline: { id: 9, sha: SHA, ref: "7-feat", status: "failed", web_url: "https://gitlab.com/grupo/proyecto/-/pipelines/9" },
     ...mr,
   };
@@ -551,4 +556,54 @@ test("la revisión va en el idioma del chat", () => {
 test("issue-spec dice que deja fuera las advertencias", () => {
   const text = readFileSync(join(root, ".apm/skills/issue-spec/SKILL.md"), "utf8");
   assert.match(text, /deja fuera.*las advertencias de `review-pr`.*## Advertencia de revisión/);
+});
+
+const reviewFile = (data) => textFile(JSON.stringify(data));
+const review = (forge, data, ...extra) => run(["review", "3", "--sha", SHA, "puntos", reviewFile(data), ...extra], { forge });
+const POINT = { comments: [{ path: "src/a.js", line: 12, body: "Falta comprobar el vacío." }] };
+
+test("GitHub: los puntos van como comentarios en la línea del código y no piden cambios sin que se pida", async () => {
+  const { forge, published } = github();
+  assert.match(await review(forge, { body: "Dos cosas.", ...POINT }), /1 comentarios en el código y un resumen publicados\.$/);
+  assert.equal(published[0].order, "api --method");
+  assert.ok(published[0].args.includes(`repos/{owner}/{repo}/pulls/3/reviews`));
+  const { payload } = published[0];
+  assert.equal(payload.event, "COMMENT");
+  assert.equal(payload.commit_id, SHA);
+  assert.deepEqual(payload.comments, [
+    { path: "src/a.js", line: 12, side: "RIGHT", body: "## Puntos de la revisión\n\nFalta comprobar el vacío." },
+  ]);
+});
+
+test("GitHub: con --request-changes la revisión pide cambios, solo en la pull request de otra persona", async () => {
+  const other = github();
+  await review(other.forge, POINT, "--request-changes");
+  assert.equal(other.published[0].payload.event, "REQUEST_CHANGES");
+  const own = github({ viewer: "bob" });
+  await assert.rejects(review(own.forge, POINT, "--request-changes"), /otra persona/);
+  await assert.rejects(
+    run(["review", "3", "--sha", SHA, "advertencia", reviewFile(POINT), "--request-changes"], { forge: other.forge }),
+    /solo vale con los puntos/,
+  );
+  assert.equal(own.published.length, 0);
+});
+
+test("review: valida el JSON, el commit y los secretos antes de publicar", async () => {
+  const { forge, published } = github();
+  await assert.rejects(review(forge, { comments: [{ path: "a.js", body: "x" }] }), /path, line/);
+  await assert.rejects(review(forge, {}), /ni resumen ni comentarios/);
+  await assert.rejects(run(["review", "3", "--sha", SHA, "puntos", textFile("no json")], { forge }), /JSON/);
+  await assert.rejects(run(["review", "3", "--sha", "d".repeat(40), "puntos", reviewFile(POINT)], { forge }), (error) => error.code === 3);
+  await assert.rejects(review(forge, { comments: [{ path: "a.js", line: 1, body: SECRET }] }), (error) => error.code === 4);
+  assert.deepEqual(published, []);
+});
+
+test("GitLab: cada punto es un hilo con posición en la línea y el resumen es una nota", async () => {
+  const { forge, written } = gitlab();
+  await review(forge, { body: "Resumen.", ...POINT });
+  assert.deepEqual(written.map((item) => `${item.method} ${item.path}`), ["POST merge_requests/3/discussions", "POST merge_requests/3/notes"]);
+  assert.deepEqual(written[0].body.position, {
+    position_type: "text", base_sha: "b".repeat(40), start_sha: "c".repeat(40), head_sha: SHA,
+    old_path: "src/a.js", new_path: "src/a.js", new_line: 12,
+  });
 });
