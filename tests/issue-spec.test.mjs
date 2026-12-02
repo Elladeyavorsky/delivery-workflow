@@ -663,3 +663,26 @@ test("comment no publica una marca de ronda o de cierre mal escrita", async () =
     assert.match(await run(["comment", "7", file], { run: call }), /comentario publicado/);
   }
 });
+
+const FULL = `${TOP}\n\n## Spec\n\nS\n\n## Plan\n\nP\n\n## Tasks\n\n### Fase 2: Implementación\n\n- [ ] **TASK-02:** Código\n  - **Agente:** \`code-developer\`\n- [ ] **TASK-03:** Más código\n  - **Agente:** \`code-developer\`\n\n### Fase 3: Verificación\n\n- [ ] **TASK-04:** Tests\n  - **Agente:** \`code-tester\`\n`;
+
+test("read admite varias secciones y --task", async () => {
+  const call = async () => JSON.stringify({ body: FULL });
+  const out = await run(["read", "7", "--section", "spec,plan", "--task", "TASK-02"], { run: call });
+  assert.match(out, /^## Spec\n\nS\n\n## Plan\n\nP\n\n## Tasks\n\n- \[ \] \*\*TASK-02:\*\* Código\n  - \*\*Agente:\*\* `code-developer`$/);
+  assert.doesNotMatch(out, /TASK-03|TASK-04|Qué hay que hacer/);
+  assert.equal(await run(["read", "7", "--task", "TASK-04"], { run: call }), "- [ ] **TASK-04:** Tests\n  - **Agente:** `code-tester`");
+  assert.equal(await run(["read", "7", "--section", "plan"], { run: call }), "P");
+  await assert.rejects(run(["read", "7", "--section", "spec,otra"], { run: call }), { code: 1 });
+  await assert.rejects(run(["read", "7", "--task", "TASK-09"], { run: call }), /TASK-09/);
+});
+
+test("trace ignora tasks del orquestador", () => {
+  const tasks = [
+    "- [x] **TASK-02:** Código", "  - **Agente:** `code-developer`",
+    "- [x] **TASK-07:** Commit", "  - **Agente:** `orquestador`",
+    "- [x] **TASK-08:** Revisión", "  - **Agente:** `manage-pr`",
+  ].join("\n");
+  assert.deepEqual(untracedTasks(tasks, ["Tasks: TASK-02"]), []);
+  assert.deepEqual(untracedTasks(tasks, []), ["TASK-02"]);
+});
