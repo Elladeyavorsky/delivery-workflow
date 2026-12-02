@@ -45,6 +45,14 @@ export const PROJECT_ENV_KEYS = [
 ];
 export const MARK = "setup-langfuse";
 export const OPENCODE_PLUGIN_DIR = ".opencode/plugins/delivery-workflow-langfuse";
+export const OPENCODE_PLUGIN_FILE = `${OPENCODE_PLUGIN_DIR}/index.ts`;
+
+// Rutas candidatas para el script común send.mjs (OpenCode V2 + Claude + paquete local).
+export const TELEMETRY_SCRIPT_CANDIDATES = [
+  ".agents/skills/setup-langfuse/scripts/telemetry/send.mjs",
+  ".claude/skills/setup-langfuse/scripts/telemetry/send.mjs",
+  ".apm/skills/setup-langfuse/scripts/telemetry/send.mjs",
+];
 
 export const SANDBOX_ENTRIES = {
   claude: ["localhost", "127.0.0.1"],
@@ -519,19 +527,136 @@ export function removeManagedFile(path, previousHash) {
   return { path, result: "removed" };
 }
 
-export function hooksPresence(root) {
+export function findTelemetryScript(root) {
+  for (const rel of TELEMETRY_SCRIPT_CANDIDATES) {
+    const path = join(root, rel);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
+function safeReason(e) {
+  const name = e && typeof e === "object" && typeof e.name === "string" ? e.name : "Error";
+  const message = e && typeof e === "object" && typeof e.message === "string" ? e.message : String(e ?? "");
+  return message ? `${name}: ${message}` : name;
+}
+
+/**
+ * Verificación real del plugin OpenCode, no solo `existsSync(index.ts)`:
+ * - `registered`: el fichero existe.
+ * - `loaded`: el módulo carga (import dinámico) y exporta `setup`.
+ * - `subscribe`: `ctx.event.subscribe` existe y el plugin se suscribe.
+ * - `testSend`: un envío de prueba real por el mismo camino `node send.mjs` (spawn + JSON stdin) no falla.
+ * - `sent`: si el envío de prueba llegó a Langfuse (solo si hay LANGFUSE_* y responde; null si no se puede saber).
+ * Sin secretos en `reasons`.
+ */
+export async function checkOpenCodePlugin(root, opts = {}) {
+  const file = join(root, OPENCODE_PLUGIN_FILE);
+  const check = {
+    file: OPENCODE_PLUGIN_DIR,
+    registered: existsSync(file),
+    loaded: false,
+    subscribe: false,
+    testSend: false,
+    sent: null,
+    script: null,
+    reasons: [],
+  };
+  if (!check.registered) {
+    check.reasons.push(`falta ${OPENCODE_PLUGIN_FILE}`);
+    return check;
+  }
+
+  // 1. El plugin carga de verdad.
+  let mod = null;
+  try {
+    mod = await import(`${pathToFileURL(file).href}?t=${Date.now()}`);
+  } catch (e) {
+    check.reasons.push(`no carga el plugin: ${safeReason(e)}`);
+    return check;
+  }
+  const setup = typeof mod?.setup === "function" ? mod.setup : typeof mod?.default?.setup === "function" ? mod.default.setup : null;
+  check.loaded = setup !== null;
+  if (!setup) {
+    check.reasons.push("el plugin no exporta setup()");
+    return check;
+  }
+
+  // 2. `ctx.event.subscribe` existe y el plugin se suscribe (sin eventos reales aquí).
+  const emptyEvents = async function* () {};
+  let subscribeCalled = false;
+  const ctx = {
+    location: { directory: root },
+    event: {
+      subscribe: (subOpts) => {
+        subscribeCalled = true;
+        return emptyEvents();
+      },
+    },
+  };
+  try {
+    const cleanup = await setup(ctx);
+    check.subscribe = typeof ctx.event.subscribe === "function" && subscribeCalled;
+    if (typeof cleanup === "function") cleanup();
+    if (!check.subscribe) check.reasons.push("ctx.event.subscribe no está disponible o el plugin no se suscribe");
+  } catch (e) {
+    check.reasons.push(`setup con ctx.event.subscribe falló: ${safeReason(e)}`);
+  }
+
+  // 3. Envío de prueba real por el camino del plugin (`node send.mjs`, JSON por stdin).
+  if (opts.testSend === false) return check;
+  const script = findTelemetryScript(root);
+  check.script = script;
+  if (!script) {
+    check.reasons.push("no se encontró scripts/telemetry/send.mjs");
+    return check;
+  }
+  const spawnTelemetry = typeof mod?.spawnTelemetry === "function" ? mod.spawnTelemetry : null;
+  const mapOpenCodeEvent = typeof mod?.mapOpenCodeEvent === "function" ? mod.mapOpenCodeEvent : null;
+  if (!spawnTelemetry) {
+    check.reasons.push("el plugin no exporta spawnTelemetry");
+    return check;
+  }
+  try {
+    const testEvent = { type: "session.execution.succeeded", properties: { sessionID: "setup-langfuse-check", agent: "setup-langfuse-check" } };
+    const mapped = mapOpenCodeEvent ? mapOpenCodeEvent(testEvent) : {};
+    const payload = {
+      tool: "opencode",
+      harnessEvent: "session.execution.succeeded",
+      sessionId: "setup-langfuse-check",
+      ...mapped,
+      sessionId: mapped.sessionId ?? "setup-langfuse-check",
+      harnessEvent: mapped.harnessEvent ?? "session.execution.succeeded",
+    };
+    // Envío de prueba sin escribir: no encola fallos (`SETUP_LANGFUSE_NO_QUEUE`).
+    const child = await spawnTelemetry(script, payload, root, { env: { ...process.env, SETUP_LANGFUSE_NO_QUEUE: "1" } });
+    check.testSend = child?.ok === true;
+    check.sent = child?.result?.sent === true ? true : child?.result ? false : null;
+    if (!check.testSend) {
+      check.reasons.push(`envío de prueba no completado${child?.error ? `: ${child.error}` : ""}`);
+    }
+    if (child?.result?.sent === false && child?.result?.reason) {
+      check.reasons.push(`envío de prueba no llegó a Langfuse: ${child.result.reason}`);
+    }
+  } catch (e) {
+    check.reasons.push(`envío de prueba falló: ${safeReason(e)}`);
+  }
+  return check;
+}
+
+export async function hooksPresence(root, opts = {}) {
   const claude = readText(join(root, ".claude", "settings.json"));
   const cursor = readText(join(root, ".cursor", "hooks.json"));
   const codex = readText(join(root, ".codex", "hooks.json"));
-  const plugin = existsSync(join(root, OPENCODE_PLUGIN_DIR));
   const claudeHas = claude ? /setup-langfuse\/scripts\/telemetry\/adapters\/claude\.mjs/.test(claude) : false;
   const cursorHas = cursor ? /setup-langfuse\/scripts\/telemetry\/adapters\/cursor\.mjs/.test(cursor) : false;
   const codexHas = codex ? /setup-langfuse\/scripts\/telemetry\/adapters\/codex\.mjs/.test(codex) : false;
+  const opencode = await checkOpenCodePlugin(root, opts.opencode ?? {});
   return {
     claude: { file: ".claude/settings.json", registered: claudeHas },
     cursor: { file: ".cursor/hooks.json", registered: cursorHas },
     codex: { file: ".codex/hooks.json", registered: codexHas },
-    opencode: { file: OPENCODE_PLUGIN_DIR, registered: plugin },
+    opencode,
   };
 }
 
@@ -667,14 +792,14 @@ export async function composeDown(root, run = tryRun, { volumes = false } = {}) 
 
 // --- Órdenes ---
 
-export async function detect({ root, run = tryRun }) {
+export async function detect({ root, run = tryRun, hooks = {} }) {
   const docker = await checkDocker(run);
   const containers = docker.ok ? await composeStatus(root, run) : { exists: false, running: false, detail: "Docker no disponible" };
   const envText = readText(join(root, ".env"));
   return {
     docker,
     containers,
-    hooks: hooksPresence(root),
+    hooks: await hooksPresence(root, hooks),
     sandbox: sandboxPresence(root),
     env: { exists: envText !== null, keysPresent: langfuseEnvPresence(envText) },
     langfuseDir: { exists: existsSync(join(root, LANGFUSE_DIR)) },
@@ -793,10 +918,27 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
   );
   if (codexHooks.warning) warnings.push(codexHooks.warning);
 
-  // OpenCode plugin
+  // OpenCode plugin. No se pisa una edición a mano; la plantilla corregida no borra el arreglo.
   const pluginDest = join(root, OPENCODE_PLUGIN_DIR);
-  mkdirSync(pluginDest, { recursive: true });
-  cpSync(OPENCODE_PLUGIN_SRC, pluginDest, { recursive: true });
+  const pluginPath = join(root, OPENCODE_PLUGIN_FILE);
+  const pluginSrcText = readText(join(OPENCODE_PLUGIN_SRC, "index.ts")) ?? "";
+  const pluginBefore = readText(pluginPath);
+  const pluginEdited = wasEditedByHand(pluginBefore, existingState?.files?.[OPENCODE_PLUGIN_FILE]);
+  let pluginResult;
+  if (pluginEdited) {
+    warnings.push(conservedWarning(OPENCODE_PLUGIN_FILE));
+    pluginResult = "conserved";
+  } else if (pluginBefore === null) {
+    mkdirSync(pluginDest, { recursive: true });
+    writeAtomic(pluginPath, pluginSrcText);
+    pluginResult = "created";
+  } else if (pluginBefore === pluginSrcText) {
+    pluginResult = "unchanged";
+  } else {
+    mkdirSync(pluginDest, { recursive: true });
+    writeAtomic(pluginPath, pluginSrcText);
+    pluginResult = "updated";
+  }
 
   const state = {
     version: 1,
@@ -815,6 +957,9 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
       ".codex/config.toml": codexEdited ? existingState?.files?.[".codex/config.toml"] ?? null : sha256(codexSandbox.text),
       ".cursor/hooks.json": cursorHooks.hash ?? existingState?.files?.[".cursor/hooks.json"] ?? null,
       ".codex/hooks.json": codexHooks.hash ?? existingState?.files?.[".codex/hooks.json"] ?? null,
+      [OPENCODE_PLUGIN_FILE]: pluginEdited
+        ? existingState?.files?.[OPENCODE_PLUGIN_FILE] ?? null
+        : sha256(readText(pluginPath) ?? pluginSrcText),
     },
   };
   saveState(root, state);
@@ -839,7 +984,7 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
       claude: { path: ".claude/settings.json", result: claudeHooksResult.result },
       cursor: cursorHooks,
       codex: codexHooks,
-      opencode: { path: OPENCODE_PLUGIN_DIR, result: "created" },
+      opencode: { path: OPENCODE_PLUGIN_DIR, result: pluginResult },
     },
     retentionDays: RETENTION_DAYS,
     warnings,
