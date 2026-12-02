@@ -141,7 +141,7 @@ La prosa de issues, spec, pull requests y documentación del ciclo sigue la skil
 
 ### Permisos
 
-Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar. `/setup-sandbox` añade a `opencode.json` reglas de permiso para `shell` (preguntar, denegar `rm` y `git push`), pero opencode no tiene sandbox de sistema: `shell` corre con tu usuario. Úsalo solo en proyectos en los que confíes.
+Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar. `/setup-sandbox` añade a `opencode.json` reglas de permiso para `shell` (preguntar, permitir `git status` y `git diff`, denegar `rm` y `git push`), pero opencode no tiene sandbox de sistema: `shell` corre con tu usuario. Úsalo solo en proyectos en los que confíes.
 
 En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, solo en proyectos en los que confíes:
 
@@ -159,7 +159,7 @@ Tras instalar, estos pasos mejoran el resultado.
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
 - **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
 - **Monitoreo local con Langfuse (opcional):** `/setup-langfuse` para ver trazas privadas del ciclo y reportar feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
-- **Sandbox preestablecido en la copia:** `/setup-sandbox` activa el sandbox en `.claude/settings.local.json`, `.cursor/sandbox.json`, `.codex/config.toml` y `opencode.json` (reglas de permiso) según las herramientas instaladas, con GitHub o el host GitLab, y los registros de npm y PyPI. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. Solo cubre las herramientas con local en el proyecto. La skill lanza `apply` tras tu confirmación; si el sandbox de la sesión impide escribir, pide aprobación para ejecutarlo fuera del sandbox, y si tampoco puede, te da el comando para la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
+- **Sandbox preestablecido en la copia:** `/setup-sandbox` activa el sandbox en `.claude/settings.local.json`, `.cursor/sandbox.json`, `.codex/config.toml` y `opencode.json` (reglas de permiso) según las herramientas instaladas, con GitHub o el host GitLab, y los registros de npm, Node.js y PyPI. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. Solo cubre las herramientas con local en el proyecto. La skill lanza `apply` tras tu confirmación; si el sandbox de la sesión impide escribir, pide aprobación para ejecutarlo fuera del sandbox, y si tampoco puede, te da el comando para la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
 - **Constitución del proyecto:** `/setup-constitution` genera `docs/CONSTITUTION.md`, `AGENTS.md` y, con Claude Code, `CLAUDE.md`, para que los agentes entiendan el proyecto sin leer todo el repositorio; lánzala antes de `/setup-compliance`. Ver [docs/PROJECT-CONSTITUTION.md](docs/PROJECT-CONSTITUTION.md).
 - **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Cuando el proyecto declara o activa Langfuse local, refleja el registro local de trazas en la DPIA y en la ficha del sistema, con su fuente. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
@@ -178,7 +178,7 @@ En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-conte
 - [docs/MAINTENANCE.md](docs/MAINTENANCE.md): cómo se prueba y se publica una versión.
 - [CHANGES.md](CHANGES.md): de dónde sale el paquete y qué cambia respecto al original.
 - [GLOSSARY.md](GLOSSARY.md): vocabulario del flujo.
-- [docs/SANDBOX.md](docs/SANDBOX.md): allowlist mínima de red en la copia y cómo ampliarla.
+- [docs/SANDBOX.md](docs/SANDBOX.md): sandbox preestablecido por herramienta, permisos de opencode y cómo ampliarlo.
 - [docs/](docs/): el resto de la documentación.
 
 El paquete tiene licencia Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).

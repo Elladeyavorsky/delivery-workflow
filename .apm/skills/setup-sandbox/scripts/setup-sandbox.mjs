@@ -121,7 +121,7 @@ export function assertInside(root, path) {
 
 const REAL_FS = { writeFileSync, renameSync, rmSync, mkdirSync };
 
-export const OUTSIDE_SESSION = "Ejecuta apply en tu terminal, fuera de la sesión de Claude Code: dentro de su sandbox estos ficheros están protegidos.";
+export const OUTSIDE_SESSION = "Si tampoco puede fuera del sandbox, ejecuta apply en tu terminal, fuera de la sesión de Claude Code: dentro de su sandbox estos ficheros están protegidos.";
 
 export function writeAll(root, writes, fsOps = REAL_FS) {
   for (const w of writes) assertInside(root, w.path);
@@ -205,18 +205,37 @@ export function parseProjectJson(text, file) {
   return data;
 }
 
-function assertToml(text, file) {
+// Validación mínima del subconjunto de TOML que el paquete lee y escribe: cabeceras, claves con valor y arrays en varias líneas.
+// No es un parser completo. Rechaza lo que se ve roto (cabecera sin cerrar, valor vacío, línea suelta, array sin cerrar)
+// antes de tocar el fichero; lo demás se deja como está.
+export function assertToml(text, file) {
   if (text === null || text.trim() === "") return;
   const trimmed = text.trim();
-  if (trimmed.startsWith("{") || (trimmed.startsWith("[") && trimmed[1] !== "[" && /"\s*:/.test(trimmed))) {
+  const bad = () => {
     throw new SetupSandboxError(`${file} no es un TOML válido: no se toca. Arréglalo y repite.`, 3);
+  };
+  if (trimmed.startsWith("{") || (trimmed.startsWith("[") && trimmed[1] !== "[" && /"\s*:/.test(trimmed))) bad();
+  const count = (s, ch) => s.split(ch).length - 1;
+  let depth = 0; // arrays abiertos en varias líneas
+  for (const raw of trimmed.split("\n")) {
+    const line = raw.replace(/\s+#.*$/, "").trim();
+    if (!line || line.startsWith("#")) continue;
+    if (depth > 0) {
+      depth = Math.max(0, depth + count(line, "[") - count(line, "]"));
+      continue;
+    }
+    if (line.startsWith("[")) {
+      if (!/^\[\[?[^[\]]+\]\]?$/.test(line)) bad();
+      continue;
+    }
+    const eq = line.indexOf("=");
+    if (eq <= 0) bad();
+    if (!/^[A-Za-z0-9_\-."]+$/.test(line.slice(0, eq).trim())) bad();
+    const value = line.slice(eq + 1).trim();
+    if (!value) bad();
+    depth = Math.max(0, count(value, "[") - count(value, "]"));
   }
-  try {
-    JSON.parse(trimmed);
-    throw new SetupSandboxError(`${file} no es un TOML válido: no se toca. Arréglalo y repite.`, 3);
-  } catch (e) {
-    if (e instanceof SetupSandboxError) throw e;
-  }
+  if (depth > 0) bad();
 }
 
 // TOML: solo se tocan las piezas del perfil que faltan. Lo demás del fichero queda igual.
@@ -528,13 +547,15 @@ export function detectReport({ root, tools, opts, env = process.env }) {
     tools.map((t) => TOOLS[t].file),
   );
   const { after: _after, ...gitignore } = gi;
+  // raw es la URL sin redactar, con credenciales si las tiene: no sale en el JSON.
+  const { raw: _raw, ...origin } = originState(root);
   return {
     root,
     scope: scopeOf(tools, opts),
     files: publicFiles(plans),
     applyCommand: applyCommand(root, opts),
     gitignore,
-    origin: originState(root),
+    origin,
   };
 }
 

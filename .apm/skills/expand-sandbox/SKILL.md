@@ -14,7 +14,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 #### Especificación de Argumentos
 
 1. **Orden** _(Obligatorio)_:
-   - `detect` (alias `diagnose`): no escribe nada. Atribuye el cambio (`domain`, `unix-socket` u `origin-https`), devuelve por fichero `result` (`nuevo`, `cambiado` o `igual`), el `diff`, las `keys` de cada herramienta presente y `applyCommand`. Una herramienta no instalada no aparece en `files`. Nunca escribe credenciales de `origin`: las quita de la URL.
+   - `detect` (alias `diagnose`): no escribe nada. Atribuye el cambio (`domain`, `unix-socket` u `origin-https`), devuelve por fichero `result` (`nuevo`, `cambiado`, `igual` o `versionado`), el `diff`, las `keys` de cada herramienta presente y `applyCommand`. Una herramienta no instalada no aparece en `files`. Nunca escribe credenciales de `origin`: las quita de la URL.
    - `apply` (alias `allow`): fusiona solo el cambio aceptado. Escribe todos los ficheros de esa orden o ninguno.
 2. **`--domain HOST`** _(Opcional)_: host a fusionar, sin comodines.
 3. **`--unix-socket RUTA`** _(Opcional)_: ruta absoluta de un socket Unix, solo en Claude (`sandbox.network.allowUnixSockets`). Tiene que quedar dentro del proyecto.

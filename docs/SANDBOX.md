@@ -2,7 +2,7 @@
 
 Tras `apm install` o `apm update`, `/setup-sandbox` deja en tu copia el sandbox preestablecido de cada herramienta que tengas instalada: Claude Code, Cursor, Codex y opencode. No necesitas saber cuál usas: el preset se aplica a las que tengan local. Supone que no tienes el sandbox activado de forma global, así que el preset lo activa en el fichero local de cada herramienta.
 
-`/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando.
+`/expand-sandbox` añade el dominio, el socket o el `origin` HTTPS que el sandbox bloquea; en opencode solo explica qué regla de permiso lo impide.
 
 Las lanzas tú; `apm install` no las ejecuta. En Codex, `$setup-sandbox` y `$expand-sandbox` ([cómo llamar a una skill](../README.md#uso)).
 
@@ -47,7 +47,7 @@ El script lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del 
 
 Si un fichero destino ya está en git, `detect` y `apply` lo marcan `versionado`, no lo escriben y avisan. `.gitignore` no lo saca de git: para dejar de versionarlo, `git rm --cached` esa ruta.
 
-En este repositorio, `.claude/settings.json`, `.cursor/sandbox.json` y `.codex/config.toml` están versionados (son del paquete). Por eso `/setup-sandbox` no los toca aquí, y en un proyecto consumidor escribe solo los ficheros locales.
+En este repositorio, `.claude/settings.json`, `.cursor/sandbox.json` y `.codex/config.toml` están versionados (son del paquete). Por eso `/setup-sandbox` no los toca aquí, y en un proyecto consumidor escribe solo los ficheros locales. No lances `apply` en este repositorio: escribiría `opencode.json` y `.claude/settings.local.json` en el paquete, que no están versionados.
 
 ### `.gitignore`
 
@@ -78,7 +78,7 @@ El script comprueba los ficheros, no la app. Estas tres cosas hay que verlas en 
   - **Allowlist (with Sandbox)**: decisiones deterministas; lo que no está en la allowlist te lo pregunta, salvo lo que el sandbox puede ejecutar. Pro: sin clasificador. Contra: más avisos.
   - En el ajuste de red de los comandos del sandbox, el modo debe ser **sandbox.json + Defaults** (el de por defecto). Con `sandbox.json Only`, solo cuentan los dominios del fichero, y los defaults de Cursor (npm, PyPI, GitHub) quedan fuera.
   - Si `~/.cursor/permissions.json` tiene un `terminalAllowlist` no vacío, según reportes de la comunidad Auto-review no aparece en el selector. No está documentado oficialmente; revísalo si no ves Auto-review.
-- **Codex:** comprueba que el perfil `github-net` está activo al arrancar, y que `example.com` queda bloqueado y `api.github.com` responde. Si hay `sandbox_mode` en otra capa de configuración, Codex usa los ajustes antiguos en vez del perfil.
+- **Codex:** comprueba que el perfil `github-net` está activo al arrancar, y que `example.com` queda bloqueado y el host del forge de la copia responde (`api.github.com` con GitHub; con GitLab, el host de `origin`). Si hay `sandbox_mode` en otra capa de configuración, Codex usa los ajustes antiguos en vez del perfil.
 - **opencode:** comprueba que la versión instalada lee `permissions` (formato V2). En V1 el preset no se escribe.
 
 Si alguna falla, anótalo en la issue con la herramienta y su versión.

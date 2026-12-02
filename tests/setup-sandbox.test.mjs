@@ -373,6 +373,53 @@ test("codex con un fichero propio añade solo lo que falta", () => {
   assert.ok(o.files[0].notes.some((n) => n.includes("default_permissions")));
 });
 
+test("expand no atribuye un dominio a «by» en un bloqueo de permisos", () => {
+  const root = project({ tools: ["claude"], gitignore: null });
+  expandFails(root, ["detect", "--error", "Command blocked by permission rule"], 3);
+  assert.equal(existsSync(join(root, ".claude/settings.local.json")), false);
+});
+
+test("expand con opencode explica la regla de permiso y no escribe", () => {
+  const root = project({ tools: ["opencode"], gitignore: null });
+  const d = expand(root, ["detect", "--error", "shell git push denied by permission rule"]);
+  assert.deepEqual(d.changes, []);
+  assert.match(d.notes[0], /permissions/);
+  assert.equal(existsSync(join(root, "opencode.json")), false);
+});
+
+test("expand con Claude y opencode no explica un error sin host como si fuera de opencode", () => {
+  const root = project({ tools: ["claude", "opencode"], gitignore: null });
+  expandFails(root, ["detect", "--error", "Permission denied: open '/etc/hosts'"], 3);
+  assert.equal(existsSync(join(root, ".claude/settings.local.json")), false);
+});
+
+test("un TOML roto de Codex no se toca", () => {
+  const root = project({ tools: ["codex"], gitignore: null });
+  for (const broken of ['[features\nnetwork_proxy = true\n', 'default_permissions = \n', 'esto no es toml\n']) {
+    write(root, ".codex/config.toml", broken);
+    fails(root, ["apply"], 3);
+    assert.equal(read(root, ".codex/config.toml"), broken, `no se toca: ${JSON.stringify(broken)}`);
+  }
+});
+
+test("detect no imprime credenciales de origin", () => {
+  const root = project({ origin: "https://x-access-token:SECRETO@github.com/acme/app.git", tools: ["cursor"] });
+  const d = exec(root, ["detect"]);
+  assert.ok(!JSON.stringify(d).includes("SECRETO"));
+  assert.ok(!run(["detect", "--root", root], envOf(root)).includes("SECRETO"));
+  assert.equal(d.origin.url, "https://github.com/acme/app.git");
+});
+
+test("expand no escribe un fichero versionado", () => {
+  const root = project({ tools: ["cursor"], gitignore: null });
+  write(root, ".cursor/sandbox.json", '{"networkPolicy":{"allow":["api.github.com"]}}\n');
+  execFileSync("git", ["add", "-f", ".cursor/sandbox.json"], { cwd: root });
+  const before = read(root, ".cursor/sandbox.json");
+  const d = expand(root, ["apply", "--domain", "registry.npmjs.org"]);
+  assert.equal(read(root, ".cursor/sandbox.json"), before, "expand no toca un fichero versionado");
+  assert.equal(d.files[0].result, "versionado");
+});
+
 function failingFs(failOn) {
   return {
     writeFileSync,

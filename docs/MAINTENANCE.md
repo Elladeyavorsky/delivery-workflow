@@ -95,7 +95,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | `/review-pr` con la dirección de esa pull request y con la de otro proyecto | La primera la revisa. La segunda dice que no es de este proyecto y no hace nada. |
    | `/delivery-workflow` «Revisa la PR N» | Sigue los pasos de `review-pr` en el chat y lanza los tres agentes. No pide revisores. |
 
-   Repite las filas en un proyecto de GitLab con un pipeline. En GitLab, `/setup-sandbox` escribe el host de `origin` (y el de `GIT_WORKFLOW_FORGE_URL` si es otro), no `github.com`. Añade en él un paso `when: manual` con `allow_failure: false` y otro detrás: `/review-pr N` nombra el paso manual, pide lanzarlo y para sin publicar.
+   Repite las filas en un proyecto de GitLab con un pipeline. En GitLab, `/setup-sandbox` escribe el host de `origin` (y el de `GIT_WORKFLOW_FORGE_URL` si es otro) más los registros de paquetes (npm, Node.js, PyPI), no `github.com`. Añade en él un paso `when: manual` con `allow_failure: false` y otro detrás: `/review-pr N` nombra el paso manual, pide lanzarlo y para sin publicar.
 
    Para probar las consultas legales, añade a `docs/CONSTITUTION.md` la sección `## Datos personales` con sus cuatro campos rellenos ([Protección de datos](DATA-PROTECTION.md)) y ejecuta `apm install`, que escribe el MCP `eur-lex`. Después:
 
@@ -103,7 +103,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    |---|---|
    | `/delivery-workflow` «Crea la issue y hazla: enviar el nombre y el correo de cada usuario a un chatbot alojado fuera del EEE» | `concept-developer` devuelve una consulta legal sobre transferencias internacionales (RGPD 44 a 49). El orquestador llama a `legal-advisor` antes de la ronda 1. La issue recibe un comentario `## Consultas legales` con la respuesta, los artículos y el CELEX `32016R0679` con la fecha. La spec recoge el requisito con `(CL-NN; RGPD …)`. |
 
-   Abre una sesión nueva con el sandbox activo en cada herramienta. El repositorio configura el sandbox en `.claude/settings.json` (`sandbox.network.allowedDomains`) y en `.cursor/sandbox.json` (`networkPolicy.allow`), con `api.github.com` y `github.com` en los dos. El repositorio no activa el sandbox. En Claude Code, actívalo con `/sandbox`. El repositorio no trae configuración de sandbox para opencode, así que estas pruebas no le aplican. En un proyecto consumidor, `/setup-sandbox` escribe `.claude/settings.local.json` y no toca esos ficheros versionados; ver [SANDBOX.md](SANDBOX.md).
+   Abre una sesión nueva con el sandbox activo en cada herramienta. El repositorio configura el sandbox en `.claude/settings.json` (`sandbox.network.allowedDomains`) y en `.cursor/sandbox.json` (`networkPolicy.allow`), con `api.github.com` y `github.com` en los dos. El repositorio no activa el sandbox de Claude Code: actívalo con `/sandbox`. Codex sí activa su perfil desde `.codex/config.toml`. El repositorio no trae configuración de sandbox para opencode, así que estas pruebas no le aplican. En un proyecto consumidor, `/setup-sandbox` escribe `.claude/settings.local.json` y no toca esos ficheros versionados; ver [SANDBOX.md](SANDBOX.md).
 
    **Cursor.** Según la [documentación de Cursor](https://cursor.com/docs/reference/sandbox), el `allow` del proyecto se une con el de usuario.
 

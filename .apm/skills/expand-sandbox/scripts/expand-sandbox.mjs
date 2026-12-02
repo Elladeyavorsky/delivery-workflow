@@ -11,6 +11,8 @@ import {
   assertInside,
   lineDiff,
   mergeClaude,
+  assertToml,
+  ignoreState,
   mergeCursor,
   originState,
   parseProjectJson,
@@ -52,7 +54,7 @@ const CODEX_SKELETON = [
 export const USAGE = [
   "Uso: expand-sandbox.mjs <detect|apply> [opciones]",
   "  detect    Qué escribiría apply (JSON). No escribe nada. diagnose es un alias.",
-  "  apply     Fusiona el cambio mínimo. Se lanza en la terminal si toca .claude/settings.local.json. allow es un alias.",
+  "  apply     Fusiona el cambio mínimo. Si el sandbox impide escribir .claude/settings.local.json, reintenta fuera del sandbox o lánzalo en la terminal. allow es un alias.",
   "Opciones: --domain HOST  --unix-socket RUTA  --origin-https  --error TEXTO",
   "          --target claude|cursor|codex|opencode  --root RUTA",
 ].join("\n");
@@ -102,6 +104,8 @@ export function extractHost(text) {
   for (const re of patterns) {
     const m = src.match(re);
     if (!m) continue;
+    // Un host de verdad tiene un punto: «blocked by permission rule» no atribuye el dominio «by».
+    if (!m[1].includes(".")) continue;
     try {
       return normalizeHost(m[1]);
     } catch {
@@ -130,20 +134,6 @@ export function attributeChange({ error, domain, unixSocket, originHttps, origin
   if (host) return [{ kind: "domain", domain: host }];
   if (origin?.ssh) return [{ kind: "origin-https" }];
   return [];
-}
-
-function assertToml(text, file) {
-  if (text === null || text.trim() === "") return;
-  const trimmed = text.trim();
-  if (trimmed.startsWith("{") || (trimmed.startsWith("[") && trimmed[1] !== "[" && /"\s*:/.test(trimmed))) {
-    throw new SetupSandboxError(`${file} no es un TOML válido: no se toca. Arréglalo y repite.`, 3);
-  }
-  try {
-    JSON.parse(trimmed);
-    throw new SetupSandboxError(`${file} no es un TOML válido: no se toca. Arréglalo y repite.`, 3);
-  } catch (e) {
-    if (e instanceof SetupSandboxError) throw e;
-  }
 }
 
 export function mergeCodexDomain(text, domain) {
@@ -245,12 +235,24 @@ function selectTools(root, target) {
   throw new SetupSandboxError(`Herramienta desconocida: «${target}». Vale claude, cursor, codex u opencode.`, 2);
 }
 
+// Un fichero versionado en git no se escribe, igual que en setup-sandbox (RF-07): sale como versionado con aviso.
+function guardVersioned(root, plan) {
+  if (!ignoreState(root, plan.file).tracked) return plan;
+  return {
+    ...plan,
+    result: "versionado",
+    after: plan.before,
+    diff: "",
+    notes: [...plan.notes, `${plan.file} ya está versionado en git: no se escribe. Si quieres que sea tuyo, «git rm --cached ${plan.file}» y vuelve a lanzar detect.`],
+  };
+}
+
 function plansFor(root, tools, change) {
   if (change.kind === "unix-socket") {
     if (!isAbsolute(change.socket)) throw new SetupSandboxError(`--unix-socket necesita una ruta absoluta: «${change.socket}».`, 2);
     assertInside(root, change.socket);
     if (!tools.includes("claude")) return [];
-    return [planClaude(root, { sandbox: { network: { allowUnixSockets: [change.socket] } } })];
+    return [guardVersioned(root, planClaude(root, { sandbox: { network: { allowUnixSockets: [change.socket] } } }))];
   }
   if (change.kind === "origin-https") return [];
   const domain = change.domain;
@@ -258,7 +260,7 @@ function plansFor(root, tools, change) {
   if (tools.includes("claude")) plans.push(planClaude(root, { sandbox: { network: { allowedDomains: [domain] } } }));
   if (tools.includes("cursor")) plans.push(planCursor(root, domain));
   if (tools.includes("codex")) plans.push(planCodex(root, domain));
-  return plans;
+  return plans.map((p) => guardVersioned(root, p));
 }
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -335,7 +337,7 @@ export function detectReport({ root, tools, opts, changes, origin }) {
 
 export function applyAll({ root, tools, opts, changes, origin }) {
   const plans = changes.flatMap((c) => plansFor(root, tools, c));
-  const writes = plans.filter((p) => p.result !== "igual").map((p) => ({ file: p.file, path: p.path, before: p.before, after: p.after }));
+  const writes = plans.filter((p) => p.result === "nuevo" || p.result === "cambiado").map((p) => ({ file: p.file, path: p.path, before: p.before, after: p.after }));
   writeAll(root, writes);
   let originResult = { result: origin.ssh ? "ssh sin cambiar" : "sin cambios", url: origin.url };
   if (changes.some((c) => c.kind === "origin-https") && origin.ssh) originResult = applyOrigin(root, origin);
@@ -387,6 +389,23 @@ export function run(argv) {
   const tools = selectTools(root, opts.target);
   const origin = originState(root);
   const changes = attributeChange({ error: opts.error, domain: opts.domain, unixSocket: opts.unixSocket, originHttps: opts.originHttps, origin });
+  if (!changes.length && tools.includes("opencode") && /permission rule|regla de permiso|denied by permission|\bshell\b/i.test(opts.error ?? "")) {
+    // opencode no tiene sandbox de dominios: un fallo de permisos se explica, no se escribe nada.
+    return JSON.stringify(
+      {
+        root,
+        changes: [],
+        keys: [],
+        files: [],
+        origin: { url: origin.url, ssh: origin.ssh, https: origin.https, notes: origin.notes },
+        notes: [
+          `El fallo parece una regla de permiso de opencode: «${redactText(String(opts.error).split("\n")[0]).slice(0, 200)}». Revisa «permissions» en opencode.json: gana la última regla que coincide. No se ha escrito nada.`,
+        ],
+      },
+      null,
+      2,
+    );
+  }
   if (!changes.length) {
     throw new SetupSandboxError(
       "No se puede atribuir el fallo a un host, un socket Unix o un origin SSH. No se escribe nada.",
