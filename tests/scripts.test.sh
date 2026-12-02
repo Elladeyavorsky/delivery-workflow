@@ -247,7 +247,7 @@ for tool in basename bash cat dirname env git grep mktemp rm sed tail; do
 done
 status=$(PATH="${work}/bin:${work}/no-node" "${skills}/check-status/scripts/check-status.sh" 2>&1)
 check "check-status sin Node lo dice" grep -qx "Node: no instalado. Hace falta Node 24 o superior." <<<"$status"
-check "check-status sin OpenCode no escribe la línea" grep -qv "^OpenCode:" <<<"$status"
+check "check-status sin OpenCode no escribe la línea" bash -c '! grep -q "^OpenCode:" <<< "$1"' _ "$status"
 check "check-status sin Node dice que no comprueba la pull request" grep -qx "Pull request: no se pudo comprobar (falta Node)" <<<"$status"
 check "check-status sin Node llega al final" grep -q "^Sin seguimiento:" <<<"$status"
 status=$("${skills}/check-status/scripts/check-status.sh")
