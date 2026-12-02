@@ -2,7 +2,7 @@
 
 Estas rutas son la única referencia válida para ubicar archivos. La plantilla se adapta al proyecto, nunca al revés.
 
-Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, añade las secciones que falten; no sustituyas el fichero ni cambies las rutas que ya hay.
+Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, añade las secciones que falten (salvo «Módulos» si el proyecto no los tiene); no sustituyas el fichero ni cambies las rutas que ya hay.
 
 ## Mapa de capas
 
@@ -21,7 +21,7 @@ Si el proyecto tiene varias partes (por ejemplo backend y frontend), repite esta
 
 ## Módulos
 
-Si el proyecto no tiene módulos (organización solo por capa), escribe «No aplica».
+Si el proyecto no tiene módulos (organización solo por capa), elimina esta sección completa, con su título.
 
 - Cómo se reconoce un módulo: Por decidir
 - API pública: Por decidir
