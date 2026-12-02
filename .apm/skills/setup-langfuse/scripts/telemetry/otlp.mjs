@@ -149,12 +149,27 @@ export function buildOtlpExport(
   const sid = spanId ?? safe.spanId ?? hexId(8);
   const pid = parentSpanId ?? safe.parentSpanId ?? null;
 
-  const start =
-    pickNano(startTimeUnixNano, safe.startTimeUnixNano, safe.startTimeUnixNanoString, safe.started, safe.startTimeMs, safe.startTime, safe.startedAt, safe.eventCreated, safe.created) ??
-    nowNano().toString();
+  const explicitStart = pickNano(
+    startTimeUnixNano,
+    safe.startTimeUnixNano,
+    safe.startTimeUnixNanoString,
+    safe.started,
+    safe.startTimeMs,
+    safe.startTime,
+    safe.startedAt,
+  );
+  const durationMs = typeof safe.durationMs === "number" && Number.isFinite(safe.durationMs) && safe.durationMs >= 0 ? safe.durationMs : null;
   const end =
-    pickNano(endTimeUnixNano, safe.endTimeUnixNano, safe.endTimeUnixNanoString, safe.endTimeMs, safe.endTime, safe.endedAt, safe.eventCreated, safe.created) ??
-    start;
+    pickNano(endTimeUnixNano, safe.endTimeUnixNano, safe.endTimeUnixNanoString, safe.endTimeMs, safe.endTime, safe.endedAt) ??
+    (explicitStart && durationMs !== null ? (BigInt(explicitStart) + BigInt(Math.round(durationMs)) * 1_000_000n).toString() : null) ??
+    pickNano(safe.eventCreated, safe.created) ??
+    nowNano().toString();
+  // Sin inicio explícito, la duración lo fija hacia atrás desde el final.
+  const start =
+    explicitStart ??
+    (durationMs !== null ? (BigInt(end) - BigInt(Math.round(durationMs)) * 1_000_000n).toString() : null) ??
+    pickNano(safe.eventCreated, safe.created) ??
+    end;
 
   const nameParts = [safe.tool, safe.harnessEvent || safe.subagent || "event"].filter(Boolean);
   const spanName = safe.name ?? nameParts.join("/") ?? "event";
@@ -189,6 +204,7 @@ export function buildOtlpExport(
     "langfuse.observation.metadata.harnessEvent": safe.harnessEvent ?? undefined,
     "langfuse.observation.metadata.observationType": observationType,
     "langfuse.observation.metadata.durationMs": safe.durationMs ?? undefined,
+    "langfuse.observation.metadata.duration_ms": safe.durationMs ?? undefined,
     "langfuse.observation.metadata.timeToFirstTokenMs": safe.timeToFirstTokenMs ?? undefined,
     ...flatMetadata("langfuse.observation.metadata", safe.metadata),
 

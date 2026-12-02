@@ -391,7 +391,7 @@ test("send.mjs sale 0 siempre vía main().finally(process.exit(0))", () => {
 
 async function applyInTemp() {
   const dir = project();
-  await apply({ root: dir, skipDocker: true, random: (n) => Buffer.alloc(n, 7), run: async () => ({ ok: true, out: "" }) });
+  await apply({ root: dir, tool: "opencode", skipDocker: true, random: (n) => Buffer.alloc(n, 7), run: async () => ({ ok: true, out: "" }) });
   return dir;
 }
 
@@ -448,7 +448,7 @@ test("apply no sobrescribe un plugin OpenCode editado a mano", async () => {
   writeFileSync(pluginPath, `${generated}\n// arreglo-local-a-mano\n`);
   const edited = readFileSync(pluginPath, "utf8");
 
-  const second = await apply({ root: dir, skipDocker: true, random: (n) => Buffer.alloc(n, 9), run: async () => ({ ok: true, out: "" }) });
+  const second = await apply({ root: dir, tool: "opencode", skipDocker: true, random: (n) => Buffer.alloc(n, 9), run: async () => ({ ok: true, out: "" }) });
   assert.equal(second.hooks.opencode.result, "conserved");
   assert.ok((second.warnings ?? []).some((w) => w.includes(OPENCODE_PLUGIN_FILE)), "avisa de edición a mano");
   assert.equal(readFileSync(pluginPath, "utf8"), edited, "conserva el contenido manual");
@@ -474,7 +474,7 @@ test("setup-langfuse apply escribe el plugin corregido y no lo borra al re-aplic
   assert.ok(!/child\.on\("error", \(\) => \{\}\)/.test(generated), "no `error` silenciado");
 
   // Re-aplicar no borra el arreglo.
-  const second = await apply({ root: dir, skipDocker: true, random: (n) => Buffer.alloc(n, 9), run: async () => ({ ok: true, out: "" }) });
+  const second = await apply({ root: dir, tool: "opencode", skipDocker: true, random: (n) => Buffer.alloc(n, 9), run: async () => ({ ok: true, out: "" }) });
   const after = readFileSync(pluginPath, "utf8");
   assert.match(after, /spawn\(process\.env\.NODE \?\? "node", \[script\]/, "apply no borra el arreglo");
   assert.ok(["unchanged", "updated"].includes(second.hooks.opencode.result));

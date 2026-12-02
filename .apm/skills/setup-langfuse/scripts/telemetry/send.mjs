@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseAssignment } from "./assignment.mjs";
+import { correlate } from "./correlation.mjs";
 import { langfuseConfig, readEnvText } from "./env.mjs";
 import { maskSecrets } from "./mask.mjs";
 import { buildOtlpExport, postOtlp } from "./otlp.mjs";
@@ -166,7 +167,10 @@ export async function sendTelemetry(input = {}, opts = {}) {
     if (!config.enabled || !config.host) return { sent: false, reason: "LANGFUSE_HOST ausente" };
     if (!config.publicKey || !config.secretKey) return { sent: false, reason: "faltan LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY" };
 
-    const event = normalizeEvent(input, cwd);
+    const normalized = normalizeEvent(input, cwd);
+    // Una traza por sesión del orquestador y un span por subagente (correlation.mjs).
+    const event = opts.correlate === false ? normalized : correlate(normalized, cwd);
+    if (event.skip) return { sent: false, queued: false, reason: "arranque de subagente: se guarda la hora para su span" };
     const envText = opts.envText ?? readEnvText(cwd);
     const safeEvent = maskSecrets(
       {
