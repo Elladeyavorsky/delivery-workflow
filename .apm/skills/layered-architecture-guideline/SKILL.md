@@ -14,6 +14,7 @@ description: "Arquitectura en capas: invariantes, ubicación, nombres y separaci
 ## 2. Contexto y Alcance
 
 - **Cuándo actuar:** Crear un proyecto, añadir una funcionalidad, decidir capa, nombre o separación.
+- **Qué leer:** este fichero; `references/`, solo si lo cita una regla que aplica.
 - **Precedencia:** Petición de la persona > `docs/ARCHITECTURE.md` y `docs/STYLE.md` > framework > esta skill. Un INV solo se salta con excepción escrita en `docs/ARCHITECTURE.md`.
 
 Carpeta: opencode, Cursor y Codex `.agents/skills/layered-architecture-guideline`; Claude Code `${CLAUDE_SKILL_DIR}`.

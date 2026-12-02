@@ -1,11 +1,11 @@
 ---
 name: link-pr-to-issue
-description: "Deja Closes #N en el cuerpo de la pull request y la enlaza con la issue en Development. Úsala desde el orquestador delivery-workflow después de manage-pr."
+description: "Deja Closes #N en el cuerpo de la pull request y la enlaza con la issue en Development. Úsala desde el orquestador delivery-workflow después de la skill manage-pr."
 ---
 
 ### Herramienta: LINK_PR_TO_ISSUE
 
-- **Descripción**: Úsala desde el orquestador, después de `manage-pr`, para dejar `Closes #N` en el cuerpo y enlazar la issue en Development. `manage-pr` no la llama: puede abrir la pull request sin issue. Para abrir la pull request o cambiar su base, usa `manage-pr`. La línea `Closes #N` de la plantilla es la que cierra la issue al fusionar; esta skill no la cierra a mano.
+- **Descripción**: Úsala desde el orquestador, después de la skill `manage-pr`, para dejar `Closes #N` en el cuerpo y enlazar la issue en Development. La skill `manage-pr` no la llama: puede abrir la pull request sin issue. Para abrir la pull request o cambiar su base, usa `manage-pr`. La línea `Closes #N` de la plantilla es la que cierra la issue al fusionar; esta skill no la cierra a mano.
 - **Forge**: Antes de llamar, `node "<carpeta de esta skill>/scripts/gitlab.mjs" forge` escribe `github` o `gitlab`. Con `github`, usa los comandos de esta skill con `gh.sh`. Con `gitlab`, los de «En GitLab».
 - **GitHub**: `bash "<carpeta de esta skill>/scripts/gh.sh" ARGUMENTOS`, desde la raíz del repositorio git. Lanza `gh` con el `GITHUB_TOKEN` del `.env` del proyecto. Usa siempre este script: así la acción queda a nombre de la cuenta del token.
 - **Abreviatura**: Abajo, `gh.sh` es `bash "<carpeta de esta skill>/scripts/gh.sh"`.

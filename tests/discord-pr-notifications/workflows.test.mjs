@@ -7,10 +7,11 @@ const reviewWorkflow = readFileSync(new URL('../../.github/workflows/pr-check-ru
 const confirmationTrigger = readFileSync(new URL('../../.github/workflows/discord-pr-confirmation-trigger.yml', import.meta.url), 'utf8');
 const packagePublisher = readFileSync(new URL('../../.github/workflows/discord-pr-publish.yml', import.meta.url), 'utf8');
 const docs = readFileSync(new URL('../../docs/DISCORD-PR-NOTIFICATIONS.md', import.meta.url), 'utf8');
-const managePrAgent = readFileSync(new URL('../../.apm/agents/manage-pr.agent.md', import.meta.url), 'utf8');
+// Sin agente manage-pr: la revisión la pide el orquestador.
+const orchestrator = readFileSync(new URL('../../.apm/skills/delivery-workflow/SKILL.md', import.meta.url), 'utf8');
 
-test('los agentes no incluyen el aviso optativo de Discord en la revisión', () => {
-  assert.doesNotMatch(managePrAgent, /discord-reviewers|discord-map|Discord:/);
+test('el orquestador no incluye el aviso optativo de Discord en la revisión', () => {
+  assert.doesNotMatch(orchestrator, /discord-reviewers|discord-map|Discord:/);
 });
 
 test('la acción declara todos los inputs y solo ejecuta módulos del paquete', () => {

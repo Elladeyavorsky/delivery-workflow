@@ -5,7 +5,7 @@ El paquete lleva una tarea desde que se piensa hasta que se pide su revisión: l
 ## Momentos
 
 **Momento**:
-Cada punto del trabajo en el que el orquestador interviene. Hay siete: pensar la tarea, dejarla escrita, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos y otra pasada.
+Cada punto del trabajo en el que el orquestador interviene. Hay ocho: pensar la tarea, dejarla escrita, continuar una issue, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos y otra pasada.
 _Evitar_: paso, fase, etapa
 
 **Pensar la tarea**:
@@ -13,6 +13,14 @@ Momento en que una entrevista afila la idea hasta que se puede dejar escrita.
 
 **Dejarla escrita**:
 Momento en que la tarea queda como issue. Arranca todo lo demás sin esperar: la rama, la pull request en draft y el ciclo. En simple mode no hay rama nueva y la pull request no queda en draft.
+
+**Continuar una issue**:
+Momento en que la persona dice «continúa #N» en un chat nuevo. El orquestador lee el estado de la issue (Estado, casillas y último comentario de ronda o de cierre) y sigue desde la primera task sin marcar.
+_Evitar_: reanudar (en el chat), resume
+
+**Sesión**:
+Un chat del orquestador. Lleva una sola issue: la siguiente va en otro chat. Langfuse agrupa en una traza todo lo que pasa en una sesión.
+_Evitar_: conversación (para el chat del orquestador)
 
 **Guardar un trozo**:
 Momento en que una parte del trabajo queda en un commit y en el remoto, a petición de la persona.
@@ -114,6 +122,10 @@ _Evitar_: consulta jurídica, dictamen
 La sucesión de rondas y cierres que convierte la spec en código comprobado. Lo abre `concept-developer` y termina cuando un cierre pasa sin tasks pendientes o falla la novena ronda o su cierre.
 _Evitar_: bucle, pipeline
 
+**Ciclo lite**:
+El ciclo de un `chore` o `docs` que toca como mucho dos ficheros: una spec corta que escribe el orquestador, una ronda y un test, sin cierre del bloque. Si falla o el cambio crece, pasa al ciclo completo.
+_Evitar_: ciclo rápido, modo ligero
+
 **Ronda**:
 Una vuelta del ciclo: una task de código y sus tests. Hay nueve como máximo.
 _Evitar_: iteración, intento
@@ -139,8 +151,12 @@ _Evitar_: aviso, nota
 ## Piezas
 
 **Orquestador**:
-La pieza que reconoce el momento y llama a quien toca. No escribe código, ni la spec, ni ejecuta git por su cuenta.
+La pieza que reconoce el momento y llama a quien toca. Lanza los scripts de las skills de git y forge, sin subagentes. No escribe código ni la spec, salvo la spec corta del ciclo lite.
 _Evitar_: agente principal, coordinador
+
+**Guardia del ciclo**:
+El hook (un plugin en opencode) de la skill `cycle-guard` que se ejecuta antes de cada herramienta del orquestador: rechaza otra issue en la misma sesión, cualquier llamada mientras hay un subagente en marcha, las esperas vacías y el contexto por encima de 80.000 tokens. Es obligatoria: sin ella el ciclo no arranca.
+_Evitar_: hook (a secas), vigilante
 
 **Trozo**:
 Un conjunto pequeño de ficheros nombrados que se guarda en un solo commit.
