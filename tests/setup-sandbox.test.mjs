@@ -7,7 +7,7 @@ import { join } from "node:path";
 import * as setupSandbox from "../.apm/skills/setup-sandbox/scripts/setup-sandbox.mjs";
 import { run as expandRun, KEYS } from "../.apm/skills/expand-sandbox/scripts/expand-sandbox.mjs";
 
-const { SetupSandboxError, assertInside, OUTSIDE_SESSION, writeAll, run } = setupSandbox;
+const { OPENCODE_RULES, SetupSandboxError, assertInside, OUTSIDE_SESSION, writeAll, run } = setupSandbox;
 
 // git no lee la config global de quien ejecuta los tests: sus reglas de ignore cambiarían los resultados.
 const isolation = mkdtempSync(join(tmpdir(), "ss-git-"));
@@ -296,9 +296,8 @@ test("preset por herramienta en un proyecto limpio", () => {
   sameHosts(tomlHosts(toml), PRESET_HOSTS);
 
   const oc = json(root, "opencode.json");
-  assert.equal(oc.permissions.length, 5);
-  assert.deepEqual(oc.permissions[0], { action: "shell", resource: "*", effect: "ask" });
-  assert.deepEqual(oc.permissions[4], { action: "shell", resource: "git push *", effect: "deny" });
+  assert.equal(oc.permissions.length, OPENCODE_RULES.length);
+  assert.deepEqual(oc.permissions, OPENCODE_RULES);
 
   assert.deepEqual(exec(root, ["detect"]).files.map((f) => f.result), ["igual", "igual", "igual", "igual"]);
 });
@@ -311,8 +310,8 @@ test("opencode conserva sus reglas, con --target solo toca opencode y no escribe
   exec(root, ["apply"]);
   const oc = json(root, "opencode.json");
   assert.deepEqual(oc.mcp, {});
-  assert.equal(oc.permissions.length, 6);
-  assert.deepEqual(oc.permissions[5], { action: "shell", resource: "git push *", effect: "allow" }, "la regla de la persona queda después");
+  assert.equal(oc.permissions.length, OPENCODE_RULES.length + 1);
+  assert.deepEqual(oc.permissions.at(-1), { action: "shell", resource: "git push *", effect: "allow" }, "la regla de la persona queda después");
   assert.equal(exec(root, ["apply"]).files[0].result, "igual");
 
   const v1 = project({ tools: ["opencode"] });

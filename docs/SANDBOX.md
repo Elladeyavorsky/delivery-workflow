@@ -23,7 +23,7 @@ Solo las herramientas con local en el proyecto: `.claude/agents` o `.claude/skil
 | Claude Code | `.claude/settings.local.json` | `sandbox.enabled: true` y `sandbox.network.allowedDomains` |
 | Cursor | `.cursor/sandbox.json` | `type: "workspace_readwrite"`, `networkPolicy.default: "deny"` y `networkPolicy.allow` |
 | Codex | `.codex/config.toml` | `default_permissions = "github-net"`, `[features] network_proxy = true` y el perfil `[permissions.github-net]` con `extends = ":workspace"`, `network.enabled = true` y los dominios en `"host" = "allow"` |
-| opencode | `opencode.json` | Reglas `shell` en `permissions` (formato V2): pedir confirmación, permitir `git status` y `git diff`, denegar `rm` y `git push` |
+| opencode | `opencode.json` | Reglas `shell` en `permissions` (V2): `ask` por defecto; allow de `node`, `bash`, git local, `gh` y `npm`; `ask` explícito en `rm`, `git push`, `git reset --hard` y `git clean` |
 
 Claude no fija `autoAllowBashIfSandboxed`: queda en `false`, así que Claude pedirá confirmación por cada comando que corra dentro del sandbox.
 

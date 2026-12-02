@@ -31,13 +31,31 @@ export const TOOLS = {
 };
 
 // opencode no tiene sandbox de sistema: solo permisos. Formato V2 (`permissions`).
-// Gana la última regla que coincide, por eso el preset va delante de las reglas de la persona.
+// Gana la última regla que coincide: orden dentro del preset (ask → allow del flujo → ask en acciones sensibles);
+// las reglas de la persona van detrás del bloque del preset y pueden contradecirlo.
 export const OPENCODE_RULES = [
   { action: "shell", resource: "*", effect: "ask" },
   { action: "shell", resource: "git status *", effect: "allow" },
   { action: "shell", resource: "git diff *", effect: "allow" },
-  { action: "shell", resource: "rm *", effect: "deny" },
-  { action: "shell", resource: "git push *", effect: "deny" },
+  { action: "shell", resource: "node *", effect: "allow" },
+  { action: "shell", resource: "bash *", effect: "allow" },
+  { action: "shell", resource: "git add *", effect: "allow" },
+  { action: "shell", resource: "git commit *", effect: "allow" },
+  { action: "shell", resource: "git fetch *", effect: "allow" },
+  { action: "shell", resource: "git pull *", effect: "allow" },
+  { action: "shell", resource: "git checkout *", effect: "allow" },
+  { action: "shell", resource: "git branch *", effect: "allow" },
+  { action: "shell", resource: "git merge *", effect: "allow" },
+  { action: "shell", resource: "git rev-parse *", effect: "allow" },
+  { action: "shell", resource: "git log *", effect: "allow" },
+  { action: "shell", resource: "git show *", effect: "allow" },
+  { action: "shell", resource: "gh *", effect: "allow" },
+  { action: "shell", resource: "npm *", effect: "allow" },
+  { action: "shell", resource: "rm *", effect: "ask" },
+  { action: "shell", resource: "git push *", effect: "ask" },
+  { action: "shell", resource: "git push", effect: "ask" },
+  { action: "shell", resource: "git reset --hard *", effect: "ask" },
+  { action: "shell", resource: "git clean *", effect: "ask" },
 ];
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
