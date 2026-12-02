@@ -8,6 +8,9 @@ targets: [opencode, claude, cursor, codex]
 dependencies:
   apm:
     - ./opencode-commands
+    - ./cycle-guard-claude
+    - ./cycle-guard-cursor
+    - ./cycle-guard-codex
   mcp:
     - name: eur-lex
       registry: false

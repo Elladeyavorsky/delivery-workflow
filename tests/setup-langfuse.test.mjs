@@ -172,7 +172,7 @@ test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1",
 
 test("apply inicial copia el pin ClickHouse compatible y mantiene las imágenes del stack", async () => {
   const dir = project();
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 2) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 2) });
 
   const compose = readFileSync(join(dir, LANGFUSE_DIR, "docker-compose.yml"), "utf8");
   assert.match(compose, /clickhouse-server:25\.12\.11\.4/);
@@ -196,7 +196,7 @@ test("reaplicar migra solo el tag ClickHouse legado y conserva claves, configura
   const localComposeEnv = "CLICKHOUSE_PASSWORD=local-password\n";
   writeFileSync(join(langfuseDir, ".env"), localComposeEnv, "utf8");
 
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
 
   const updated = readFileSync(composePath, "utf8");
   assert.equal((updated.match(/clickhouse-server:25\.12\.11\.4/g) ?? []).length, 1);
@@ -219,7 +219,7 @@ test("reaplicar conserva tag ClickHouse personalizado aunque el servicio cierre 
   const compose = `services:\n  custom-service:\n    image: example/custom:9.1\n${clickhouseService.replace("25.12.11.4", "24.9.2.1")}\nvolumes:\n  local_data:\n`;
   writeFileSync(composePath, compose, "utf8");
 
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
 
   const updated = readFileSync(composePath, "utf8");
   assert.match(updated, /clickhouse-server:24\.9\.2\.1/);
@@ -237,7 +237,7 @@ test("reaplicar migra el tag legado cuando ClickHouse es el último servicio ant
   assert.ok(clickhouseService, "la plantilla debe declarar el servicio ClickHouse");
   writeFileSync(composePath, `services:\n${clickhouseService.replace("25.12.11.4", "24.8.14.39")}\nvolumes:\n  local_data:\n`, "utf8");
 
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 8) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 8) });
 
   const updated = readFileSync(composePath, "utf8");
   assert.match(updated, /clickhouse-server:25\.12\.11\.4/);
@@ -257,7 +257,7 @@ test("reaplicar migra el tag legado cuando el bloque clickhouse termina al final
     "utf8",
   );
 
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
 
   const updated = readFileSync(composePath, "utf8");
   assert.match(updated, /clickhouse-server:25\.12\.11\.4/);
@@ -279,7 +279,7 @@ test("reaplicar limita la migración de ClickHouse ante un encabezado top-level"
   ].join("\n");
   writeFileSync(composePath, compose, "utf8");
 
-  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 10) });
+  await apply({ root: dir, tool: "claude", run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 10) });
 
   const updated = readFileSync(composePath, "utf8");
   assert.match(updated, /services:\n  clickhouse:\n    image: docker\.io\/clickhouse\/clickhouse-server:25\.12\.11\.4/);
@@ -287,13 +287,15 @@ test("reaplicar limita la migración de ClickHouse ante un encabezado top-level"
 });
 
 test("parseArgs lee detect/apply/reset y opciones", () => {
-  assert.deepEqual(parseArgs(["detect"]), { command: "detect", root: null, dropData: false, skipDocker: false });
+  assert.deepEqual(parseArgs(["detect", "--tool", "cursor"]), { command: "detect", root: null, tool: "cursor", dropData: false, skipDocker: false });
   assert.deepEqual(parseArgs(["reset", "--drop-data", "--root", "/tmp/x", "--skip-docker"]), {
     command: "reset",
     root: "/tmp/x",
+    tool: null,
     dropData: true,
     skipDocker: true,
   });
+  assert.throws(() => parseArgs(["apply", "--tool"]), /--tool necesita/);
   assert.throws(() => parseArgs(["detect", "--nope"]), /Argumento desconocido/);
   assert.throws(() => parseArgs(["apply", "--root"]), /--root necesita/);
 });
@@ -336,7 +338,7 @@ test("sin_apply_no_cambia_comportamiento_base: detect sin Docker ni .langfuse", 
   const run = fakeRun({
     "docker info": { ok: false, out: "", missing: true },
   });
-  const r = await detect({ root: dir, run });
+  const r = await detect({ root: dir, tool: "claude", run });
   assert.equal(r.docker.ok, false);
   assert.equal(r.langfuseDir.exists, false);
   assert.equal(r.env.exists, false);
@@ -354,7 +356,7 @@ test("apply_escribe_env_sandbox_y_compose sin Docker real", async () => {
     `${JSON.stringify({ sandbox: { network: { allowedDomains: ["github.com"] } } }, null, 2)}\n`,
   );
   const run = fakeRun();
-  const r = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 7) });
+  const r = await apply({ root: dir, tool: "claude", run, skipDocker: true, random: (n) => Buffer.alloc(n, 7) });
 
   assert.ok(existsSync(join(dir, LANGFUSE_DIR, "docker-compose.yml")));
   assert.ok(existsSync(join(dir, LANGFUSE_DIR, ".env")));
@@ -380,14 +382,38 @@ test("apply_escribe_env_sandbox_y_compose sin Docker real", async () => {
   assert.ok(settings.hooks?.SessionStart);
   assert.equal(settings.sandbox.enabled, undefined);
 
-  assert.ok(existsSync(join(dir, ".cursor", "hooks.json")));
-  assert.ok(existsSync(join(dir, ".cursor", "sandbox.json")));
-  assert.ok(existsSync(join(dir, ".codex", "hooks.json")));
-  assert.match(readFileSync(join(dir, ".codex", "config.toml"), "utf8"), /localhost/);
-  assert.ok(existsSync(join(dir, OPENCODE_PLUGIN_DIR, "index.ts")));
+  // Solo la herramienta pedida.
+  assert.ok(!existsSync(join(dir, ".cursor", "hooks.json")));
+  assert.ok(!existsSync(join(dir, ".cursor", "sandbox.json")));
+  assert.ok(!existsSync(join(dir, ".codex", "hooks.json")));
+  assert.ok(!existsSync(join(dir, ".codex", "config.toml")));
+  assert.ok(!existsSync(join(dir, OPENCODE_PLUGIN_DIR, "index.ts")));
+  assert.equal(r.tool, "claude");
 
   assert.equal(r.retentionDays, RETENTION_DAYS);
   assert.equal(r.compose.result, "skipped");
+});
+
+test("apply exige --tool y registra solo esa herramienta", async () => {
+  const dir = project();
+  const run = fakeRun();
+  await assert.rejects(() => apply({ root: dir, run, skipDocker: true }), (e) => e instanceof SetupLangfuseError && e.code === 2 && /--tool/.test(e.message));
+  await assert.rejects(() => detect({ root: dir, run }), (e) => e instanceof SetupLangfuseError && e.code === 2);
+
+  // Un proyecto con los hooks de Claude de una versión anterior pasa a Cursor.
+  await apply({ root: dir, tool: "claude", run, skipDocker: true, random: (n) => Buffer.alloc(n, 2) });
+  assert.match(readFileSync(join(dir, ".claude", "settings.json"), "utf8"), /adapters\/claude\.mjs/);
+  const r = await apply({ root: dir, tool: "cursor", run, skipDocker: true, random: (n) => Buffer.alloc(n, 3) });
+  assert.ok(existsSync(join(dir, ".cursor", "hooks.json")));
+  assert.doesNotMatch(readFileSync(join(dir, ".claude", "settings.json"), "utf8"), /adapters\/claude\.mjs/);
+  assert.doesNotMatch(readFileSync(join(dir, ".claude", "settings.json"), "utf8"), /localhost/);
+  assert.equal(r.hooks.claude.result, "updated");
+  assert.equal(r.hooks.codex.result, "missing");
+  assert.ok(!existsSync(join(dir, ".codex", "hooks.json")));
+
+  const d = await detect({ root: dir, tool: "cursor", run });
+  assert.deepEqual(d.otherToolsRegistered, []);
+  assert.equal(d.hooks.cursor.registered, true);
 });
 
 test("apply sin Docker real falla antes de escribir", async () => {
@@ -395,7 +421,7 @@ test("apply sin Docker real falla antes de escribir", async () => {
   const run = fakeRun({
     "docker info": { ok: false, out: "", missing: true },
   });
-  await assert.rejects(() => apply({ root: dir, run, skipDocker: false }), (e) => {
+  await assert.rejects(() => apply({ root: dir, tool: "claude", run, skipDocker: false }), (e) => {
     assert.ok(e instanceof SetupLangfuseError);
     assert.match(e.message, /Docker|No se ha escrito/);
     return true;
@@ -407,7 +433,7 @@ test("apply sin Docker real falla antes de escribir", async () => {
 test("reset_y_drop_data revierte hooks/sandbox y borra .langfuse", async () => {
   const dir = project();
   const run = fakeRun();
-  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 3) });
+  await apply({ root: dir, tool: "cursor", run, skipDocker: true, random: (n) => Buffer.alloc(n, 3) });
   assert.ok(existsSync(join(dir, LANGFUSE_DIR)));
 
   const soft = await reset({ root: dir, dropData: false, run, skipDocker: true });
@@ -415,19 +441,30 @@ test("reset_y_drop_data revierte hooks/sandbox y borra .langfuse", async () => {
   assert.equal(soft.data.dropped, false);
   assert.ok(existsSync(join(dir, LANGFUSE_DIR, "docker-compose.yml")));
   assert.equal(soft.hooks.cursor.result, "removed");
-  assert.equal(soft.hooks.opencode.result, "removed");
 
-  // Vuelve a apply y drop-data
-  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
+  // Vuelve a apply con otra herramienta y drop-data
+  await apply({ root: dir, tool: "opencode", run, skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
   const hard = await reset({ root: dir, dropData: true, run, skipDocker: true });
+  assert.equal(hard.hooks.opencode.result, "removed");
   assert.equal(hard.data.dropped, true);
   assert.ok(!existsSync(join(dir, LANGFUSE_DIR)));
+});
+
+test("reset --tool quita solo ese adaptador y conserva claves y datos", async () => {
+  const dir = project();
+  const run = fakeRun();
+  await apply({ root: dir, tool: "codex", run, skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
+  const r = await reset({ root: dir, tool: "codex", run, skipDocker: true });
+  assert.equal(r.hooks.codex.result, "removed");
+  assert.deepEqual(r.env.removed, []);
+  assert.ok(parseEnv(readFileSync(join(dir, ".env"), "utf8")).LANGFUSE_HOST);
+  assert.ok(existsSync(join(dir, LANGFUSE_DIR, "docker-compose.yml")));
 });
 
 test("reset conserva hooks.json editado a mano", async () => {
   const dir = project();
   const run = fakeRun();
-  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 1) });
+  await apply({ root: dir, tool: "cursor", run, skipDocker: true, random: (n) => Buffer.alloc(n, 1) });
   writeFileSync(join(dir, ".cursor", "hooks.json"), `${JSON.stringify({ version: 1, hooks: { stop: [] } }, null, 2)}\n`);
   const r = await reset({ root: dir, dropData: true, run, skipDocker: true });
   assert.equal(r.hooks.cursor.result, "conserved");
@@ -437,78 +474,47 @@ test("reset conserva hooks.json editado a mano", async () => {
 
 // CB-06 (TASK-15): comparación del hash previo para sandbox y hooks editados a mano.
 test("apply_conserva_y_avisa_sandbox_y_hooks_editados_a_mano", async () => {
-  const dir = project();
-  const run = fakeRun();
-  await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 5) });
-
-  const managed = {
-    ".claude/settings.json": { kind: "json", marker: "manual-claude-settings" },
-    ".cursor/sandbox.json": { kind: "json", marker: "manual-cursor-sandbox" },
-    ".codex/config.toml": { kind: "toml", marker: "manual-codex-config" },
-    ".cursor/hooks.json": { kind: "json", marker: "manual-cursor-hooks" },
-    ".codex/hooks.json": { kind: "json", marker: "manual-codex-hooks" },
+  const MANAGED = {
+    claude: { ".claude/settings.json": "json" },
+    cursor: { ".cursor/sandbox.json": "json", ".cursor/hooks.json": "json" },
+    codex: { ".codex/config.toml": "toml", ".codex/hooks.json": "json" },
   };
+  for (const [tool, managed] of Object.entries(MANAGED)) {
+    const dir = project();
+    const run = fakeRun();
+    await apply({ root: dir, tool, run, skipDocker: true, random: (n) => Buffer.alloc(n, 5) });
 
-  // Un re-apply sin cambios no es edición manual: no avisa ni conserva.
-  const clean = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
-  assert.deepEqual(clean.warnings, []);
-  assert.equal(clean.sandbox.claude.result, "unchanged");
-  assert.equal(clean.hooks.cursor.result, "unchanged");
+    // Un re-apply sin cambios no es edición manual: no avisa ni conserva.
+    const clean = await apply({ root: dir, tool, run, skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
+    assert.deepEqual(clean.warnings, [], tool);
+    assert.equal(clean.sandbox[tool].result, "unchanged", tool);
+    assert.equal(clean.hooks[tool].result, "unchanged", tool);
 
-  // Edita a mano cada fichero gestionado entre apply y otro apply.
-  for (const [rel, { kind, marker }] of Object.entries(managed)) {
-    const path = join(dir, rel);
-    assert.ok(existsSync(path), `${rel}: debe existir tras apply`);
-    if (kind === "json") {
-      const data = JSON.parse(readFileSync(path, "utf8"));
-      data.manualMarker = marker;
-      writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
-    } else {
-      writeFileSync(path, `${readFileSync(path, "utf8")}manual_marker = "${marker}"\n`);
+    // Edita a mano cada fichero gestionado entre apply y otro apply.
+    for (const [rel, kind] of Object.entries(managed)) {
+      const path = join(dir, rel);
+      assert.ok(existsSync(path), `${rel}: debe existir tras apply`);
+      if (kind === "json") {
+        const data = JSON.parse(readFileSync(path, "utf8"));
+        data.manualMarker = `manual-${tool}`;
+        writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+      } else {
+        writeFileSync(path, `${readFileSync(path, "utf8")}manual_marker = "manual-${tool}"\n`);
+      }
     }
-  }
 
-  const second = await apply({ root: dir, run, skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
+    const second = await apply({ root: dir, tool, run, skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
+    assert.equal(second.sandbox[tool].result, "conserved", tool);
+    assert.equal(second.hooks[tool].result, "conserved", tool);
+    for (const rel of Object.keys(managed)) {
+      assert.ok((second.warnings ?? []).some((w) => w.includes(rel)), `apply: warnings debe avisar de ${rel}`);
+      assert.match(readFileSync(join(dir, rel), "utf8"), new RegExp(`manual-${tool}`), `apply: el contenido manual de ${rel} debe sobrevivir`);
+    }
 
-  // Sandbox de las tres herramientas y hooks (Claude comparte settings.json).
-  assert.equal(second.sandbox.claude.result, "conserved");
-  assert.equal(second.sandbox.cursor.result, "conserved");
-  assert.equal(second.sandbox.codex.result, "conserved");
-  assert.equal(second.hooks.claude.result, "conserved");
-  assert.equal(second.hooks.cursor.result, "conserved");
-  assert.equal(second.hooks.codex.result, "conserved");
-
-  // Un aviso por fichero, con la ruta, sin pisar el contenido manual.
-  for (const rel of Object.keys(managed)) {
-    assert.ok(
-      (second.warnings ?? []).some((w) => w.includes(rel)),
-      `apply: warnings debe avisar de ${rel}`,
-    );
-    assert.match(
-      readFileSync(join(dir, rel), "utf8"),
-      new RegExp(managed[rel].marker),
-      `apply: el contenido manual de ${rel} debe sobrevivir`,
-    );
-  }
-
-  // reset conserva y avisa igual que apply.
-  const r = await reset({ root: dir, dropData: false, run, skipDocker: true });
-  assert.equal(r.sandbox.claude.result, "conserved");
-  assert.equal(r.sandbox.cursor.result, "conserved");
-  assert.equal(r.sandbox.codex.result, "conserved");
-  assert.equal(r.hooks.claude.result, "conserved");
-  assert.equal(r.hooks.cursor.result, "conserved");
-  assert.equal(r.hooks.codex.result, "conserved");
-  for (const rel of Object.keys(managed)) {
-    assert.ok(
-      (r.warnings ?? []).some((w) => w.includes(rel)),
-      `reset: warnings debe avisar de ${rel}`,
-    );
-    assert.match(
-      readFileSync(join(dir, rel), "utf8"),
-      new RegExp(managed[rel].marker),
-      `reset: el contenido manual de ${rel} debe sobrevivir`,
-    );
+    // reset conserva y avisa igual que apply.
+    const r = await reset({ root: dir, dropData: false, run, skipDocker: true });
+    assert.equal(r.sandbox[tool].result, "conserved", tool);
+    assert.equal(r.hooks[tool].result, "conserved", tool);
   }
 });
 

@@ -22,17 +22,19 @@ docker compose -f .langfuse/docker-compose.yml down
 Con `LANGFUSE_HOST` vacío en el `.env` del proyecto los hooks dejan de enviar sin borrar nada. La web está en `http://127.0.0.1:3000`; el usuario inicial se crea con `LANGFUSE_INIT_USER_EMAIL` y `LANGFUSE_INIT_USER_PASSWORD` en `.langfuse/.env`, que no son las claves API del `.env` del proyecto.
 
 ```bash
-node "<carpeta de la skill>/scripts/setup-langfuse.mjs" detect
-node "<carpeta de la skill>/scripts/setup-langfuse.mjs" apply
+node "<carpeta de la skill>/scripts/setup-langfuse.mjs" detect --tool claude
+node "<carpeta de la skill>/scripts/setup-langfuse.mjs" apply --tool claude
 node "<carpeta de la skill>/scripts/setup-langfuse.mjs" reset
 node "<carpeta de la skill>/scripts/setup-langfuse.mjs" reset --drop-data
 ```
+
+`--tool` es obligatorio en `detect` y `apply`: `opencode`, `claude`, `cursor` o `codex`, la misma herramienta que en `apm install --target`. `apply` registra solo el adaptador de esa herramienta y quita los de las otras que la skill registró antes. Si trabajas con dos herramientas en el mismo proyecto, la telemetría va con la última a la que aplicaste. Cursor importa los hooks de `.claude/`: con un único adaptador, y con el de Claude callado dentro de Cursor, los eventos ya no salen dos veces.
 
 | Orden | Qué hace |
 | --- | --- |
 | `detect` | Lee sin escribir: Docker, contenedores, hooks o plugin, allowlist de sandbox, presencia de `LANGFUSE_*` sin valores, carpeta `.langfuse/` y retención de 30 días. En OpenCode, `hooks.opencode` no se limita a `existsSync(index.ts)`: comprueba que el plugin carga, que `ctx.event.subscribe` existe y que un envío de prueba real por `node send.mjs` funciona (`registered`, `loaded`, `subscribe`, `testSend`, `sent`, `script`, `reasons`, sin secretos). |
 | `apply` | Comprueba Docker antes de escribir; si falta, para sin dejar el monitoreo a medias. Copia el compose a `.langfuse/`, genera secretos, escribe las claves en `.env`, documenta las claves en `.env.example`, registra los adaptadores y arranca los contenedores. |
-| `reset` | Quita hooks y plugin, revierte la allowlist de sandbox y retira las claves `LANGFUSE_*` del `.env`. Conserva los datos y el compose. |
+| `reset` | Quita hooks y plugin, revierte la allowlist de sandbox y retira las claves `LANGFUSE_*` del `.env`. Conserva los datos y el compose. Con `--tool`, solo quita el adaptador y el sandbox de esa herramienta. |
 | `reset --drop-data` | Lo anterior, más `docker compose down -v` y el borrado inmediato de `.langfuse/`, incluidos datos, datasets y cola. La skill pide confirmación a la persona antes de lanzarlo. |
 
 Opciones: `--root RUTA` elige la raíz del proyecto y `--skip-docker` omite las llamadas a Docker; con `apply`, escribe ficheros pero no arranca contenedores. `--drop-data` solo vale con `reset`. Tras `apply` o `reset`, recarga la herramienta para que lea los hooks o el plugin. Si el manifiesto declara `executables` y APM tiene el gate activo, aprueba los artefactos con `apm approve venturars/delivery-workflow` o `apm approve --pending`.
@@ -78,7 +80,11 @@ OpenCode no tiene una allowlist de sandbox de proyecto equivalente en este paque
 
 ## Telemetría del ciclo
 
-El orquestador pasa el encargo a cada subagente con cuatro líneas fijas: `Issue:`, `Huella:`, `Ronda:` y `Task:`. Con `<!-- Ronda N -->` y `<!-- Cierre -->` en la issue, el script común correlaciona la traza sin usar el nombre de la rama, que no sirve en simple mode. Una sesión equivale a la issue, una traza a la ejecución del orquestador y un span a un subagente; el modelo va por span.
+El orquestador pasa el encargo a cada subagente con cuatro líneas fijas: `Issue:`, `Huella:`, `Ronda:` y `Task:`. Con `<!-- Ronda N -->` y `<!-- Cierre -->` en la issue, el script común correlaciona la traza sin usar el nombre de la rama, que no sirve en simple mode.
+
+**Una traza por sesión del orquestador.** Como una sesión lleva una sola issue, la traza es la de esa issue. `scripts/telemetry/correlation.mjs` calcula el `traceId` a partir de la sesión raíz: la del orquestador. Los eventos de un subagente que llegan con otra sesión (una sesión hija en opencode, una conversación hija en Cursor) se resuelven hacia ella con el mapa `.langfuse/telemetry-sessions/_roots.json`. Antes, cada evento abría una traza nueva con un id aleatorio.
+
+**Un span por subagente, con duración.** Cada subagente tiene un `spanId` estable, hijo del span de la sesión. Su arranque (`SubagentStart`) no se envía: guarda la hora. Su parada envía el span con esa hora de inicio y `duration_ms`. El resto de eventos del orquestador cuelgan del span de la sesión, y los de un subagente, del suyo.
 
 Cada traza o span incluye versión del paquete, herramienta, issue, ronda o cierre, task, subagente, modelo y tokens de entrada y salida cuando la herramienta los aporta. No se exigen costes en euros. El envío usa OTLP/HTTP contra `LANGFUSE_HOST/api/public/otel`; el payload original del hook no se reenvía entero.
 
@@ -97,13 +103,13 @@ La matriz `assets/telemetry-capability-matrix.json` y el diseño `assets/adapter
 
 ### Verificar en OpenCode Desktop
 
-En OpenCode Desktop (p. ej. V2.4.3), tras `setup-langfuse apply`, `/reload` y `OPENCODE_LOG_LEVEL=DEBUG`, haz una acción nueva y comprueba:
+En OpenCode Desktop (p. ej. V2.4.3), tras `setup-langfuse apply --tool opencode`, `/reload` y `OPENCODE_LOG_LEVEL=DEBUG`, haz una acción nueva y comprueba:
 
-1. `setup-langfuse detect` muestra `hooks.opencode.registered`, `loaded`, `subscribe`, `testSend` (y `sent` si hay `LANGFUSE_*` y Langfuse responde); no aparecen secretos.
+1. `setup-langfuse detect --tool opencode` muestra `hooks.opencode.registered`, `loaded`, `subscribe`, `testSend` (y `sent` si hay `LANGFUSE_*` y Langfuse responde); no aparecen secretos.
 2. No se ven errores silenciados del plugin; los diagnósticos no-secret van a stderr con prefijo `[delivery-workflow.langfuse]`.
 3. `.langfuse/telemetry-queue/` no queda con ficheros de fallo (o está vacía); se vacía en el siguiente envío.
 4. En Langfuse, el panel muestra la traza nueva. En Langfuse v4 `events_only`, **`GET /api/public/traces` no es indicador**; revisa `events_core` / `events_full` (o el panel), no `/api/public/traces`.
-5. `setup-langfuse apply` no regenera el plugin roto ni borra un arreglo local; `.opencode/` y `.agents/` están ignorados por git, pero el paquete instalado por APM sí lleva la plantilla corregida.
+5. `setup-langfuse apply --tool opencode` no regenera el plugin roto ni borra un arreglo local; `.opencode/` y `.agents/` están ignorados por git, pero el paquete instalado por APM sí lleva la plantilla corregida.
 
 ## Feedback desde las trazas
 

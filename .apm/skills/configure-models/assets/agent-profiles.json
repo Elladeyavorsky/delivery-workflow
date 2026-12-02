@@ -39,22 +39,6 @@
     "pr-judge": {
       "tier": "heavy",
       "why": "Contrasta las dos revisiones con el código y decide el resultado."
-    },
-    "manage-issue": {
-      "tier": "light",
-      "why": "Rellena una plantilla y lanza scripts."
-    },
-    "manage-pr": {
-      "tier": "light",
-      "why": "Rellena una plantilla y lanza scripts."
-    },
-    "manage-branch": {
-      "tier": "light",
-      "why": "Un script, sin criterio."
-    },
-    "manage-commit": {
-      "tier": "light",
-      "why": "Uno o dos scripts, sin criterio."
     }
   },
   "tools": {

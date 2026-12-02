@@ -87,7 +87,7 @@ test("apm install --target opencode deja agentes, skills y eur-lex", { skip: has
     mkdirSync(join(work, "home"));
     execFileSync("git", ["init", "-q"], { cwd: target });
     execFileSync("apm", ["install", "../pkg", "--target", "opencode"], { cwd: target, stdio: "pipe", env: { ...process.env, HOME: join(work, "home") } });
-    assert.equal(readdirSync(join(target, ".opencode", "agents")).length, 12);
+    assert.equal(readdirSync(join(target, ".opencode", "agents")).length, 8);
     assert.equal(readdirSync(join(target, ".agents", "skills")).length, readdirSync(SKILLS).length);
     assert.equal(json(target, "opencode.json").mcp["eur-lex"].type, "local");
   } finally {
@@ -255,13 +255,13 @@ test("un fallo del comando que existe no pasa al de la app", async () => {
   assert.deepEqual(tried, ["opencode"]);
 });
 
-test("con un proveedor, apply escribe un modelo por nivel en los 12 agentes", async () => {
+test("con un proveedor, apply escribe un modelo por nivel en los 8 agentes", async () => {
   const p = project();
   const [r] = await cli(p, ["apply"]);
-  assert.equal(r.agents.length, 12);
+  assert.equal(r.agents.length, 8);
   assert.equal(getModelMd(agent(p, "concept-developer")), "anthropic/claude-opus-5-5");
   assert.equal(getModelMd(agent(p, "code-developer")), "anthropic/claude-sonnet-5-5");
-  assert.equal(getModelMd(agent(p, "manage-commit")), "anthropic/claude-haiku-5-5");
+  assert.equal(getModelMd(agent(p, "code-tester")), "anthropic/claude-sonnet-5-5");
 });
 
 test("con varios proveedores no hay propuesta hasta elegir uno", async () => {
@@ -274,20 +274,20 @@ test("con varios proveedores no hay propuesta hasta elegir uno", async () => {
   assert.ok(!("proposalModels" in none) && !("ask" in none));
   const [chosen] = await cli(p, ["detect", "--provider", "openai"], models(TWO));
   assert.ok(chosen.proposal.every((a) => a.model.startsWith("openai/")));
-  assert.equal(chosen.proposal.find((a) => a.agent === "manage-pr").model, "openai/gpt-5.1-mini");
+  assert.equal(chosen.proposal.find((a) => a.agent === "concept-tester").model, "openai/gpt-5.1-codex");
 });
 
 test("el proveedor elegido se guarda, sobrevive a una reinstalación y se puede cambiar", async () => {
   const p = project();
   await cli(p, ["apply", "--provider", "openai"], models(TWO));
-  copyFileSync(join(AGENTS, "manage-pr.agent.md"), join(p.base, ".opencode/agents/manage-pr.md"));
+  copyFileSync(join(AGENTS, "concept-tester.agent.md"), join(p.base, ".opencode/agents/concept-tester.md"));
   await cli(p, ["apply"], models(TWO));
-  assert.equal(getModelMd(agent(p, "manage-pr")), "openai/gpt-5.1-mini");
+  assert.equal(getModelMd(agent(p, "concept-tester")), "openai/gpt-5.1-codex");
   await cli(p, ["apply"], models("", "timeout"));
   const [kept] = await cli(p, ["detect"], models(TWO));
   assert.equal(kept.provider, "openai");
   await cli(p, ["apply", "--provider", "anthropic"], models(TWO));
-  assert.equal(getModelMd(agent(p, "manage-pr")), "anthropic/claude-haiku-5-5");
+  assert.equal(getModelMd(agent(p, "concept-tester")), "anthropic/claude-sonnet-5-5");
 });
 
 test("un proveedor que no existe es un error que nombra los disponibles", async () => {
@@ -302,15 +302,15 @@ test("sin opencode, con fallo o sin modelos la detección es unknown y --models 
     assert.match(d.reason, expected);
   }
   const p = project();
-  await cli(p, ["apply", "--target", "opencode", "--models", "local/mini-mini"], models("", "missing"));
-  assert.equal(getModelMd(agent(p, "manage-pr")), "local/mini-mini");
+  await cli(p, ["apply", "--target", "opencode", "--models", "local/gpt-5.1"], models("", "missing"));
+  assert.equal(getModelMd(agent(p, "concept-tester")), "local/gpt-5.1");
 });
 
 test("la forma proveedor/modelo es de opencode: ni se exige ni se admite en las demás", async () => {
   await assert.rejects(cli(project(), ["apply", "--models", "sin-barra"]), /proveedor\/modelo/);
-  await assert.rejects(cli(project(), ["apply", "--set", "manage-pr=sin-barra"]), /proveedor\/modelo/);
+  await assert.rejects(cli(project(), ["apply", "--set", "concept-tester=sin-barra"]), /proveedor\/modelo/);
   await assert.rejects(cli(project(["cursor"]), ["apply", "--models", "a/b"]), /no válido/);
-  await assert.rejects(cli(project(["cursor"]), ["apply", "--set", "manage-pr=a/b"]), /no válido/);
+  await assert.rejects(cli(project(["cursor"]), ["apply", "--set", "concept-tester=a/b"]), /no válido/);
 });
 
 test("stripSkills quita el bloque de la cabecera y respeta el resto", () => {
@@ -325,14 +325,14 @@ test("apply quita skills solo en los agentes del paquete de opencode, aunque no 
   const p = project(["opencode", "claude"]);
   const own = "---\nname: propio\nskills:\n  - x\n---\n";
   write(p.base, ".opencode/agents/propio.md", own);
-  const before = agent(p, "manage-commit");
-  const claude = agent(p, "manage-commit", "claude");
+  const before = agent(p, "code-tester");
+  const claude = agent(p, "code-tester", "claude");
   const [r] = await cli(p, ["apply", "--target", "opencode"], models("", "missing"));
   assert.ok(r.agents.every((a) => a.model === null && a.result === "cambiado"));
-  assert.ok(r.notes.some((n) => n.includes("«skills:» de 12 agentes")));
+  assert.ok(r.notes.some((n) => n.includes("«skills:» de 8 agentes")));
   assert.deepEqual(agentsWithSkills({ profiles, root: p.base, tool: "opencode" }), []);
-  assert.equal(agent(p, "manage-commit"), stripSkills(before));
-  assert.equal(agent(p, "manage-commit", "claude"), claude);
+  assert.equal(agent(p, "code-tester"), stripSkills(before));
+  assert.equal(agent(p, "code-tester", "claude"), claude);
   assert.equal(read(p.base, ".opencode/agents/propio.md"), own);
   const [again] = await cli(p, ["apply", "--target", "opencode"], models("", "missing"));
   assert.ok(again.agents.every((a) => a.result === "igual"));
@@ -342,15 +342,15 @@ test("reset no repone skills", async () => {
   const p = project();
   await cli(p, ["apply"]);
   await cli(p, ["reset"]);
-  assert.equal(getModelMd(agent(p, "manage-pr")), null);
-  assert.doesNotMatch(agent(p, "manage-pr"), /^skills:/m);
+  assert.equal(getModelMd(agent(p, "concept-tester")), null);
+  assert.doesNotMatch(agent(p, "concept-tester"), /^skills:/m);
 });
 
 test("apply sin modelos queda anotado en opencode, con el proveedor elegido", async () => {
   const p = project();
   const free = "libre/uno\nlibre/dos\notro/tres\n";
   await cli(p, ["apply", "--provider", "libre"], models(free));
-  assert.equal(statusLine({ profiles, root: p.base }), "configurado, pero ningún agente lleva modelo (opencode 12/12): heredan el del chat");
+  assert.equal(statusLine({ profiles, root: p.base }), "configurado, pero ningún agente lleva modelo (opencode 8/8): heredan el del chat");
   const [after] = await cli(p, ["detect"], models(free));
   assert.equal(after.provider, "libre");
   assert.equal(after.saved, false);
@@ -368,8 +368,8 @@ test("status pide configure-models mientras un agente de opencode lleve skills",
   const p = project();
   assert.match(statusLine({ profiles, root: p.base }), /sin configurar \(ejecuta \/configure-models: los agentes de opencode/);
   await cli(p, ["apply"]);
-  assert.equal(statusLine({ profiles, root: p.base }), "configurado (opencode 12/12)");
-  const file = join(p.base, ".opencode/agents/manage-pr.md");
+  assert.equal(statusLine({ profiles, root: p.base }), "configurado (opencode 8/8)");
+  const file = join(p.base, ".opencode/agents/concept-tester.md");
   writeFileSync(file, readFileSync(file, "utf8").replace("---\n", "---\nskills:\n  - x\n"));
   assert.match(statusLine({ profiles, root: p.base }), /^desincronizado .*skills.*\/configure-models/);
 });

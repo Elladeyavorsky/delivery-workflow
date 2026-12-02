@@ -1,6 +1,6 @@
 ---
 name: edit-pull-request
-description: "Edita el título o el cuerpo de una pull request que ya existe, conservando la línea Closes #N. La usa manage-pr cuando el encargo pide cambiarlos."
+description: "Edita el título o el cuerpo de una pull request que ya existe, conservando la línea Closes #N. La usa el orquestador cuando hay que cambiarlos."
 ---
 
 ### Herramienta: EDIT_PULL_REQUEST

@@ -1,6 +1,6 @@
 ---
 name: github-cache
-description: "Reutiliza alias y datos públicos de colaboradores al resolver los revisores de una pull request. La usa manage-pr al pedir revisión."
+description: "Reutiliza alias y datos públicos de colaboradores al resolver los revisores de una pull request. La usa el orquestador al pedir revisión."
 ---
 
 # Caché de revisores
