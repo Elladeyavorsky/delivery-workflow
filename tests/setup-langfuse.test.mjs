@@ -166,7 +166,124 @@ test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1",
   assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);
   assert.match(text, /postgres:17\./);
   assert.match(text, /redis:7\./);
-  assert.match(text, /clickhouse-server:\d/);
+  assert.match(text, /# Langfuse v4 requires ClickHouse 25\.12 or newer\./);
+  assert.match(text, /clickhouse-server:25\.12\.11\.4/);
+});
+
+test("apply inicial copia el pin ClickHouse compatible y mantiene las imágenes del stack", async () => {
+  const dir = project();
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 2) });
+
+  const compose = readFileSync(join(dir, LANGFUSE_DIR, "docker-compose.yml"), "utf8");
+  assert.match(compose, /clickhouse-server:25\.12\.11\.4/);
+  assert.match(compose, /langfuse\/langfuse:4\.90\.0/);
+  assert.match(compose, /langfuse\/langfuse-worker:4\.90\.0/);
+  assert.match(compose, /postgres:17\./);
+  assert.match(compose, /redis:7\./);
+});
+
+test("reaplicar migra solo el tag ClickHouse legado y conserva claves, configuración y volúmenes", async () => {
+  const dir = project();
+  const langfuseDir = join(dir, LANGFUSE_DIR);
+  mkdirSync(langfuseDir, { recursive: true });
+  const composePath = join(langfuseDir, "docker-compose.yml");
+  const source = readFileSync(COMPOSE_TEMPLATE, "utf8");
+  const legacy = source.replace("clickhouse-server:25.12.11.4", "clickhouse-server:24.8.14.39")
+    .replace(/^services:\r?\n/m, "services:\n  custom-service:\n    image: example/custom:9.1\n")
+    .replace(/^  clickhouse:\r?\n/m, "  clickhouse:\n    labels:\n      local.marker: keep-me\n");
+  writeFileSync(composePath, legacy, "utf8");
+  writeFileSync(join(dir, ".env"), "LANGFUSE_HOST=http://local\nLANGFUSE_PUBLIC_KEY=pk-local\nLANGFUSE_SECRET_KEY=sk-local\n", "utf8");
+  const localComposeEnv = "CLICKHOUSE_PASSWORD=local-password\n";
+  writeFileSync(join(langfuseDir, ".env"), localComposeEnv, "utf8");
+
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 4) });
+
+  const updated = readFileSync(composePath, "utf8");
+  assert.equal((updated.match(/clickhouse-server:25\.12\.11\.4/g) ?? []).length, 1);
+  assert.doesNotMatch(updated, /clickhouse-server:24\.8\.14\.39/);
+  assert.match(updated, /image: example\/custom:9\.1/);
+  assert.match(updated, /local\.marker: keep-me/);
+  assert.match(updated, /langfuse_clickhouse_data:/);
+  assert.equal(readFileSync(join(dir, ".env"), "utf8"), "LANGFUSE_HOST=http://local\nLANGFUSE_PUBLIC_KEY=pk-local\nLANGFUSE_SECRET_KEY=sk-local\n");
+  assert.equal(readFileSync(join(langfuseDir, ".env"), "utf8"), localComposeEnv);
+});
+
+test("reaplicar conserva tag ClickHouse personalizado aunque el servicio cierre services", async () => {
+  const dir = project();
+  const langfuseDir = join(dir, LANGFUSE_DIR);
+  mkdirSync(langfuseDir, { recursive: true });
+  const composePath = join(langfuseDir, "docker-compose.yml");
+  const template = readFileSync(COMPOSE_TEMPLATE, "utf8");
+  const clickhouseService = template.match(/^  clickhouse:\r?\n[\s\S]*?(?=^  minio:)/m)?.[0];
+  assert.ok(clickhouseService, "la plantilla debe declarar el servicio ClickHouse");
+  const compose = `services:\n  custom-service:\n    image: example/custom:9.1\n${clickhouseService.replace("25.12.11.4", "24.9.2.1")}\nvolumes:\n  local_data:\n`;
+  writeFileSync(composePath, compose, "utf8");
+
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 6) });
+
+  const updated = readFileSync(composePath, "utf8");
+  assert.match(updated, /clickhouse-server:24\.9\.2\.1/);
+  assert.doesNotMatch(updated, /clickhouse-server:25\.12\.11\.4/);
+  assert.match(updated, /^volumes:\s*$/m);
+});
+
+test("reaplicar migra el tag legado cuando ClickHouse es el último servicio antes de volumes", async () => {
+  const dir = project();
+  const langfuseDir = join(dir, LANGFUSE_DIR);
+  mkdirSync(langfuseDir, { recursive: true });
+  const composePath = join(langfuseDir, "docker-compose.yml");
+  const template = readFileSync(COMPOSE_TEMPLATE, "utf8");
+  const clickhouseService = template.match(/^  clickhouse:\r?\n[\s\S]*?(?=^  minio:)/m)?.[0];
+  assert.ok(clickhouseService, "la plantilla debe declarar el servicio ClickHouse");
+  writeFileSync(composePath, `services:\n${clickhouseService.replace("25.12.11.4", "24.8.14.39")}\nvolumes:\n  local_data:\n`, "utf8");
+
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 8) });
+
+  const updated = readFileSync(composePath, "utf8");
+  assert.match(updated, /clickhouse-server:25\.12\.11\.4/);
+  assert.doesNotMatch(updated, /clickhouse-server:24\.8\.14\.39/);
+  assert.match(updated, /^volumes:\s*$/m);
+  assert.match(updated, /local_data:/);
+});
+
+test("reaplicar migra el tag legado cuando el bloque clickhouse termina al final del fichero", async () => {
+  const dir = project();
+  const langfuseDir = join(dir, LANGFUSE_DIR);
+  mkdirSync(langfuseDir, { recursive: true });
+  const composePath = join(langfuseDir, "docker-compose.yml");
+  writeFileSync(
+    composePath,
+    "services:\n  clickhouse:\n    image: docker.io/clickhouse/clickhouse-server:24.8.14.39",
+    "utf8",
+  );
+
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 9) });
+
+  const updated = readFileSync(composePath, "utf8");
+  assert.match(updated, /clickhouse-server:25\.12\.11\.4/);
+  assert.doesNotMatch(updated, /clickhouse-server:24\.8\.14\.39/);
+});
+
+test("reaplicar limita la migración de ClickHouse ante un encabezado top-level", async () => {
+  const dir = project();
+  const langfuseDir = join(dir, LANGFUSE_DIR);
+  mkdirSync(langfuseDir, { recursive: true });
+  const composePath = join(langfuseDir, "docker-compose.yml");
+  const compose = [
+    "services:",
+    "  clickhouse:",
+    "    image: docker.io/clickhouse/clickhouse-server:24.8.14.39",
+    "x-legacy-example:",
+    "    image: docker.io/clickhouse/clickhouse-server:24.8.14.39",
+    "",
+  ].join("\n");
+  writeFileSync(composePath, compose, "utf8");
+
+  await apply({ root: dir, run: fakeRun(), skipDocker: true, random: (n) => Buffer.alloc(n, 10) });
+
+  const updated = readFileSync(composePath, "utf8");
+  assert.match(updated, /services:\n  clickhouse:\n    image: docker\.io\/clickhouse\/clickhouse-server:25\.12\.11\.4/);
+  assert.match(updated, /x-legacy-example:\n    image: docker\.io\/clickhouse\/clickhouse-server:24\.8\.14\.39/);
 });
 
 test("parseArgs lee detect/apply/reset y opciones", () => {

@@ -37,7 +37,15 @@ node "<carpeta de la skill>/scripts/setup-langfuse.mjs" reset --drop-data
 
 Opciones: `--root RUTA` elige la raíz del proyecto y `--skip-docker` omite las llamadas a Docker; con `apply`, escribe ficheros pero no arranca contenedores. `--drop-data` solo vale con `reset`. Tras `apply` o `reset`, recarga la herramienta para que lea los hooks o el plugin. Si el manifiesto declara `executables` y APM tiene el gate activo, aprueba los artefactos con `apm approve venturars/delivery-workflow` o `apm approve --pending`.
 
-El compose fija las imágenes de Langfuse v4 (`4.90.0`, web y worker con el mismo tag), Postgres (`17.12`), Redis (`7.4.12`) y ClickHouse (`24.8.14.39`). La imagen de MinIO es `cgr.dev/chainguard/minio` sin etiqueta semver pública, como en el compose de Langfuse. Los puertos publicados van solo en `127.0.0.1`: 3000 (web), 3030 (worker), 8123 y 9000 (ClickHouse), 9090 y 9091 (MinIO), 6379 (Redis) y 5432 (Postgres). `.langfuse/` lleva su propio `.gitignore` con `*`, para que secretos y datos no entren en git. Los ficheros de hooks o sandbox editados a mano se conservan y la skill lo avisa.
+Langfuse v4 requiere ClickHouse 25.12 como mínimo ([documentación oficial](https://langfuse.com/self-hosting/deployment/infrastructure/clickhouse)). La plantilla fija `docker.io/clickhouse/clickhouse-server:25.12.11.4`, junto con Langfuse v4 (`4.90.0`, web y worker con el mismo tag), Postgres (`17.12`) y Redis (`7.4.12`).
+
+Al re-aplicar sobre un Compose existente, `apply` sustituye únicamente la referencia exacta `docker.io/clickhouse/clickhouse-server:24.8.14.39` dentro del servicio ClickHouse; conserva el resto del Compose, las imágenes distintas, las claves locales y los volúmenes.
+
+La comprobación de runtime se hizo con un stack nuevo y no valida la migración de datos almacenados con ClickHouse 24.8.
+
+La imagen de MinIO es `cgr.dev/chainguard/minio` sin etiqueta semver pública, como en el compose de Langfuse. Los puertos publicados van solo en `127.0.0.1`: 3000 (web), 3030 (worker), 8123 y 9000 (ClickHouse), 9090 y 9091 (MinIO), 6379 (Redis) y 5432 (Postgres). `.langfuse/` lleva su propio `.gitignore` con `*`, para que secretos y datos no entren en git.
+
+Los ficheros de hooks o sandbox editados a mano se conservan y la skill lo avisa.
 
 **Plugin OpenCode en `apply`.** `apply` copia la plantilla corregida a `.opencode/plugins/delivery-workflow-langfuse/index.ts`, guarda su hash previo y, si el fichero se editó a mano, lo conserva y avisa en `warnings` sin pisarlo. Re-aplicar `setup-langfuse apply` **no regenera el plugin roto** ni borra el arreglo: escribe la plantilla corregida del paquete y, con edición manual previa, la conserva.
 

@@ -686,10 +686,31 @@ export function ensureLangfuseDir(root) {
   return dir;
 }
 
+// Actualiza únicamente la imagen antigua de ClickHouse y conserva el Compose local.
+export function updateLegacyClickHouseImage(compose) {
+  const servicePattern = /(^  clickhouse:\r?\n)([\s\S]*?)(?=^  [^\s#][^:\r\n]*:|^[^\s#][^:\r\n]*:|$(?![\s\S]))/m;
+  return compose.replace(servicePattern, (service, header, body) =>
+    header + body.replace(
+      /^    image: docker\.io\/clickhouse\/clickhouse-server:24\.8\.14\.39(?=\r?$)/m,
+      "    image: docker.io/clickhouse/clickhouse-server:25.12.11.4",
+    ),
+  );
+}
+
+function ensureComposeTemplate(root) {
+  const composeDest = join(root, LANGFUSE_DIR, "docker-compose.yml");
+  if (!existsSync(composeDest)) {
+    cpSync(COMPOSE_TEMPLATE, composeDest);
+    return;
+  }
+  const currentCompose = readFileSync(composeDest, "utf8");
+  const updatedCompose = updateLegacyClickHouseImage(currentCompose);
+  if (updatedCompose !== currentCompose) writeFileSync(composeDest, updatedCompose, "utf8");
+}
+
 export function writeComposeFiles(root, secrets) {
   const dir = ensureLangfuseDir(root);
-  const composeDest = join(dir, "docker-compose.yml");
-  cpSync(COMPOSE_TEMPLATE, composeDest);
+  ensureComposeTemplate(root);
   const envLines = Object.entries(secrets).map(([k, v]) => `${k}=${v}`);
   writeAtomic(join(dir, ".env"), `${envLines.join("\n")}\n`);
   return { dir, compose: `${LANGFUSE_DIR}/docker-compose.yml` };
@@ -868,9 +889,7 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
     writeComposeFiles(root, Object.fromEntries(Object.entries(secrets).filter(([k]) => !k.startsWith("_"))));
   } else {
     ensureLangfuseDir(root);
-    if (!existsSync(join(root, LANGFUSE_DIR, "docker-compose.yml"))) {
-      cpSync(COMPOSE_TEMPLATE, join(root, LANGFUSE_DIR, "docker-compose.yml"));
-    }
+    ensureComposeTemplate(root);
   }
 
   // .env del proyecto
