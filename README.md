@@ -15,13 +15,11 @@ Se para cuando falta un dato necesario para la spec o para identificar a los rev
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
-Puedes configurar el simple mode en [este apartado](#simple-mode).
-
 ## Requisitos
 
 - Un proyecto con git y un remoto `origin` en un forge compatible, GitHub o [GitLab](docs/GITLAB.md), en el que puedas escribir.
 - APM y Node 24 o superior. En GitHub, además, [GitHub CLI](https://cli.github.com) (`gh`), que no necesita sesión.
-- Uno de estos agentes: opencode (1.x o 2.x), Claude Code, Cursor o Codex.
+- Uno de estos agentes: opencode 2.4.3 o superior, Claude Code, Cursor o Codex.
 - Un `.env` en la raíz del proyecto con el token de tu forge ([GitHub](#el-token-de-github) o [GitLab](docs/GITLAB.md#token-y-forge)). Sin eso, el flujo no arranca.
 
 ## Instalación
@@ -113,7 +111,7 @@ Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setu
 
 Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
-Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la skill delivery-workflow»; en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode 2.x las skills no salen en la lista de comandos: pide las demás de la misma forma. En Codex, llámalas todas con `$` en vez de `/`.
+Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode, cada skill del paquete es también un comando: escribe `/` y elige la que quieras, por ejemplo `/check-status`. Claude Code y Cursor ya listan las skills con `/`. En Codex, llámalas con `$` en vez de `/`.
 
 | Pide | Qué pasa |
 |---|---|
@@ -132,22 +130,14 @@ Llama al orquestador con `/delivery-workflow` (en opencode 2.x, pide «usa la sk
 
 La prosa de issues, spec, pull requests y documentación del ciclo sigue la skill `say-it-straight` (español declarativo); los commits siguen en inglés con `commit-changes`.
 
+**Permisos:** la primera vez que el flujo lanza `bash`, `node`, `git` o `gh`, tu agente puede pedirte permiso. Cómo aprobarlos en cada agente está en [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
+
 ### Trabajo en equipo
 
 - **Una persona por issue.** Una sola persona lleva cada issue de principio a fin. Dos personas no trabajan juntas en la misma.
 - **Identidad personal.** Cada persona usa su propio token en su [`.env`](#el-fichero-env). En el forge, el flujo actúa con esa cuenta, no con una de servicio ni con un bot.
 - **Resultados según la herramienta.** La misma tarea puede dar resultados distintos en Claude Code, Cursor, Codex y opencode. Es lo esperado.
 - **Documentos del proyecto.** Los aporta el proyecto y los agentes leen los que existan. Si falta `docs/ARCHITECTURE.md`, `concept-developer` lo crea desde una plantilla al escribir la spec; lo que no puede deducir queda como hueco y el flujo pregunta.
-
-### Permisos
-
-Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar. `/setup-sandbox` añade a `opencode.json` reglas de permiso para `shell` (preguntar, permitir `git status` y `git diff`, denegar `rm` y `git push`), pero opencode no tiene sandbox de sistema: `shell` corre con tu usuario. Úsalo solo en proyectos en los que confíes.
-
-En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, solo en proyectos en los que confíes:
-
-```json
-{ "permissions": { "allow": ["Bash(bash:*)", "Bash(node:*)", "Bash(git:*)", "Bash(gh:*)"] } }
-```
 
 ## Recomendado
 
@@ -158,14 +148,15 @@ Tras instalar, estos pasos mejoran el resultado.
   - **RAG local (recomendado):** `/setup-docs-rag`. Tus consultas no salen de tu ordenador. Necesita Docker, Ollama y `uv` (en Windows con opencode, también `bash`: WSL o Git Bash). Ver [docs/RAG-LOCAL.md](docs/RAG-LOCAL.md).
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
 - **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
-- **Monitoreo local con Langfuse (opcional):** `/setup-langfuse` para ver trazas privadas del ciclo y reportar feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
 - **Sandbox preestablecido en la copia:** `/setup-sandbox` activa el sandbox en `.claude/settings.local.json`, `.cursor/sandbox.json`, `.codex/config.toml` y `opencode.json` (reglas de permiso) según las herramientas instaladas, con GitHub o el host GitLab, y los registros de npm, Node.js y PyPI. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. Solo cubre las herramientas con local en el proyecto. La skill lanza `apply` tras tu confirmación; si el sandbox de la sesión impide escribir, pide aprobación para ejecutarlo fuera del sandbox, y si tampoco puede, te da el comando para la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
 - **Constitución del proyecto:** `/setup-constitution` genera `docs/CONSTITUTION.md`, `AGENTS.md` y, con Claude Code, `CLAUDE.md`, para que los agentes entiendan el proyecto sin leer todo el repositorio; lánzala antes de `/setup-compliance`. Ver [docs/PROJECT-CONSTITUTION.md](docs/PROJECT-CONSTITUTION.md).
-- **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Cuando el proyecto declara o activa Langfuse local, refleja el registro local de trazas en la DPIA y en la ficha del sistema, con su fuente. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+- **Compliance:** `/setup-compliance`, para tener la base de los documentos del AI Act y el RGPD del proyecto; es orientativo y no certifica cumplimiento. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
 En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-context7` para que cargue el MCP.
 
-**Opcional:** los avisos de PR en Discord solo funcionan en GitHub y están apagados por defecto. `/setup-discord-notifications` los activa y necesita un token con permiso de administración sobre el repositorio. Ver [docs/DISCORD-PR-NOTIFICATIONS.md](docs/DISCORD-PR-NOTIFICATIONS.md).
+**Opcional:** `/setup-langfuse` muestra en local las trazas del ciclo y necesita Docker; desde esas trazas, `/report-feedback` abre un borrador de issue de feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
+
+Los avisos de PR en Discord solo funcionan en GitHub y están apagados por defecto. `/setup-discord-notifications` los activa y necesita un token con permiso de administración sobre el repositorio. Ver [docs/DISCORD-PR-NOTIFICATIONS.md](docs/DISCORD-PR-NOTIFICATIONS.md).
 
 ## Actualizar y desinstalar
 

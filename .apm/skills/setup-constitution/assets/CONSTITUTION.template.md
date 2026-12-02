@@ -2,14 +2,14 @@
 
 ## Objetivo
 
-<!-- Qué problema resuelve el proyecto y para quién, en dos o tres líneas. -->
+<!-- Para quién y qué se considera éxito, en dos o tres líneas. No requisitos, instalación ni comandos; no pegar párrafos del README. -->
 
 ## Alcance
 
-<!-- Lo que entra: funcionalidades y usuarios que cubre. Lo que queda fuera: lo que el proyecto no hace. -->
+<!-- Lo que entra y lo que queda fuera, en listas. No repetir el README ni tutorial de uso. -->
 
 ## Principios
 
-<!-- Reglas que no se negocian al decidir o escribir código: calidad, seguridad, simplicidad, lo que el equipo ha acordado. Una por línea. -->
+<!-- Reglas comprobables en un PR, una por línea: calidad, seguridad, simplicidad, lo que el equipo ha acordado. -->
 
 <!-- La sección `## Datos personales` sale de assets/datos-personales.md de data-protection-guideline. Si el proyecto no trata datos personales, no se escribe. -->

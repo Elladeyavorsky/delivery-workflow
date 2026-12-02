@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Módulo común de telemetría → Langfuse local (OTLP/HTTP).
 // Sin LANGFUSE_HOST: no-op. Fallo de red: cola local. Siempre exit 0 hacia el harness.
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseAssignment } from "./assignment.mjs";
@@ -18,12 +19,15 @@ export { langfuseConfig } from "./env.mjs";
 export { buildOtlpExport, otlpEndpoint, postOtlp } from "./otlp.mjs";
 export { loadSessionState, mergeSessionState, saveSessionState } from "./session-state.mjs";
 
+function numberOrNull(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 /**
  * Normaliza un evento canónico (adapter-design.json → canonicalEvent).
  */
 export function normalizeEvent(input = {}, cwd = process.cwd()) {
-  const assignmentSource =
-    input.promptText ?? input.assignmentText ?? input.taskText ?? input.prompt ?? null;
+  const assignmentSource = input.promptText ?? input.assignmentText ?? input.taskText ?? input.prompt ?? null;
   const parsed =
     input.issue != null || input.roundOrClose != null || input.task != null
       ? {
@@ -39,19 +43,67 @@ export function normalizeEvent(input = {}, cwd = process.cwd()) {
   return {
     tool: input.tool ?? null,
     harnessEvent: input.harnessEvent ?? null,
-    sessionId: input.sessionId ?? null,
+    sessionId: input.sessionId ?? input.sessionID ?? null,
+    sessionID: input.sessionID ?? input.sessionId ?? null,
     parentSpanKey: input.parentSpanKey ?? null,
+    parentSpanId: input.parentSpanId ?? null,
+    traceId: input.traceId ?? null,
+    spanId: input.spanId ?? null,
     subagent: input.subagent ?? null,
+    agent: input.agent ?? input.subagent ?? null,
+    orchestrator: input.orchestrator ?? null,
+    sessionParentId: input.sessionParentId ?? input.parentID ?? null,
+    assistantMessageID: input.assistantMessageID ?? null,
+    toolName: input.toolName ?? null,
+    toolCallId: input.toolCallId ?? null,
     model: input.model ?? (Array.isArray(models) ? models[0] : null) ?? null,
-    models: models,
-    inputTokens: input.inputTokens ?? null,
-    outputTokens: input.outputTokens ?? null,
+    models,
+    responseModel: input.responseModel ?? null,
+    modelParameters: input.modelParameters ?? null,
+    inputTokens: numberOrNull(input.inputTokens),
+    outputTokens: numberOrNull(input.outputTokens),
+    totalTokens: numberOrNull(input.totalTokens),
+    reasoningTokens: numberOrNull(input.reasoningTokens),
+    cacheReadTokens: numberOrNull(input.cacheReadTokens),
+    cacheWriteTokens: numberOrNull(input.cacheWriteTokens),
+    usageDetails: input.usageDetails ?? null,
+    cost: numberOrNull(input.cost ?? input.totalCost),
+    totalCost: numberOrNull(input.totalCost),
+    inputCost: numberOrNull(input.inputCost),
+    outputCost: numberOrNull(input.outputCost),
+    costDetails: input.costDetails ?? null,
     promptText: assignmentSource,
+    input: input.input ?? null,
+    output: input.output ?? input.outputText ?? null,
+    outputText: input.outputText ?? null,
+    observationType: input.observationType ?? null,
+    type: input.type ?? null,
+    name: input.name ?? null,
+    traceName: input.traceName ?? null,
+    startTimeUnixNano: input.startTimeUnixNano ?? null,
+    endTimeUnixNano: input.endTimeUnixNano ?? null,
+    startTime: input.startTime ?? null,
+    endTime: input.endTime ?? null,
+    startTimeMs: numberOrNull(input.startTimeMs),
+    endTimeMs: numberOrNull(input.endTimeMs),
+    started: numberOrNull(input.started),
+    eventCreated: numberOrNull(input.eventCreated ?? input.created),
+    created: numberOrNull(input.created ?? input.eventCreated),
+    completionStartTime: input.completionStartTime ?? null,
+    durationMs: numberOrNull(input.durationMs ?? input.duration),
+    timeToFirstTokenMs: numberOrNull(input.timeToFirstTokenMs),
     packageVersion: input.packageVersion ?? resolvePackageVersion(cwd),
     issue: parsed.issue,
     huella: parsed.huella,
     roundOrClose: parsed.roundOrClose,
     task: parsed.task,
+    userId: input.userId ?? null,
+    tags: input.tags ?? null,
+    metadata: input.metadata ?? null,
+    traceMetadata: input.traceMetadata ?? null,
+    environment: input.environment ?? null,
+    release: input.release ?? null,
+    version: input.version ?? null,
     error: input.error ?? null,
     raw: input.raw ?? null,
   };
@@ -65,9 +117,22 @@ function requiredMetadata(event) {
     roundOrClose: event.roundOrClose,
     task: event.task,
     subagent: event.subagent,
+    agent: event.agent,
+    orchestrator: event.orchestrator,
+    model: event.model,
     models: event.models ?? (event.model ? [event.model] : null),
     inputTokens: event.inputTokens,
     outputTokens: event.outputTokens,
+    totalTokens: event.totalTokens,
+    reasoningTokens: event.reasoningTokens,
+    cacheReadTokens: event.cacheReadTokens,
+    cacheWriteTokens: event.cacheWriteTokens,
+    cost: event.cost,
+    sessionId: event.sessionId,
+    traceId: event.traceId,
+    spanId: event.spanId,
+    parentSpanId: event.parentSpanId,
+    observationType: event.observationType,
   };
 }
 
@@ -79,14 +144,7 @@ async function flushQueue({ cwd, host, publicKey, secretKey, fetchImpl, timeoutM
       dequeue(path);
       continue;
     }
-    const result = await postOtlp({
-      host,
-      publicKey,
-      secretKey,
-      body: item.payload,
-      fetchImpl,
-      timeoutMs,
-    });
+    const result = await postOtlp({ host, publicKey, secretKey, body: item.payload, fetchImpl, timeoutMs });
     if (result.ok) {
       dequeue(path);
       flushed.push(item.id);
@@ -98,19 +156,15 @@ async function flushQueue({ cwd, host, publicKey, secretKey, fetchImpl, timeoutM
 }
 
 /**
- * Envía un span/traza a Langfuse o encola. Nunca lanza hacia el harness.
- * @returns {{ sent: boolean, queued?: boolean, reason?: string, metadata?: object }}
+ * Envía un span completo a Langfuse o encola. Nunca lanza hacia el harness.
  */
 export async function sendTelemetry(input = {}, opts = {}) {
   const cwd = opts.cwd ?? process.cwd();
+  const queue = opts.queue !== false; // `queue:false` (p. ej. envío de prueba en detect) no encola
   try {
     const config = opts.config ?? langfuseConfig(cwd);
-    if (!config.enabled || !config.host) {
-      return { sent: false, reason: "LANGFUSE_HOST ausente" };
-    }
-    if (!config.publicKey || !config.secretKey) {
-      return { sent: false, reason: "faltan LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY" };
-    }
+    if (!config.enabled || !config.host) return { sent: false, reason: "LANGFUSE_HOST ausente" };
+    if (!config.publicKey || !config.secretKey) return { sent: false, reason: "faltan LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY" };
 
     const event = normalizeEvent(input, cwd);
     const envText = opts.envText ?? readEnvText(cwd);
@@ -118,29 +172,26 @@ export async function sendTelemetry(input = {}, opts = {}) {
       {
         ...event,
         promptText: event.promptText ? maskSecrets(event.promptText, envText) : null,
+        input: event.input ? maskSecrets(event.input, envText) : null,
+        output: event.output ? maskSecrets(event.output, envText) : null,
+        outputText: event.outputText ? maskSecrets(event.outputText, envText) : null,
         raw: undefined,
       },
       envText,
     );
 
     const body = buildOtlpExport(safeEvent, {
-      traceId: opts.traceId,
-      spanId: opts.spanId,
-      parentSpanId: opts.parentSpanId,
+      traceId: opts.traceId ?? safeEvent.traceId ?? undefined,
+      spanId: opts.spanId ?? safeEvent.spanId ?? undefined,
+      parentSpanId: opts.parentSpanId ?? safeEvent.parentSpanId ?? undefined,
+      startTimeUnixNano: opts.startTimeUnixNano ?? safeEvent.startTimeUnixNano ?? undefined,
+      endTimeUnixNano: opts.endTimeUnixNano ?? safeEvent.endTimeUnixNano ?? undefined,
     });
 
     const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
     const timeoutMs = opts.timeoutMs;
 
-    // Intenta vaciar cola previa
-    await flushQueue({
-      cwd,
-      host: config.host,
-      publicKey: config.publicKey,
-      secretKey: config.secretKey,
-      fetchImpl,
-      timeoutMs,
-    });
+    await flushQueue({ cwd, host: config.host, publicKey: config.publicKey, secretKey: config.secretKey, fetchImpl, timeoutMs });
 
     const result = await postOtlp({
       host: config.host,
@@ -151,24 +202,24 @@ export async function sendTelemetry(input = {}, opts = {}) {
       timeoutMs,
     });
 
-    if (result.ok) {
-      return { sent: true, metadata: requiredMetadata(safeEvent) };
-    }
+    if (result.ok) return { sent: true, metadata: requiredMetadata(safeEvent) };
 
-    enqueue({ event: safeEvent, otlp: body, error: result.error, status: result.status }, cwd);
+    if (queue) enqueue({ event: safeEvent, otlp: body, error: result.error, status: result.status }, cwd);
     return {
       sent: false,
-      queued: true,
+      queued: queue,
       reason: result.error || "envío fallido",
       metadata: requiredMetadata(safeEvent),
     };
   } catch (e) {
-    try {
-      enqueue({ error: String(e?.message ?? e), input: maskSecrets(input, readEnvText(cwd)) }, cwd);
-    } catch {
-      /* cola también falló: no bloquear */
+    if (queue) {
+      try {
+        enqueue({ error: String(e?.message ?? e), input: maskSecrets(input, readEnvText(cwd)) }, cwd);
+      } catch {
+        /* cola también falló: no bloquear */
+      }
     }
-    return { sent: false, queued: true, reason: String(e?.message ?? e) };
+    return { sent: false, queued: queue, reason: String(e?.message ?? e) };
   }
 }
 
@@ -178,17 +229,88 @@ export async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function main() {
-  try {
-    const raw = await readStdin();
-    const input = raw.trim() ? JSON.parse(raw) : {};
-    await sendTelemetry(input);
-  } catch {
-    /* siempre 0 */
-  }
-  process.exit(0);
+const LOG_PREFIX = "[setup-langfuse]";
+
+function safeName(e) {
+  return (e && typeof e === "object" && typeof e.name === "string" ? e.name : "Error") || "Error";
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  main();
+// Diagnóstico no-secret por stderr; nunca imprime payload ni claves. No rompe el harness.
+function diagnostic(message, cwd) {
+  try {
+    process.stderr.write(`${LOG_PREFIX} ${maskSecrets(message, readEnvText(cwd))}\n`);
+  } catch {
+    /* noop */
+  }
+}
+
+// Resultado no-secret por stdout (una línea JSON) para que el plugin verifique el envío.
+function emitResult(safe, cwd) {
+  try {
+    process.stdout.write(`${JSON.stringify(maskSecrets(safe, readEnvText(cwd)))}\n`);
+  } catch {
+    /* noop */
+  }
+  return safe;
+}
+
+/**
+ * Lee stdin, envía telemetría y siempre termina con código 0.
+ * No silencia errores de readStdin / JSON / sendTelemetry: deja diagnóstico no-secret en stderr.
+ */
+export async function main(opts = {}) {
+  const readStdinImpl = opts.readStdin ?? readStdin;
+  const sendTelemetryImpl = opts.sendTelemetry ?? sendTelemetry;
+  const cwd = opts.cwd ?? process.cwd();
+
+  let raw = "";
+  try {
+    raw = await readStdinImpl();
+  } catch (e) {
+    diagnostic(`no se pudo leer stdin (${safeName(e)})`, cwd);
+    return emitResult({ sent: false, queued: false, reason: "readStdin falló" }, cwd);
+  }
+
+  let input = {};
+  try {
+    input = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    // JSON.parse puede incluir un fragmento de la entrada en el mensaje; no lo imprimimos.
+    diagnostic("JSON inválido en stdin; no se envía telemetría", cwd);
+    return emitResult({ sent: false, queued: false, reason: "JSON inválido en stdin" }, cwd);
+  }
+
+  try {
+    const noQueue = process.env.SETUP_LANGFUSE_NO_QUEUE === "1" || process.env.SETUP_LANGFUSE_NO_QUEUE === "true";
+    const result = await sendTelemetryImpl(input, { cwd, queue: !noQueue });
+    const safe = {
+      sent: result?.sent === true,
+      queued: result?.queued === true,
+      reason: result?.reason ?? null,
+    };
+    if (!safe.sent) {
+      const queueNote = safe.queued ? "; evento encolado en .langfuse/telemetry-queue" : "";
+      const reasonNote = safe.reason ? `; motivo: ${safe.reason}` : "";
+      diagnostic(`telemetría no enviada${queueNote}${reasonNote}`, cwd);
+    }
+    return emitResult(safe, cwd);
+  } catch (e) {
+    diagnostic(`sendTelemetry falló (${safeName(e)})`, cwd);
+    return emitResult({ sent: false, queued: false, reason: "sendTelemetry falló" }, cwd);
+  }
+}
+
+function isMainModule() {
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  try {
+    // realpath: `/tmp`→`/private/tmp`, `/var`→`/private/var`, symlinks… (macOS/OpenCode Desktop).
+    return pathToFileURL(realpathSync(argv1)).href === import.meta.url;
+  } catch {
+    return pathToFileURL(resolve(argv1)).href === import.meta.url;
+  }
+}
+
+if (isMainModule()) {
+  main().finally(() => process.exit(0));
 }

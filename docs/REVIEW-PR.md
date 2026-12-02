@@ -19,7 +19,7 @@ Cambia `N` y `URL` por los de tu pull request. Por ejemplo, `/review-pr 12` o `/
 
 La dirección tiene que ser del proyecto en el que estás. La de otro proyecto se rechaza sin revisar nada.
 
-En Codex es `$review-pr`; en opencode 2.x, «usa la skill review-pr». También puedes pedirla a [`/delivery-workflow`](../README.md#uso): «Revisa la PR 12».
+En Codex es `$review-pr`. También puedes pedirla a [`/delivery-workflow`](../README.md#uso): «Revisa la PR 12».
 
 ## Checks
 

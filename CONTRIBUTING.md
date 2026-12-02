@@ -24,7 +24,7 @@ Este repositorio es el paquete: su fuente son las skills y los agentes de `.apm/
    ```
 
 3. Crea el `.env` con tu token, como explica [El token de GitHub](README.md#el-token-de-github).
-4. Abre tu herramienta en la raíz. En opencode, ejecuta antes `/configure-models` ([Modelos de los agentes](docs/MODELS.md)).
+4. Abre tu herramienta en la raíz. En opencode, usa 2.4.3 o superior (`/check-status` avisa si la CLI es más antigua) y ejecuta antes `/configure-models` ([Modelos de los agentes](docs/MODELS.md)).
 5. Llama al orquestador `delivery-workflow` ([cómo llamarlo](README.md#uso)) para abrir la issue, la rama y la pull request de tu cambio.
 
 Lo que genera `apm install` es de tu máquina y no se sube: `apm_modules/`, `apm.lock.yaml`, los directorios de tu herramienta y, con opencode, `opencode.json` (en `.gitignore`). No los edites a mano: cambia `.apm/` y vuelve a ejecutar `apm install --target …`.

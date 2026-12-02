@@ -30,14 +30,24 @@ node "<carpeta de la skill>/scripts/setup-langfuse.mjs" reset --drop-data
 
 | Orden | Qué hace |
 | --- | --- |
-| `detect` | Lee sin escribir: Docker, contenedores, hooks o plugin, allowlist de sandbox, presencia de `LANGFUSE_*` sin valores, carpeta `.langfuse/` y retención de 30 días. |
+| `detect` | Lee sin escribir: Docker, contenedores, hooks o plugin, allowlist de sandbox, presencia de `LANGFUSE_*` sin valores, carpeta `.langfuse/` y retención de 30 días. En OpenCode, `hooks.opencode` no se limita a `existsSync(index.ts)`: comprueba que el plugin carga, que `ctx.event.subscribe` existe y que un envío de prueba real por `node send.mjs` funciona (`registered`, `loaded`, `subscribe`, `testSend`, `sent`, `script`, `reasons`, sin secretos). |
 | `apply` | Comprueba Docker antes de escribir; si falta, para sin dejar el monitoreo a medias. Copia el compose a `.langfuse/`, genera secretos, escribe las claves en `.env`, documenta las claves en `.env.example`, registra los adaptadores y arranca los contenedores. |
 | `reset` | Quita hooks y plugin, revierte la allowlist de sandbox y retira las claves `LANGFUSE_*` del `.env`. Conserva los datos y el compose. |
 | `reset --drop-data` | Lo anterior, más `docker compose down -v` y el borrado inmediato de `.langfuse/`, incluidos datos, datasets y cola. La skill pide confirmación a la persona antes de lanzarlo. |
 
 Opciones: `--root RUTA` elige la raíz del proyecto y `--skip-docker` omite las llamadas a Docker; con `apply`, escribe ficheros pero no arranca contenedores. `--drop-data` solo vale con `reset`. Tras `apply` o `reset`, recarga la herramienta para que lea los hooks o el plugin. Si el manifiesto declara `executables` y APM tiene el gate activo, aprueba los artefactos con `apm approve venturars/delivery-workflow` o `apm approve --pending`.
 
-El compose fija las imágenes de Langfuse v4 (`4.90.0`, web y worker con el mismo tag), Postgres (`17.12`), Redis (`7.4.12`) y ClickHouse (`24.8.14.39`). La imagen de MinIO es `cgr.dev/chainguard/minio` sin etiqueta semver pública, como en el compose de Langfuse. Los puertos publicados van solo en `127.0.0.1`: 3000 (web), 3030 (worker), 8123 y 9000 (ClickHouse), 9090 y 9091 (MinIO), 6379 (Redis) y 5432 (Postgres). `.langfuse/` lleva su propio `.gitignore` con `*`, para que secretos y datos no entren en git. Los ficheros de hooks o sandbox editados a mano se conservan y la skill lo avisa.
+Langfuse v4 requiere ClickHouse 25.12 como mínimo ([documentación oficial](https://langfuse.com/self-hosting/deployment/infrastructure/clickhouse)). La plantilla fija `docker.io/clickhouse/clickhouse-server:25.12.11.4`, junto con Langfuse v4 (`4.90.0`, web y worker con el mismo tag), Postgres (`17.12`) y Redis (`7.4.12`).
+
+Al re-aplicar sobre un Compose existente, `apply` sustituye únicamente la referencia exacta `docker.io/clickhouse/clickhouse-server:24.8.14.39` dentro del servicio ClickHouse; conserva el resto del Compose, las imágenes distintas, las claves locales y los volúmenes.
+
+La comprobación de runtime se hizo con un stack nuevo y no valida la migración de datos almacenados con ClickHouse 24.8.
+
+La imagen de MinIO es `cgr.dev/chainguard/minio` sin etiqueta semver pública, como en el compose de Langfuse. Los puertos publicados van solo en `127.0.0.1`: 3000 (web), 3030 (worker), 8123 y 9000 (ClickHouse), 9090 y 9091 (MinIO), 6379 (Redis) y 5432 (Postgres). `.langfuse/` lleva su propio `.gitignore` con `*`, para que secretos y datos no entren en git.
+
+Los ficheros de hooks o sandbox editados a mano se conservan y la skill lo avisa.
+
+**Plugin OpenCode en `apply`.** `apply` copia la plantilla corregida a `.opencode/plugins/delivery-workflow-langfuse/index.ts`, guarda su hash previo y, si el fichero se editó a mano, lo conserva y avisa en `warnings` sin pisarlo. Re-aplicar `setup-langfuse apply` **no regenera el plugin roto** ni borra el arreglo: escribe la plantilla corregida del paquete y, con edición manual previa, la conserva.
 
 ### Variables del `.env`
 
@@ -83,7 +93,17 @@ La matriz `assets/telemetry-capability-matrix.json` y el diseño `assets/adapter
 | Claude Code | Hooks en `.claude/settings.json`, con async en los eventos de telemetría. | `agent_type` / `agent_id` identifican el subagente. Modelo desde `SessionStart`, cambios de modelo o `PostToolUse` del tool `Agent`. Tokens desde `PostToolUse` cuando el subagente terminó en primer plano. | `SubagentStop` no trae usage; los subagentes en background no dan tokens. Claude no reenvía variables `OTEL_*` a los hooks. |
 | Cursor | Hooks en `.cursor/hooks.json` (versión 1). | `subagent_id` / `subagent_type` y el texto `task`; el modelo viene en el esquema común. | Sin async nativo: el script encola y sale rápido. Los tokens de generación no están en el esquema oficial de hooks y se envían como nulos u omitidos. Los tipos de subagente no son los nombres `.agent.md` del paquete. |
 | Codex | Hooks en `.codex/hooks.json`; requiere confiar el proyecto. | `agent_type` / `agent_id`; modelo y `token_usage` desde `PostModelRequest`, agregados al span activo. | `SubagentStop` no trae token_usage y `Stop` espera JSON válido en stdout. Codex ignora `otel` en la configuración de proyecto: no es camino de envío. |
-| OpenCode | Plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`, con eventos de sesión. | Los subagentes son sesiones hijas (`parentID`) con nombre en `agent`; modelo y tokens desde `session.step.ended` y eventos de uso. | No hay eventos `SubagentStart`/`Stop` ni allowlist de sandbox de proyecto. El plugin usa la API V2 `Plugin.define` y traga errores hacia la cola. |
+| OpenCode | Plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`, con eventos de sesión. | Los subagentes son sesiones hijas (`parentID`) con nombre en `agent`; modelo y tokens desde `session.step.ended` y eventos de uso. | No hay eventos `SubagentStart`/`Stop` ni allowlist de sandbox de proyecto. El plugin usa la API V2 `Plugin.define`. Lanza `node send.mjs` (`spawn(process.env.NODE ?? "node", [script], …)`, **no `process.execPath`**, que en OpenCode Desktop/Electron es `opencode-cli`, no Node); `cwd` es la raíz del proyecto, `env` es `process.env`, el evento va como JSON por stdin. No traga errores: registra diagnóstico no-secret por stderr (`child.on("error", …)`, `stderr`, `close`, `exit`), sin imprimir claves ni payload; no rompe el agente; un fallo de envío encola en `.langfuse/telemetry-queue/`. |
+
+### Verificar en OpenCode Desktop
+
+En OpenCode Desktop (p. ej. V2.4.3), tras `setup-langfuse apply`, `/reload` y `OPENCODE_LOG_LEVEL=DEBUG`, haz una acción nueva y comprueba:
+
+1. `setup-langfuse detect` muestra `hooks.opencode.registered`, `loaded`, `subscribe`, `testSend` (y `sent` si hay `LANGFUSE_*` y Langfuse responde); no aparecen secretos.
+2. No se ven errores silenciados del plugin; los diagnósticos no-secret van a stderr con prefijo `[delivery-workflow.langfuse]`.
+3. `.langfuse/telemetry-queue/` no queda con ficheros de fallo (o está vacía); se vacía en el siguiente envío.
+4. En Langfuse, el panel muestra la traza nueva. En Langfuse v4 `events_only`, **`GET /api/public/traces` no es indicador**; revisa `events_core` / `events_full` (o el panel), no `/api/public/traces`.
+5. `setup-langfuse apply` no regenera el plugin roto ni borra un arreglo local; `.opencode/` y `.agents/` están ignorados por git, pero el paquete instalado por APM sí lleva la plantilla corregida.
 
 ## Feedback desde las trazas
 
@@ -119,6 +139,6 @@ Los ítems se escriben a mano o se toman de una traza real con `--trace-id`, que
 
 La política de retención documentada para las trazas locales es de **30 días**. El paquete no ejecuta una purga automática: `reset --drop-data` es la orden que borra los datos de inmediato y la persona responsable decide cuándo lanzarla.
 
-`/setup-compliance` detecta el registro local de trazas sin activarlo. Su señal `traceMonitoring` distingue entre proyecto que lo declara y proyecto que lo tiene activo, cita una fuente (`source`) y lista todas (`sources`): `.env`, `.langfuse/docker-compose.yml`, los ficheros de hooks, el plugin de OpenCode, `.env.example` y este documento. Con señales, la DPIA incluye la sección «Registro local de trazas» y la ficha del sistema la sección «Evaluación», con la retención de 30 días y la fuente; sin señales, deja el hueco. Este documento es la fuente citable para esos textos. Ver [COMPLIANCE.md](COMPLIANCE.md) y [DATA-PROTECTION.md](DATA-PROTECTION.md).
+`/setup-compliance` detecta este registro con la señal `traceMonitoring`, sin activarlo, y cita este documento como fuente en la DPIA y en la ficha del sistema: ver [COMPLIANCE.md](COMPLIANCE.md#registro-local-de-trazas).
 
 Esta documentación describe el comportamiento del paquete. No declara conformidad legal ni sustituye la evaluación que haga la persona responsable del proyecto.
