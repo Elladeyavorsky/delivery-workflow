@@ -21,7 +21,7 @@ Puedes configurar el simple mode en [este apartado](#simple-mode).
 
 - Un proyecto con git y un remoto `origin` en un forge compatible, GitHub o [GitLab](docs/GITLAB.md), en el que puedas escribir.
 - APM y Node 24 o superior. En GitHub, además, [GitHub CLI](https://cli.github.com) (`gh`), que no necesita sesión.
-- Uno de estos agentes: opencode (1.x o 2.x), Claude Code, Cursor o Codex.
+- Uno de estos agentes: opencode 2.4.3 o superior, Claude Code, Cursor o Codex.
 - Un `.env` en la raíz del proyecto con el token de tu forge ([GitHub](#el-token-de-github) o [GitLab](docs/GITLAB.md#token-y-forge)). Sin eso, el flujo no arranca.
 
 ## Instalación
