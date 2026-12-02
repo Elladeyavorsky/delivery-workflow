@@ -20,7 +20,9 @@ export const JUDGE_BASE_URL_KEY = "LANGFUSE_JUDGE_BASE_URL";
 export const JUDGE_API_KEY_KEY = "LANGFUSE_JUDGE_API_KEY";
 export const JUDGE_MODEL_KEY = "LANGFUSE_JUDGE_MODEL";
 export const SCORES_PATH = "/api/public/scores";
-export const TRACES_PATH = "/api/public/traces";
+// Langfuse v4 events_only usa v2 observations; se mantiene fallback legacy para v3.
+export const TRACES_PATH = "/api/public/v2/observations";
+export const LEGACY_TRACES_PATH = "/api/public/traces";
 export const DATASETS_API = "/api/public/datasets";
 export const DATASETS_V2_API = "/api/public/v2/datasets";
 export const DATASET_ITEMS_API = "/api/public/dataset-items";
@@ -226,14 +228,30 @@ export async function langfuseRequest(
 }
 
 export async function fetchTraceForItem(traceId, config, fetchImpl = globalThis.fetch) {
-  const res = await langfuseRequest(`${TRACES_PATH}/${encodeURIComponent(traceId)}`, {
+  const res = await langfuseRequest(TRACES_PATH, {
     ...config,
     fetchImpl,
+    query: {
+      traceId,
+      fields: "core,basic,time,io,metadata,model,usage,metrics,trace_context",
+      limit: 1000,
+    },
   });
-  if (!res.ok) {
-    throw new EvalLangfuseError(`No se pudo leer la traza ${traceId} (HTTP ${res.status}).`, 1);
+  let body = res.body;
+  if (!res.ok || !body) {
+    const legacy = await langfuseRequest(`${LEGACY_TRACES_PATH}/${encodeURIComponent(traceId)}`, { ...config, fetchImpl });
+    if (legacy.ok && legacy.body) body = legacy.body;
+    else if (!res.ok) throw new EvalLangfuseError(`No se pudo leer la traza ${traceId} (HTTP ${res.status}).`, 1);
   }
-  const t = res.body ?? {};
+  const observations = Array.isArray(body?.data)
+    ? body.data
+    : Array.isArray(body)
+      ? body
+      : body && typeof body === "object"
+        ? [body]
+        : [];
+  const root = observations.find((o) => o.isRootObservation) ?? observations[0] ?? {};
+  const t = { ...root, observations };
   const input =
     typeof t.input === "string"
       ? t.input
@@ -241,12 +259,8 @@ export async function fetchTraceForItem(traceId, config, fetchImpl = globalThis.
         ? JSON.stringify(t.input)
         : typeof t.name === "string"
           ? t.name
-          : JSON.stringify({
-              id: t.id,
-              metadata: t.metadata ?? {},
-            });
-  const expected =
-    typeof t.output === "string" ? t.output : t.output != null ? JSON.stringify(t.output) : "";
+          : JSON.stringify({ id: t.traceId ?? t.id, metadata: t.metadata ?? {} });
+  const expected = typeof t.output === "string" ? t.output : t.output != null ? JSON.stringify(t.output) : "";
   return { input, expected, raw: t };
 }
 

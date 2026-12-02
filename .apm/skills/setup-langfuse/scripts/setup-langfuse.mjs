@@ -399,7 +399,7 @@ export function executablesApproveNotes(apmYmlText, packageRef = "venturars/deli
 // --- Hooks / plugin ---
 
 export function skillCommandPath(tool, adapterFile) {
-  if (tool === "claude") return `node .claude/skills/setup-langfuse/scripts/telemetry/adapters/${adapterFile}`;
+  if (tool === "claude") return `node "\${CLAUDE_PROJECT_DIR}/.agents/skills/setup-langfuse/scripts/telemetry/adapters/${adapterFile}"`;
   return `node .agents/skills/setup-langfuse/scripts/telemetry/adapters/${adapterFile}`;
 }
 
@@ -413,9 +413,14 @@ export function buildClaudeHooks() {
     SessionStart: claudeHook(cmd),
     UserPromptSubmit: claudeHook(cmd),
     SubagentStart: claudeHook(cmd),
-    PostToolUse: [{ matcher: "Agent", hooks: [{ type: "command", command: cmd, async: true }] }],
+    PostToolUse: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: cmd, async: true }] }],
+    PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: cmd, async: true }] }],
     SubagentStop: claudeHook(cmd),
     Stop: claudeHook(cmd),
+    StopFailure: claudeHook(cmd),
+    SessionEnd: claudeHook(cmd),
+    PreModelSwitch: claudeHook(cmd),
+    PostModelSwitch: claudeHook(cmd),
   };
 }
 
@@ -429,6 +434,14 @@ export function buildCursorHooks() {
       subagentStart: [{ command: cmd }],
       subagentStop: [{ command: cmd }],
       stop: [{ command: cmd }],
+      sessionEnd: [{ command: cmd }],
+      afterAgentResponse: [{ command: cmd }],
+      afterAgentThought: [{ command: cmd }],
+      preToolUse: [{ command: cmd }],
+      postToolUse: [{ command: cmd }],
+      postToolUseFailure: [{ command: cmd }],
+      afterShellExecution: [{ command: cmd }],
+      afterMCPExecution: [{ command: cmd }],
     },
   };
 }
@@ -440,9 +453,12 @@ export function buildCodexHooks() {
     SessionStart: entry("SessionStart"),
     UserPromptSubmit: entry("UserPromptSubmit"),
     SubagentStart: entry("SubagentStart"),
+    PreModelRequest: { hooks: [{ type: "command", command: cmd, async: false }] },
     PostModelRequest: entry("PostModelRequest"),
+    PostToolUse: entry("PostToolUse"),
     SubagentStop: entry("SubagentStop", false),
     Stop: entry("Stop"),
+    SessionEnd: entry("SessionEnd", false),
   };
 }
 
@@ -754,18 +770,26 @@ export async function composeStatus(root, run = tryRun) {
     cwd: join(root, LANGFUSE_DIR),
     timeout: 60000,
   });
-  if (!ps.ok) return { exists: true, running: false, detail: ps.out || "docker compose ps falló" };
+  if (!ps.ok) return { exists: true, running: false, detail: "docker compose ps falló" };
   const lines = ps.out
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
   let running = false;
+  const consider = (row) => {
+    if (!row || typeof row !== "object") return;
+    const state = String(row.State ?? row.Status ?? "").trim();
+    const status = String(row.Status ?? row.State ?? "").trim();
+    const health = String(row.Health ?? row.health ?? "").trim();
+    if (/running|up/i.test(state) || /running|up/i.test(status) || /healthy/i.test(health)) running = true;
+  };
   for (const line of lines) {
     try {
-      const row = JSON.parse(line);
-      if (/running|up/i.test(String(row.State ?? row.Status ?? ""))) running = true;
+      const parsed = JSON.parse(line);
+      const rows = Array.isArray(parsed) ? parsed : [parsed];
+      for (const row of rows) consider(row);
     } catch {
-      if (/running|up/i.test(line)) running = true;
+      if (/running|up|healthy/i.test(line)) running = true;
     }
   }
   return { exists: true, running, detail: running ? "contenedores en marcha" : "compose presente; contenedores no en marcha" };
