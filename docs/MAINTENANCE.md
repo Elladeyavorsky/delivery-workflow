@@ -34,7 +34,7 @@ Los prompts salen de las skills y no se editan a mano. Al añadir, renombrar o q
 node .github/scripts/generate-skill-commands.mjs
 ```
 
-`node .github/scripts/generate-skill-commands.mjs --check` no escribe nada: sale con error si falta un comando, sobra uno o no coincide con su skill. Lo ejecuta `tests/skill-commands.test.mjs`. La cabecera de cada skill lleva `name` igual que su carpeta y `description` entre comillas dobles en una sola línea.
+`node .github/scripts/generate-skill-commands.mjs --check` no escribe nada: sale con error si falta un comando, sobra uno o no coincide con su skill. Lo ejecuta `tests/skill-commands.test.mjs`. La cabecera de cada skill lleva `name` igual que su carpeta y `description` entre comillas dobles en una sola línea. El generador solo borra los prompts que él escribió para una skill que ya no existe: un comando escrito a mano en `.apm/prompts/`, sin skill, se queda.
 
 Si la persona ya tiene un comando propio con el nombre de una skill, `apm install` lo conserva y avisa; con `--force` lo sobrescribe. APM regenera los comandos que instaló: una edición a mano se pierde.
 

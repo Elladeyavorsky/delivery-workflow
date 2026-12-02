@@ -58,7 +58,7 @@ test("--check dice qué comando falta, cuál sobra y cuál no coincide", () => {
   assert.equal(run(["--check"], { root: dir }), "Los comandos están al día con las skills.");
 
   rmPrompt(dir, "alfa");
-  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), "x\n");
+  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
   writeFileSync(join(dir, ".apm", "prompts", "beta.prompt.md"), "editado a mano\n");
   assert.deepEqual(diffPrompts(dir), { missing: ["alfa"], extra: ["fantasma"], different: ["beta"] });
   assert.throws(() => run(["--check"], { root: dir }), (e) => {
@@ -75,12 +75,24 @@ test("sin opciones repone lo que falta, corrige lo que difiere y borra lo que so
   const dir = packageWith({ alfa: header("alfa"), beta: header("beta") });
   run([], { root: dir });
   rmPrompt(dir, "alfa");
-  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), "x\n");
+  writeFileSync(join(dir, ".apm", "prompts", "fantasma.prompt.md"), promptText({ name: "fantasma", description: '"Ya no existe."' }));
   writeFileSync(join(dir, ".apm", "prompts", "beta.prompt.md"), "editado a mano\n");
 
   assert.equal(run([], { root: dir }), "Comandos escritos: 2. Borrados: 1.");
   assert.deepEqual(diffPrompts(dir), { missing: [], extra: [], different: [] });
   assert.equal(existsSync(join(dir, ".apm", "prompts", "fantasma.prompt.md")), false);
+});
+
+test("un comando escrito a mano, sin skill, no se señala ni se borra", () => {
+  const dir = packageWith({ alfa: header("alfa") });
+  run([], { root: dir });
+  const propio = join(dir, ".apm", "prompts", "propio.prompt.md");
+  writeFileSync(propio, "---\ndescription: Mío\n---\n\nHaz lo mío.\n");
+
+  assert.deepEqual(diffPrompts(dir), { missing: [], extra: [], different: [] });
+  assert.equal(run(["--check"], { root: dir }), "Los comandos están al día con las skills.");
+  run([], { root: dir });
+  assert.equal(readFileSync(propio, "utf8"), "---\ndescription: Mío\n---\n\nHaz lo mío.\n");
 });
 
 test("una skill nueva sin comando hace fallar --check con su nombre", () => {

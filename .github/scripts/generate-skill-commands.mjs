@@ -5,8 +5,9 @@
 // mantiene el paquete.
 //
 // Uso: node .github/scripts/generate-skill-commands.mjs [--check] [--root RUTA]
-//   sin opciones  escribe los prompts y borra los de skills que ya no existen
+//   sin opciones  escribe los prompts y borra los que generó para skills que ya no existen
 //   --check       no escribe: sale con 1 y lista lo que falta, lo que sobra y lo que difiere
+// Los comandos escritos a mano en `.apm/prompts/`, sin skill, se dejan como están.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -62,13 +63,17 @@ function currentPrompts(promptsDir) {
   );
 }
 
+// Un prompt sin skill solo sobra si lo escribió este generador: su cuerpo es el de `promptText`.
+// Un comando que alguien escribió a mano en `.apm/prompts/` no se toca ni se borra.
+const GENERATED_BODY = /^Carga la skill `[^`\n]+` y ejecútala con estos argumentos: \$ARGUMENTS$/m;
+
 // Compara los prompts del disco con los que salen de las skills.
 export function diffPrompts(root = DEFAULT_ROOT) {
   const expected = expectedPrompts(root);
   const current = currentPrompts(join(root, ".apm", "prompts"));
   return {
     missing: [...expected.keys()].filter((name) => !current.has(name)),
-    extra: [...current.keys()].filter((name) => !expected.has(name)),
+    extra: [...current].filter(([name, text]) => !expected.has(name) && GENERATED_BODY.test(text)).map(([name]) => name),
     different: [...expected.keys()].filter((name) => current.has(name) && current.get(name) !== expected.get(name)),
   };
 }
