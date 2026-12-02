@@ -31,7 +31,7 @@ test("detect en un proyecto vacío", () => {
   assert.deepEqual(r.manifests, []);
   assert.deepEqual(r.docs, []);
   assert.deepEqual(r.tools, []);
-  assert.deepEqual(r.gitignore, []);
+  assert.equal("gitignore" in r, false);
   assert.deepEqual(listing(root), before);
 });
 
@@ -56,7 +56,7 @@ test("detect con ficheros que ya existen", () => {
   assert.equal(pkg.manager, "pnpm");
   assert.deepEqual(pkg.commands.map((c) => c.run), ["pnpm run test", "pnpm run lint"]);
   assert.deepEqual(r.tools, ["claude"]);
-  assert.deepEqual(r.gitignore, [".env", "node_modules/"]);
+  assert.equal("gitignore" in r, false);
 });
 
 test("detect da AGENTS.md ausente con solo el bloque de Context7", () => {
@@ -75,11 +75,6 @@ test("detect marca un package.json inválido con error y sigue con el resto", ()
   const r = detect(root);
   assert.ok(r.manifests.find((m) => m.file === "package.json").error);
   assert.deepEqual(r.manifests.find((m) => m.file === "Makefile").commands.map((c) => c.run), ["make test"]);
-});
-
-test("detect sin .gitignore devuelve una lista vacía", () => {
-  const root = project();
-  assert.deepEqual(detect(root).gitignore, []);
 });
 
 test("detect con git ignora los manifiestos que git ignora; sin git recorre 3 niveles sin carpetas de dependencias", () => {
@@ -140,10 +135,6 @@ ${extra}Lo que hay.
 ## Cómo se trabaja
 
 Staging.
-
-## Lo que no se commitea ni se edita a mano
-
-.env
 
 ## Idioma
 
@@ -531,6 +522,29 @@ test("la skill trae SKILL.md, plantillas y script", () => {
   }
   const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
   assert.match(skill, /^---\nname: setup-constitution\ndescription: /);
+});
+
+test("plantillas y SKILL anclan cinco bloques en AGENTS y contrato anti-redundancia", () => {
+  const dir = join(import.meta.dirname, "..", ".apm", "skills", "setup-constitution");
+  const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
+  const agentsTpl = readFileSync(join(dir, "assets/AGENTS.template.md"), "utf8");
+  const constitutionTpl = readFileSync(join(dir, "assets/CONSTITUTION.template.md"), "utf8");
+  assert.doesNotMatch(agentsTpl, /Lo que no se commitea/);
+  assert.doesNotMatch(skill, /seis secciones/);
+  assert.match(skill, /cinco bloques/);
+  assert.match(skill, /no pegues el README|no pegar párrafos del README/);
+  assert.match(agentsTpl, /No reescribir Objetivo/);
+  assert.match(constitutionTpl, /no pegar párrafos del README/);
+  assert.match(skill, /README\.md`.*requisitos/);
+  assert.match(skill, /ARCHITECTURE\.md`.*fronteras/);
+  assert.match(agentsTpl, /fronteras/);
+});
+
+test("write --doc agents no exige la sección antigua de gitignore", () => {
+  const root = project();
+  put(root, "docs/CONSTITUTION.md", "x");
+  assert.equal(write(root, "agents", AGENTS()).result, "creado");
+  assert.doesNotMatch(read(root, "AGENTS.md"), /Lo que no se commitea/);
 });
 
 test("write no sigue un enlace simbólico en la ruta del temporal", () => {

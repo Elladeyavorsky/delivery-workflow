@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Módulo común de telemetría → Langfuse local (OTLP/HTTP).
 // Sin LANGFUSE_HOST: no-op. Fallo de red: cola local. Siempre exit 0 hacia el harness.
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseAssignment } from "./assignment.mjs";
@@ -103,6 +104,7 @@ async function flushQueue({ cwd, host, publicKey, secretKey, fetchImpl, timeoutM
  */
 export async function sendTelemetry(input = {}, opts = {}) {
   const cwd = opts.cwd ?? process.cwd();
+  const queue = opts.queue !== false; // `queue:false` (p. ej. envío de prueba en detect) no encola
   try {
     const config = opts.config ?? langfuseConfig(cwd);
     if (!config.enabled || !config.host) {
@@ -155,20 +157,22 @@ export async function sendTelemetry(input = {}, opts = {}) {
       return { sent: true, metadata: requiredMetadata(safeEvent) };
     }
 
-    enqueue({ event: safeEvent, otlp: body, error: result.error, status: result.status }, cwd);
+    if (queue) enqueue({ event: safeEvent, otlp: body, error: result.error, status: result.status }, cwd);
     return {
       sent: false,
-      queued: true,
+      queued: queue,
       reason: result.error || "envío fallido",
       metadata: requiredMetadata(safeEvent),
     };
   } catch (e) {
-    try {
-      enqueue({ error: String(e?.message ?? e), input: maskSecrets(input, readEnvText(cwd)) }, cwd);
-    } catch {
-      /* cola también falló: no bloquear */
+    if (queue) {
+      try {
+        enqueue({ error: String(e?.message ?? e), input: maskSecrets(input, readEnvText(cwd)) }, cwd);
+      } catch {
+        /* cola también falló: no bloquear */
+      }
     }
-    return { sent: false, queued: true, reason: String(e?.message ?? e) };
+    return { sent: false, queued: queue, reason: String(e?.message ?? e) };
   }
 }
 
@@ -178,17 +182,88 @@ export async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function main() {
-  try {
-    const raw = await readStdin();
-    const input = raw.trim() ? JSON.parse(raw) : {};
-    await sendTelemetry(input);
-  } catch {
-    /* siempre 0 */
-  }
-  process.exit(0);
+const LOG_PREFIX = "[setup-langfuse]";
+
+function safeName(e) {
+  return (e && typeof e === "object" && typeof e.name === "string" ? e.name : "Error") || "Error";
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  main();
+// Diagnóstico no-secret por stderr; nunca imprime payload ni claves. No rompe el harness.
+function diagnostic(message, cwd) {
+  try {
+    process.stderr.write(`${LOG_PREFIX} ${maskSecrets(message, readEnvText(cwd))}\n`);
+  } catch {
+    /* noop */
+  }
+}
+
+// Resultado no-secret por stdout (una línea JSON) para que el plugin verifique el envío.
+function emitResult(safe, cwd) {
+  try {
+    process.stdout.write(`${JSON.stringify(maskSecrets(safe, readEnvText(cwd)))}\n`);
+  } catch {
+    /* noop */
+  }
+  return safe;
+}
+
+/**
+ * Lee stdin, envía telemetría y siempre termina con código 0.
+ * No silencia errores de readStdin / JSON / sendTelemetry: deja diagnóstico no-secret en stderr.
+ */
+export async function main(opts = {}) {
+  const readStdinImpl = opts.readStdin ?? readStdin;
+  const sendTelemetryImpl = opts.sendTelemetry ?? sendTelemetry;
+  const cwd = opts.cwd ?? process.cwd();
+
+  let raw = "";
+  try {
+    raw = await readStdinImpl();
+  } catch (e) {
+    diagnostic(`no se pudo leer stdin (${safeName(e)})`, cwd);
+    return emitResult({ sent: false, queued: false, reason: "readStdin falló" }, cwd);
+  }
+
+  let input = {};
+  try {
+    input = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    // JSON.parse puede incluir un fragmento de la entrada en el mensaje; no lo imprimimos.
+    diagnostic("JSON inválido en stdin; no se envía telemetría", cwd);
+    return emitResult({ sent: false, queued: false, reason: "JSON inválido en stdin" }, cwd);
+  }
+
+  try {
+    const noQueue = process.env.SETUP_LANGFUSE_NO_QUEUE === "1" || process.env.SETUP_LANGFUSE_NO_QUEUE === "true";
+    const result = await sendTelemetryImpl(input, { cwd, queue: !noQueue });
+    const safe = {
+      sent: result?.sent === true,
+      queued: result?.queued === true,
+      reason: result?.reason ?? null,
+    };
+    if (!safe.sent) {
+      const queueNote = safe.queued ? "; evento encolado en .langfuse/telemetry-queue" : "";
+      const reasonNote = safe.reason ? `; motivo: ${safe.reason}` : "";
+      diagnostic(`telemetría no enviada${queueNote}${reasonNote}`, cwd);
+    }
+    return emitResult(safe, cwd);
+  } catch (e) {
+    diagnostic(`sendTelemetry falló (${safeName(e)})`, cwd);
+    return emitResult({ sent: false, queued: false, reason: "sendTelemetry falló" }, cwd);
+  }
+}
+
+function isMainModule() {
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  try {
+    // realpath: `/tmp`→`/private/tmp`, `/var`→`/private/var`, symlinks… (macOS/OpenCode Desktop).
+    return pathToFileURL(realpathSync(argv1)).href === import.meta.url;
+  } catch {
+    return pathToFileURL(resolve(argv1)).href === import.meta.url;
+  }
+}
+
+if (isMainModule()) {
+  main().finally(() => process.exit(0));
 }

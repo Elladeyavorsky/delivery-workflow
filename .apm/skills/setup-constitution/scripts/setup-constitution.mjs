@@ -195,11 +195,6 @@ export function detectReport({ root }) {
   const claude = readIfExists(join(root, "CLAUDE.md"));
   const agentsParts = agents === null ? null : stripContext7(agents);
   const files = listProjectFiles(root);
-  const gitignore = (readIfExists(join(root, ".gitignore")) ?? "")
-    .replace(/\r/g, "")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l !== "" && !l.startsWith("#"));
   return {
     files: {
       constitution: { file: "docs/CONSTITUTION.md", state: constitution === null ? "ausente" : "existe", personalData: constitution !== null && personalDataRange(constitution) !== null },
@@ -213,7 +208,6 @@ export function detectReport({ root }) {
     manifests: readManifests(root, files),
     docs: DOC_CANDIDATES.filter((d) => existsSync(join(root, d))),
     tools: TOOLS.filter(([, dir]) => existsSync(join(root, dir))).map(([name]) => name),
-    gitignore,
   };
 }
 
@@ -505,7 +499,7 @@ export function writeDoc({ root, doc, body }) {
 
 export const USAGE = [
   "Uso: setup-constitution.mjs <detect|write> [opciones]",
-  "  detect                                          Estado de los ficheros, manifiestos, documentos, herramientas y .gitignore (JSON). No escribe nada.",
+  "  detect                                          Estado de los ficheros, manifiestos, documentos y herramientas (JSON). No escribe nada.",
   "  write --doc constitution|agents --from FICHERO  Crea el documento si falta.",
   "  write --doc claude                              Crea CLAUDE.md con @AGENTS.md, o añade la línea, si Claude Code está instalado.",
   "Opciones: --root RUTA",
