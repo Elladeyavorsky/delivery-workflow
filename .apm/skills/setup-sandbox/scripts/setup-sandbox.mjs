@@ -15,6 +15,10 @@ export class SetupSandboxError extends Error {
 
 export const GITHUB_DOMAINS = ["api.github.com", "github.com"];
 
+// Registros de paquetes de Node y Python, y la descarga de cabeceras de Node (node-gyp).
+// Van en el preset de todas las herramientas: sin ellos, npm install y pip install quedan bloqueados.
+export const PACKAGE_DOMAINS = ["registry.npmjs.org", "nodejs.org", "pypi.org", "files.pythonhosted.org"];
+
 export const CODEX_FILE = ".codex/config.toml";
 export const CODEX_PROFILE = "github-net";
 export const OPENCODE_FILE = "opencode.json";
@@ -468,6 +472,11 @@ function urlHost(value) {
   }
 }
 
+// Dominios del preset: el forge (GitHub o GitLab) y los registros de paquetes.
+export function presetDomains(root, env = process.env) {
+  return [...new Set([...allowlistDomains(root, env), ...PACKAGE_DOMAINS])];
+}
+
 export function allowlistDomains(root, env = process.env) {
   const declared = setting("GIT_WORKFLOW_FORGE", { root, env })?.toLowerCase() ?? null;
   const origin = originState(root);
@@ -502,8 +511,17 @@ function publicFiles(plans) {
   return plans.map(({ after, before, path, ...rest }) => rest);
 }
 
+// Qué herramientas cubre esta orden y cuáles se omiten, para decirlo a la persona sin adivinar.
+// Sin --target: solo las que tienen local. Con --target: solo esa.
+export function scopeOf(tools, opts) {
+  const skipped = Object.keys(TOOLS)
+    .filter((t) => !tools.includes(t))
+    .map((t) => ({ tool: t, name: TOOLS[t].name, reason: opts.target ? "fuera de --target" : "sin local en el proyecto" }));
+  return { tools: tools.map((t) => ({ tool: t, name: TOOLS[t].name })), skipped };
+}
+
 export function detectReport({ root, tools, opts, env = process.env }) {
-  const domains = allowlistDomains(root, env);
+  const domains = presetDomains(root, env);
   const plans = tools.map((tool) => planFile(root, tool, { domains }));
   const gi = gitignorePlan(
     root,
@@ -512,6 +530,7 @@ export function detectReport({ root, tools, opts, env = process.env }) {
   const { after: _after, ...gitignore } = gi;
   return {
     root,
+    scope: scopeOf(tools, opts),
     files: publicFiles(plans),
     applyCommand: applyCommand(root, opts),
     gitignore,
@@ -520,7 +539,7 @@ export function detectReport({ root, tools, opts, env = process.env }) {
 }
 
 export function applyAll({ root, tools, opts, env = process.env, fsOps = REAL_FS }) {
-  const domains = allowlistDomains(root, env);
+  const domains = presetDomains(root, env);
   const plans = tools.map((tool) => planFile(root, tool, { domains }));
   const gi = gitignorePlan(
     root,
@@ -539,13 +558,13 @@ export function applyAll({ root, tools, opts, env = process.env, fsOps = REAL_FS
   }
   gitignore.notes = gi.notes;
 
-  return { files, gitignore, notes: [] };
+  return { scope: scopeOf(tools, opts), files, gitignore, notes: [] };
 }
 
 export const USAGE = [
   "Uso: setup-sandbox.mjs <detect|apply> [opciones]",
   "  detect    Qué escribiría apply (diff por fichero) y .gitignore (JSON). No escribe nada.",
-  "  apply     Escribe el sandbox preestablecido en las herramientas presentes. Se lanza en la terminal si Claude Code protege .claude/settings.local.json.",
+  "  apply     Escribe el sandbox preestablecido en las herramientas presentes. Si el sandbox de Claude Code impide escribir .claude/settings.local.json, lánzalo en la terminal, fuera de la sesión.",
   "Opciones: --gitignore  --target claude|cursor|codex|opencode  --root RUTA",
 ].join("\n");
 

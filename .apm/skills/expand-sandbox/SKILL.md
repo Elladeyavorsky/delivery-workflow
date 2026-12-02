@@ -1,12 +1,12 @@
 ---
 name: expand-sandbox
-description: "Diagnostica un fallo atribuible al sandbox y, si la persona acepta, fusiona el cambio mínimo: un dominio en la allowlist de Claude Code, Cursor o Codex; un socket Unix en Claude; o origin SSH a HTTPS. apply lo lanza la persona en su terminal cuando toca .claude/settings.local.json."
+description: "Diagnostica un fallo atribuible al sandbox y, si la persona acepta, fusiona el cambio mínimo: un dominio en la allowlist de Claude Code, Cursor o Codex; un socket Unix en Claude; o origin SSH a HTTPS. La skill lanza apply tras confirmar; si el sandbox impide escribir .claude/settings.local.json, reintenta fuera del sandbox con aprobación, y si no puede, da el comando para la terminal."
 ---
 
 ### Herramienta: EXPAND_SANDBOX
 
 - **Descripción**: Úsala cuando un comando falle por el sandbox. Diagnostica el fallo, explica la clave en cada herramienta presente y, si la persona acepta, fusiona solo ese cambio. No configura la allowlist inicial: eso es `/setup-sandbox`.
-- **Quién ejecuta cada orden**: tú lanzas `detect`. **Nunca lances `apply`** si el cambio toca `.claude/settings.local.json`: lo ejecuta la persona en su terminal. `allow` es alias de `apply` y `diagnose` de `detect`.
+- **Quién ejecuta cada orden**: tú lanzas `detect` y, con la confirmación de la persona, `apply`. `allow` es alias de `apply` y `diagnose` de `detect`. **Nunca escribas a mano** los ficheros de sandbox: si `apply` no puede escribir, sigue el flujo de los pasos 6 y 7.
 - **Comando de Terminal**: `node "<carpeta de esta skill>/scripts/expand-sandbox.mjs" ORDEN [OPCIONES]`, desde la raíz del repositorio.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/expand-sandbox`; en Claude Code, `${CLAUDE_SKILL_DIR}`. El script reutiliza `setup-sandbox.mjs`. opencode no tiene sandbox de dominios ni de sockets: si un comando `shell` falla por una regla de permiso, `detect` lo dice y no escribe nada para opencode.
@@ -15,7 +15,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 1. **Orden** _(Obligatorio)_:
    - `detect` (alias `diagnose`): no escribe nada. Atribuye el cambio (`domain`, `unix-socket` u `origin-https`), devuelve por fichero `result` (`nuevo`, `cambiado` o `igual`), el `diff`, las `keys` de cada herramienta presente y `applyCommand`. Una herramienta no instalada no aparece en `files`. Nunca escribe credenciales de `origin`: las quita de la URL.
-   - `apply` (alias `allow`): fusiona solo el cambio aceptado. Lo lanza la persona en su terminal cuando toca `.claude/settings.local.json`. Escribe todos los ficheros de esa orden o ninguno.
+   - `apply` (alias `allow`): fusiona solo el cambio aceptado. Escribe todos los ficheros de esa orden o ninguno.
 2. **`--domain HOST`** _(Opcional)_: host a fusionar, sin comodines.
 3. **`--unix-socket RUTA`** _(Opcional)_: ruta absoluta de un socket Unix, solo en Claude (`sandbox.network.allowUnixSockets`). Tiene que quedar dentro del proyecto.
 4. **`--origin-https`** _(Opcional)_: pasa `origin` de SSH a la URL HTTPS que propone `detect`, sin credenciales.
@@ -38,7 +38,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
   3. Explica la clave de cada herramienta presente (`keys` y las notas): dominio en Claude, Cursor y Codex; socket solo en Claude; HTTPS en `origin`.
   4. Enseña el `diff` de cada fichero con `result` distinto de `igual`. Quita credenciales si aparecen.
   5. Pregunta **una vez** si aplica el cambio mínimo.
-  6. **No lances `apply`** si el cambio toca `.claude/settings.local.json`. Da a la persona el `applyCommand` de ese `detect`, tal cual, y pídele que lo lance desde la raíz del proyecto, fuera de la sesión de Claude Code, y que te pegue su salida.
-  7. Si el cambio no toca `.claude/settings.local.json` (solo Cursor, Codex u origin), puedes lanzar `apply` con las mismas opciones.
+  6. Con la confirmación de la persona, lanza el `applyCommand` de ese `detect` desde la raíz del proyecto, con tu herramienta de shell. Si sale con 5 por permisos (`EPERM`, `EACCES` o «fuera de la sesión»), el sandbox de esta sesión impide escribir `.claude/settings.local.json`: vuelve a lanzar el mismo comando una sola vez fuera del sandbox, con la confirmación que ofrezca la herramienta, para que la persona lo apruebe.
+  7. Si `apply` sigue fallando, la persona rechaza la aprobación, o sale con otro código, no escribas nada a mano. Informa del mensaje del script y da el `applyCommand`, tal cual, para lanzarlo en una terminal fuera de la sesión de Claude Code. Pídele que te pegue la salida y que lance `detect`: el dominio tiene que dar `igual` en los ficheros afectados.
 - **Secretos**: El script no lee `.env` ni imprime tokens; quita las credenciales de la URL de `origin`. Si una salida trae un secreto, no lo repitas.
-- **Procesamiento de respuestas**: El script escribe JSON. Si el código de salida no es 0, lee el error y comunícalo: 1 es una ruta fuera del proyecto o un error no previsto, 2 es un argumento mal escrito, 3 es un JSON o TOML inválido, sin agentes, o un fallo que no se puede atribuir. En esos casos no se ha escrito nada. Distinto de 0 si un rename falla: el mensaje pide lanzar `apply` en la terminal cuando el error es de permisos sobre `settings.local.json`.
+- **Procesamiento de respuestas**: El script escribe JSON. Si el código de salida no es 0, lee el error y comunícalo: 1 es una ruta fuera del proyecto o un error no previsto, 2 es un argumento mal escrito, 3 es un JSON o TOML inválido, sin agentes, o un fallo que no se puede atribuir. En esos casos no se ha escrito nada. Distinto de 0 si un rename falla: el mensaje dice qué se escribió y qué no, y si el error es de permisos sobre `settings.local.json`, el paso 6 o el 7 de este flujo.

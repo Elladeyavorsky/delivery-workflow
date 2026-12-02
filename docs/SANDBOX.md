@@ -10,13 +10,13 @@ Los ficheros se escriben en la copia. El arranque propone `.gitignore`; un fiche
 
 ## Arranque: `/setup-sandbox`
 
-El script no pregunta. La skill lanza `detect`, enseña el diff y da el comando de `apply`. **No lances `apply` desde una sesión de Claude Code:** su sandbox protege `.claude/settings.local.json`. Lánzalo en la terminal, desde la raíz del proyecto, y pega la salida.
+El script no pregunta. La skill lanza `detect`, enseña el diff y, si la persona confirma, lanza `apply` ella misma. Si el sandbox de la sesión impide escribir `.claude/settings.local.json`, la skill reintenta una vez fuera del sandbox, con aprobación de la persona. Si tampoco se puede, la skill no escribe a mano: da el `applyCommand` para lanzarlo en una terminal, desde la raíz del proyecto, fuera de la sesión de Claude Code, y pide que pegue la salida.
 
 `detect` no escribe. Una segunda `apply` deja los ficheros iguales (`result` `igual`). Tras `apply`, el sandbox se aplica desde la siguiente sesión de cada herramienta.
 
 ### Qué escribe
 
-Solo las herramientas con local en el proyecto: `.claude/agents` o `.claude/skills`, `.cursor/agents`, `.codex/agents` o `.codex`, `.opencode/agents` u `opencode.json`.
+Solo las herramientas con local en el proyecto: `.claude/agents` o `.claude/skills`, `.cursor/agents`, `.codex/agents` o `.codex`, `.opencode/agents` u `opencode.json`. Si solo hay local de Claude, solo se escribe `.claude/settings.local.json`. `detect` y `apply` devuelven `scope`: las herramientas que cubren y las que omiten, con el motivo.
 
 | Herramienta | Fichero | Qué activa |
 |---|---|---|
@@ -38,6 +38,8 @@ El preset nunca cambia una elección tuya. Si una clave ya tiene otro valor (por
 ### Dominios
 
 Con forge GitHub: `api.github.com` y `github.com`. Con forge GitLab (`GIT_WORKFLOW_FORGE=gitlab`, o `origin` en `gitlab.com`), esos dos se sustituyen por el host de `origin` y, si hay `GIT_WORKFLOW_FORGE_URL`, el host de esa URL; si difieren, van los dos. Sin host usable, `gitlab.com`. Sin comodines. [GitLab](GITLAB.md).
+
+Además, en todas las herramientas: `registry.npmjs.org` (npm), `nodejs.org` (cabeceras de Node para módulos nativos), `pypi.org` y `files.pythonhosted.org` (pip). Sin ellos, `npm install` y `pip install` quedarían bloqueados.
 
 El script lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del `.env`. No lee `GITLAB_TOKEN` ni `GITHUB_TOKEN`. Quita las credenciales de la URL de `origin` en la salida.
 
@@ -64,14 +66,18 @@ Si el fallo no se atribuye a un host, un socket Unix o un `origin` SSH, lo dice 
 | `origin` SSH | `git remote set-url origin` a la URL HTTPS que propone `detect`, sin credenciales. Un origin que ya es HTTPS no cambia |
 | Comando `shell` bloqueado por una regla de opencode | Nada: `detect` te dice qué regla revisar en `permissions` de `opencode.json` |
 
-`apply` de expand se lanza en la terminal cuando toca `.claude/settings.local.json`. Si el cambio es solo Cursor, Codex u `origin`, la skill puede lanzar `apply`. `diagnose` es alias de `detect`; `allow`, de `apply`.
+`apply` de expand sigue el mismo flujo que el de arranque: la skill lo lanza tras confirmar. Si el sandbox de la sesión impide escribir `.claude/settings.local.json`, reintenta una vez fuera del sandbox con aprobación de la persona; si tampoco puede, da el comando para lanzarlo en una terminal, fuera de la sesión de Claude Code. `diagnose` es alias de `detect`; `allow`, de `apply`.
 
 ## Verificación manual
 
 El script comprueba los ficheros, no la app. Estas tres cosas hay que verlas en cada herramienta:
 
 - **Claude Code:** abre una sesión nueva y comprueba que el sandbox está activo (`/sandbox`).
-- **Cursor:** comprueba que el modo de ejecución del agente usa el sandbox. La documentación de `sandbox.json` no dice si la app lo aplica sin esa activación.
+- **Cursor:** en Settings > Agents > Approvals & Execution, el modo de ejecución debe ser **Auto-review (with Sandbox)** o **Allowlist (with Sandbox)**. Sin sandbox, `.cursor/sandbox.json` no se aplica.
+  - **Auto-review (with Sandbox)**: lo recomendado por Cursor. La allowlist de la interfaz corre directamente; los comandos de shell que el sandbox puede ejecutar corren dentro; lo demás lo revisa un clasificador. Pro: menos avisos. Contra: el clasificador no es una frontera de seguridad y puede equivocarse en los dos sentidos, y corre en el backend de Cursor.
+  - **Allowlist (with Sandbox)**: decisiones deterministas; lo que no está en la allowlist te lo pregunta, salvo lo que el sandbox puede ejecutar. Pro: sin clasificador. Contra: más avisos.
+  - En el ajuste de red de los comandos del sandbox, el modo debe ser **sandbox.json + Defaults** (el de por defecto). Con `sandbox.json Only`, solo cuentan los dominios del fichero, y los defaults de Cursor (npm, PyPI, GitHub) quedan fuera.
+  - Si `~/.cursor/permissions.json` tiene un `terminalAllowlist` no vacío, según reportes de la comunidad Auto-review no aparece en el selector. No está documentado oficialmente; revísalo si no ves Auto-review.
 - **Codex:** comprueba que el perfil `github-net` está activo al arrancar, y que `example.com` queda bloqueado y `api.github.com` responde. Si hay `sandbox_mode` en otra capa de configuración, Codex usa los ajustes antiguos en vez del perfil.
 - **opencode:** comprueba que la versión instalada lee `permissions` (formato V2). En V1 el preset no se escribe.
 

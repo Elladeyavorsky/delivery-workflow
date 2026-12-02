@@ -17,6 +17,9 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.XDG_CONFIG_HOME = isolation;
 
 const GITHUB_HOSTS = ["api.github.com", "github.com"];
+const PACKAGE_HOSTS = ["registry.npmjs.org", "nodejs.org", "pypi.org", "files.pythonhosted.org"];
+// Lo que escribe el preset con forge GitHub: el forge y los registros de paquetes.
+const PRESET_HOSTS = [...GITHUB_HOSTS, ...PACKAGE_HOSTS];
 const CUT_EXPORTS = ["ALLOW_RULES", "ASK_RULES", "claudeLevel", "verifyChecks", "watchmanState"];
 
 function project({ tools = ["claude", "cursor"], origin = "https://github.com/acme/app.git", gitignore = "node_modules\n" } = {}) {
@@ -62,8 +65,8 @@ test("detect y apply escriben solo la allowlist de las herramientas presentes", 
   assert.ok(!existsSync(join(both, ".codex/config.toml")));
   assert.match(d.applyCommand, /^node ".*setup-sandbox\.mjs" apply$/);
   exec(both, ["apply"]);
-  sameHosts(json(both, ".claude/settings.local.json").sandbox.network.allowedDomains, GITHUB_HOSTS);
-  sameHosts(json(both, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+  sameHosts(json(both, ".claude/settings.local.json").sandbox.network.allowedDomains, PRESET_HOSTS);
+  sameHosts(json(both, ".cursor/sandbox.json").networkPolicy.allow, PRESET_HOSTS);
   assert.ok(!existsSync(join(both, ".codex/config.toml")));
   assert.ok(!existsSync(join(both, ".claude/settings.json")), "no escribe el fichero compartido");
 
@@ -71,12 +74,12 @@ test("detect y apply escriben solo la allowlist de las herramientas presentes", 
   assert.deepEqual(exec(onlyCursor, ["detect"]).files.map((f) => f.tool), ["cursor"]);
   exec(onlyCursor, ["apply"]);
   assert.ok(!existsSync(join(onlyCursor, ".claude/settings.local.json")));
-  sameHosts(json(onlyCursor, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+  sameHosts(json(onlyCursor, ".cursor/sandbox.json").networkPolicy.allow, PRESET_HOSTS);
 
   const withCodex = project({ tools: ["claude", "cursor", "codex"] });
   exec(withCodex, ["apply"]);
   const toml = read(withCodex, ".codex/config.toml");
-  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+  sameHosts(tomlHosts(toml), PRESET_HOSTS);
   assert.match(toml, /default_permissions = "github-net"/);
   assert.match(toml, /network_proxy = true/);
   assert.match(toml, /extends = ":workspace"/);
@@ -86,7 +89,26 @@ test("detect y apply escriben solo la allowlist de las herramientas presentes", 
   exec(both, ["apply"]);
   const merged = json(both, ".claude/settings.local.json");
   assert.equal(merged.model, "x");
-  sameHosts(merged.sandbox.network.allowedDomains, ["x.com", ...GITHUB_HOSTS]);
+  sameHosts(merged.sandbox.network.allowedDomains, ["x.com", ...PRESET_HOSTS]);
+});
+
+test("solo toca las herramientas con local y dice cuáles omite", () => {
+  const onlyClaude = project({ tools: ["claude"] });
+  const d = exec(onlyClaude, ["detect"]);
+  assert.deepEqual(d.scope.tools.map((t) => t.tool), ["claude"]);
+  assert.deepEqual(d.scope.skipped.map((s) => s.tool).sort(), ["codex", "cursor", "opencode"]);
+  assert.ok(d.scope.skipped.every((s) => s.reason === "sin local en el proyecto"));
+  const a = exec(onlyClaude, ["apply"]);
+  assert.deepEqual(a.scope.tools.map((t) => t.tool), ["claude"]);
+  assert.ok(existsSync(join(onlyClaude, ".claude/settings.local.json")));
+  assert.ok(!existsSync(join(onlyClaude, ".cursor/sandbox.json")));
+  assert.ok(!existsSync(join(onlyClaude, ".codex/config.toml")));
+  assert.ok(!existsSync(join(onlyClaude, "opencode.json")));
+
+  const claudeAndCursor = project({ tools: ["claude", "cursor"] });
+  const t = exec(claudeAndCursor, ["detect", "--target", "cursor"]);
+  assert.deepEqual(t.scope.tools.map((x) => x.tool), ["cursor"]);
+  assert.ok(t.scope.skipped.some((s) => s.tool === "claude" && s.reason === "fuera de --target"));
 });
 
 test("apply dos veces da igual", () => {
@@ -127,9 +149,9 @@ test("gitignore añade rutas y no saca un fichero versionado", () => {
 test("con origin GitLab los dominios son el host GitLab", () => {
   const root = project({ origin: "https://gitlab.com/acme/app.git", tools: ["claude", "cursor", "codex"] });
   exec(root, ["apply"]);
-  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, ["gitlab.com"]);
-  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, ["gitlab.com"]);
-  sameHosts(tomlHosts(read(root, ".codex/config.toml")), ["gitlab.com"]);
+  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, ["gitlab.com", ...PACKAGE_HOSTS]);
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, ["gitlab.com", ...PACKAGE_HOSTS]);
+  sameHosts(tomlHosts(read(root, ".codex/config.toml")), ["gitlab.com", ...PACKAGE_HOSTS]);
   for (const text of [read(root, ".claude/settings.local.json"), read(root, ".cursor/sandbox.json"), read(root, ".codex/config.toml")]) {
     assert.ok(!text.includes("github.com"));
     assert.ok(!text.includes("api.github.com"));
@@ -137,7 +159,7 @@ test("con origin GitLab los dominios son el host GitLab", () => {
 
   const custom = project({ origin: "https://git.acme.test/g/app.git", tools: ["cursor"] });
   exec(custom, ["apply"], { GIT_WORKFLOW_FORGE: "gitlab", GIT_WORKFLOW_FORGE_URL: "https://gitlab.acme.test" });
-  sameHosts(json(custom, ".cursor/sandbox.json").networkPolicy.allow, ["git.acme.test", "gitlab.acme.test"]);
+  sameHosts(json(custom, ".cursor/sandbox.json").networkPolicy.allow, ["git.acme.test", "gitlab.acme.test", ...PACKAGE_HOSTS]);
 });
 
 test("expand fusiona un dominio en las herramientas presentes", () => {
@@ -154,8 +176,8 @@ test("expand fusiona un dominio en las herramientas presentes", () => {
   const claude = json(root, ".claude/settings.local.json");
   assert.equal(claude.model, "x");
   sameHosts(claude.sandbox.network.allowedDomains, [...GITHUB_HOSTS, "registry.npmjs.org"]);
-  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, [...GITHUB_HOSTS, "registry.npmjs.org"]);
-  sameHosts(tomlHosts(read(root, ".codex/config.toml")), [...GITHUB_HOSTS, "registry.npmjs.org"]);
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, PRESET_HOSTS);
+  sameHosts(tomlHosts(read(root, ".codex/config.toml")), PRESET_HOSTS);
 });
 
 test("expand añade el socket en Claude y pasa origin SSH a HTTPS", () => {
@@ -258,12 +280,12 @@ test("preset por herramienta en un proyecto limpio", () => {
 
   const claude = json(root, ".claude/settings.local.json");
   assert.equal(claude.sandbox.enabled, true);
-  sameHosts(claude.sandbox.network.allowedDomains, GITHUB_HOSTS);
+  sameHosts(claude.sandbox.network.allowedDomains, PRESET_HOSTS);
 
   const cursor = json(root, ".cursor/sandbox.json");
   assert.equal(cursor.type, "workspace_readwrite");
   assert.equal(cursor.networkPolicy.default, "deny");
-  sameHosts(cursor.networkPolicy.allow, GITHUB_HOSTS);
+  sameHosts(cursor.networkPolicy.allow, PRESET_HOSTS);
 
   const toml = read(root, ".codex/config.toml");
   assert.match(toml, /^default_permissions = "github-net"/m);
@@ -271,7 +293,7 @@ test("preset por herramienta en un proyecto limpio", () => {
   assert.match(toml, /\[permissions\.github-net\]\nextends = ":workspace"/);
   assert.match(toml, /\[permissions\.github-net\.network\]\nenabled = true/);
   assert.ok(!toml.includes("sandbox_mode"));
-  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+  sameHosts(tomlHosts(toml), PRESET_HOSTS);
 
   const oc = json(root, "opencode.json");
   assert.equal(oc.permissions.length, 5);
@@ -308,9 +330,9 @@ test("no sobrescribe una elección previa de la persona", () => {
   write(root, ".cursor/sandbox.json", JSON.stringify({ type: "insecure_none" }));
   exec(root, ["apply"]);
   assert.equal(json(root, ".claude/settings.local.json").sandbox.enabled, false);
-  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, GITHUB_HOSTS);
+  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, PRESET_HOSTS);
   assert.equal(json(root, ".cursor/sandbox.json").type, "insecure_none");
-  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, PRESET_HOSTS);
   const d = exec(root, ["detect"]);
   assert.ok(d.files.find((f) => f.tool === "claude").notes.some((n) => n.includes("sandbox.enabled")));
   assert.ok(d.files.find((f) => f.tool === "cursor").notes.some((n) => n.includes("type")));
@@ -341,7 +363,7 @@ test("codex con un fichero propio añade solo lo que falta", () => {
   assert.match(toml, /model = "x"/);
   assert.match(toml, /\[features\]\nnetwork_proxy = true\nother = true/);
   assert.equal(toml.split("[permissions.github-net]").length, 2, "no duplica el perfil");
-  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+  sameHosts(tomlHosts(toml), PRESET_HOSTS);
   assert.equal(d.files[0].result, "cambiado");
 
   const other = project({ tools: ["codex"] });
