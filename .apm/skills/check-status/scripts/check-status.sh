@@ -259,8 +259,8 @@ opencode_at_least() {
 }
 
 if command -v opencode >/dev/null 2>&1; then
-  opencode_raw=$(opencode --version 2>/dev/null || true)
-  if [[ "$opencode_raw" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+  if opencode_raw=$(opencode --version 2>/dev/null) &&
+    [[ "$opencode_raw" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
     opencode_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
     if opencode_at_least "$opencode_version" 2.4.3; then
       echo "OpenCode: ${opencode_version}"

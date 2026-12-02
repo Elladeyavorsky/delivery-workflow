@@ -240,6 +240,15 @@ status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=2.4.2 "${ski
 check "check-status pide OpenCode 2.4.3 con una versión anterior" grep -qx "OpenCode: 2.4.2. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
 status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=unknown "${skills}/check-status/scripts/check-status.sh")
 check "check-status pide OpenCode 2.4.3 si no lee la versión" grep -qx "OpenCode: no se pudo leer la versión. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
+mkdir -p "${work}/fake-opencode-fail"
+cat >"${work}/fake-opencode-fail/opencode" <<'OPENCODE'
+#!/usr/bin/env bash
+[[ "$1" == --version ]] && echo "2.4.3" && exit 1
+exit 1
+OPENCODE
+chmod +x "${work}/fake-opencode-fail/opencode"
+status=$(PATH="${work}/fake-opencode-fail:${PATH}" "${skills}/check-status/scripts/check-status.sh")
+check "check-status no confía en OpenCode si --version falla" grep -qx "OpenCode: no se pudo leer la versión. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
 # Un PATH solo con lo que el script necesita: así no depende de dónde esté instalado node.
 mkdir -p "${work}/no-node"
 for tool in basename bash cat dirname env git grep mktemp rm sed tail; do
