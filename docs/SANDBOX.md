@@ -47,7 +47,7 @@ El script lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del 
 
 Si un fichero destino ya está en git, `detect` y `apply` lo marcan `versionado`, no lo escriben y avisan. `.gitignore` no lo saca de git: para dejar de versionarlo, `git rm --cached` esa ruta.
 
-En este repositorio, `.claude/settings.json`, `.cursor/sandbox.json` y `.codex/config.toml` están versionados (son del paquete). Por eso `/setup-sandbox` no los toca aquí, y en un proyecto consumidor escribe solo los ficheros locales. No lances `apply` en este repositorio: escribiría `opencode.json` y `.claude/settings.local.json` en el paquete, que no están versionados.
+En este repositorio, `.claude/settings.json`, `.cursor/sandbox.json` y `.codex/config.toml` están versionados (son del paquete). Por eso `/setup-sandbox` no los toca aquí, y en un proyecto consumidor escribe solo los ficheros locales. No lances `apply` en este repositorio: escribiría `opencode.json` (en `.gitignore`) y `.claude/settings.local.json` en el paquete, que no están versionados.
 
 ### `.gitignore`
 
