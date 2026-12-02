@@ -8,6 +8,11 @@
 //   sin opciones  escribe los prompts y borra los que generó para skills que ya no existen
 //   --check       no escribe: sale con 1 y lista lo que falta, lo que sobra y lo que difiere
 // Los comandos escritos a mano en `.apm/prompts/`, sin skill, se dejan como están.
+//
+// Sin parser YAML: el repositorio no tiene `package.json` ni dependencias, y un parser sería una
+// dependencia nueva para leer dos campos. En su lugar, `readSkillHeader` rechaza con un error que dice el
+// fichero cualquier cabecera que no sabe leer (sin `name` o `description`, sin comillas, en varias
+// líneas), y `tests/skill-commands.test.mjs` lo comprueba.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
