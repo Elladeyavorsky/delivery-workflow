@@ -238,6 +238,12 @@ status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=2.5.0 "${ski
 check "check-status acepta OpenCode 2.5.0" grep -qx "OpenCode: 2.5.0" <<<"$status"
 status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=2.4.2 "${skills}/check-status/scripts/check-status.sh")
 check "check-status pide OpenCode 2.4.3 con una versión anterior" grep -qx "OpenCode: 2.4.2. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
+status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=2.4.10 "${skills}/check-status/scripts/check-status.sh")
+check "check-status acepta OpenCode 2.4.10" grep -qx "OpenCode: 2.4.10" <<<"$status"
+status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=3.0.0 "${skills}/check-status/scripts/check-status.sh")
+check "check-status acepta OpenCode 3.0.0" grep -qx "OpenCode: 3.0.0" <<<"$status"
+status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=1.99.99 "${skills}/check-status/scripts/check-status.sh")
+check "check-status pide OpenCode 2.4.3 con 1.99.99" grep -qx "OpenCode: 1.99.99. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
 status=$(PATH="${work}/fake-opencode:${PATH}" FAKE_OPENCODE_VERSION=unknown "${skills}/check-status/scripts/check-status.sh")
 check "check-status pide OpenCode 2.4.3 si no lee la versión" grep -qx "OpenCode: no se pudo leer la versión. Hace falta OpenCode 2.4.3 o superior." <<<"$status"
 mkdir -p "${work}/fake-opencode-fail"
