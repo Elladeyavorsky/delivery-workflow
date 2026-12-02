@@ -651,7 +651,7 @@ check "la guía condensada define las mismas reglas y etiquetas que la skill" no
   const guide = collect([path.join(dir, "assets", "layered-architecture-guide.md")]);
   const problems = [];
   const count = (tag) => [...skill.found.values()].filter((t) => t === tag).length;
-  if (count("INV") !== 39 || count("DEF") !== 26 || count("CONV") !== 25) problems.push(`cuentas ${count("INV")}/${count("DEF")}/${count("CONV")} (esperado 39/26/25)`);
+  if (count("INV") !== 39 || count("DEF") !== 31 || count("CONV") !== 25) problems.push(`cuentas ${count("INV")}/${count("DEF")}/${count("CONV")} (esperado 39/31/25)`);
   if (skill.repeated.length) problems.push(`definidas dos veces en la skill: ${skill.repeated.join(", ")}`);
   if (guide.repeated.length) problems.push(`definidas dos veces en la guía: ${guide.repeated.join(", ")}`);
   for (const [id, tag] of skill.found) if (guide.found.get(id) !== tag) problems.push(`${id}: skill ${tag}, guía ${guide.found.get(id) ?? "ausente"}`);
@@ -677,6 +677,18 @@ check "la guía condensada repite el texto de las reglas de references" node -e 
   }
 ' "$lag"
 check "la plantilla contempla varias partes" grep -qF 'varias partes' "$tpl"
+check "la plantilla tiene Vocabulario de operaciones y Verbo de lectura" bash -c 'grep -qx "## Vocabulario de operaciones" "$1" && grep -qF "Verbo de lectura:" "$1"' _ "$tpl"
+check "R-EST-09 prohíbe nombres genéricos y permite CRUD literal" bash -c 'grep -qE "^\- \*\*R-EST-09 \(DEF\)\*\*.*NO DEBE nombrarse con un verbo sin objeto de negocio.*cuando el negocio tiene un término propio.*\`create\` y \`delete\` con su objeto valen solo si son literalmente la operación del negocio" "$1"' _ "${lag}/references/names-and-folders.md"
+check "la guía condensada declara el número real de reglas" node -e '
+  const fs = require("fs");
+  const text = fs.readFileSync(process.argv[1], "utf8");
+  const ids = new Set([...text.matchAll(/\*\*(R-[A-Z]{3}-\d{2}) \((?:INV|DEF|CONV)\)\*\*/g)].map((m) => m[1]));
+  const declared = Number((text.match(/^(\d+) reglas\./m) ?? [])[1]);
+  if (declared !== ids.size) {
+    console.error(`declara ${declared}, define ${ids.size}`);
+    process.exit(1);
+  }
+' "${lag}/assets/layered-architecture-guide.md"
 cd_agent="${package}/.apm/agents/concept-developer.agent.md"
 check "concept-developer elige intensidad por módulo" bash -c 'grep -qF "Elige la intensidad de cada módulo (o la del proyecto, si no hay módulos) según «Intensidad y variante» de layered-architecture-guideline: ligera si es un CRUD sin reglas de negocio, completa en cuanto hay una; si no está claro y no puedes preguntar, ligera y anotada." "$1" && grep -qF "Lo que no puedas decidir (framework, organización, cómo se entregan los errores de dominio) queda como \`Por decidir\` y va a «Huecos»." "$1" && ! grep -qF "(intensidad, framework" "$1"' _ "$cd_agent"
 check "SKILL.md paso 2 imita forma y hueco sin intensidad" bash -c 'grep -qF "imita la forma de los vecinos, no sus incumplimientos" "$1" && grep -qF "Hueco: framework o fronteras." "$1" && ! grep -qF "Hueco: intensidad" "$1" && test "$(wc -w < "$1")" -le 1500' _ "${lag}/SKILL.md"
