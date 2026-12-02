@@ -1,12 +1,12 @@
 # Nombre del proyecto
 
-<!-- Qué es el proyecto, en dos líneas. -->
+<!-- Una o dos frases de identificación del producto. No reescribir Objetivo, alcance ni principios. -->
 
 Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 
 ## Documentos
 
-<!-- Una línea por documento que existe: a qué pregunta responde y su enlace. -->
+<!-- Una línea por fichero que exista (detect.docs y README): qué pregunta responde y su enlace. README: requisitos, comandos y uso local; docs/CONSTITUTION.md: objetivo, alcance, principios y datos personales; docs/ARCHITECTURE.md: capas y módulos; docs/STYLE.md y docs/COMMANDS.md si existen. -->
 
 ## Comandos
 
@@ -15,10 +15,6 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 ## Cómo se trabaja
 
 <!-- Modo de trabajo y rama base. -->
-
-## Lo que no se commitea ni se edita a mano
-
-<!-- Lo que ignora .gitignore y lo que genera APM. -->
 
 ## Idioma
 
