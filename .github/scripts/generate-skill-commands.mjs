@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Genera un comando por skill: `.apm/prompts/<skill>.prompt.md`. APM los instala como
+// comandos de opencode, Claude Code y Cursor. La fuente es `.apm/skills/*/SKILL.md`: el nombre y la
+// descripción del comando salen de la skill, y los prompts no se editan a mano. Solo para quien
+// mantiene el paquete.
+//
+// Uso: node .github/scripts/generate-skill-commands.mjs [--check] [--root RUTA]
+//   sin opciones  escribe los prompts y borra los de skills que ya no existen
+//   --check       no escribe: sale con 1 y lista lo que falta, lo que sobra y lo que difiere
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_ROOT = join(here, "..", "..");
+export const PROMPT_SUFFIX = ".prompt.md";
+
+export class CommandsError extends Error {}
+
+// El nombre y la descripción de una skill: las líneas `name:` y `description:` de su cabecera.
+// La descripción se copia tal cual, con sus comillas, que ya son un texto YAML válido.
+export function readSkillHeader(skillFile) {
+  const text = readFileSync(skillFile, "utf8");
+  const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!header) throw new CommandsError(`${skillFile}: falta la cabecera.`);
+  const field = (key) => new RegExp(`^${key}:[ \\t]*(.+?)[ \\t]*$`, "m").exec(header[1])?.[1];
+  const name = field("name")?.replace(/^(["'])(.*)\1$/, "$2");
+  const description = field("description");
+  if (!name || !description) throw new CommandsError(`${skillFile}: faltan name o description en la cabecera.`);
+  if (!/^(".*"|'.*')$/.test(description)) {
+    throw new CommandsError(`${skillFile}: la description va entre comillas y en una sola línea.`);
+  }
+  return { name, description };
+}
+
+export function promptText({ name, description }) {
+  return `---\ndescription: ${description}\n---\n\nCarga la skill \`${name}\` y ejecútala con estos argumentos: $ARGUMENTS\n`;
+}
+
+// Nombre de cada skill (la carpeta de `.apm/skills/`) y el texto que debe tener su prompt.
+export function expectedPrompts(root = DEFAULT_ROOT) {
+  const skillsDir = join(root, ".apm", "skills");
+  const out = new Map();
+  for (const dir of readdirSync(skillsDir, { withFileTypes: true })) {
+    const skillFile = join(skillsDir, dir.name, "SKILL.md");
+    if (!dir.isDirectory() || !existsSync(skillFile)) continue;
+    const header = readSkillHeader(skillFile);
+    if (header.name !== dir.name) {
+      throw new CommandsError(`${skillFile}: name es «${header.name}» y la carpeta se llama «${dir.name}».`);
+    }
+    out.set(dir.name, promptText(header));
+  }
+  return out;
+}
+
+function currentPrompts(promptsDir) {
+  if (!existsSync(promptsDir)) return new Map();
+  return new Map(
+    readdirSync(promptsDir)
+      .filter((file) => file.endsWith(PROMPT_SUFFIX))
+      .map((file) => [file.slice(0, -PROMPT_SUFFIX.length), readFileSync(join(promptsDir, file), "utf8")]),
+  );
+}
+
+// Compara los prompts del disco con los que salen de las skills.
+export function diffPrompts(root = DEFAULT_ROOT) {
+  const expected = expectedPrompts(root);
+  const current = currentPrompts(join(root, ".apm", "prompts"));
+  return {
+    missing: [...expected.keys()].filter((name) => !current.has(name)),
+    extra: [...current.keys()].filter((name) => !expected.has(name)),
+    different: [...expected.keys()].filter((name) => current.has(name) && current.get(name) !== expected.get(name)),
+  };
+}
+
+export function run(argv = [], { root: defaultRoot = DEFAULT_ROOT } = {}) {
+  const args = [...argv];
+  const check = args.includes("--check");
+  const rootIndex = args.indexOf("--root");
+  const root = rootIndex === -1 ? defaultRoot : resolve(args[rootIndex + 1] ?? "");
+  if (rootIndex !== -1 && !args[rootIndex + 1]) throw new CommandsError("--root pide una ruta.");
+
+  const diff = diffPrompts(root);
+  const stale = diff.missing.length + diff.extra.length + diff.different.length > 0;
+  if (check) {
+    if (!stale) return "Los comandos están al día con las skills.";
+    const lines = [
+      ...diff.missing.map((name) => `falta .apm/prompts/${name}${PROMPT_SUFFIX}`),
+      ...diff.extra.map((name) => `sobra .apm/prompts/${name}${PROMPT_SUFFIX}: no hay skill ${name}`),
+      ...diff.different.map((name) => `.apm/prompts/${name}${PROMPT_SUFFIX} no coincide con la skill ${name}`),
+    ];
+    throw new CommandsError(
+      `${lines.join("\n")}\nEjecuta node .github/scripts/generate-skill-commands.mjs y sube los cambios.`,
+    );
+  }
+
+  const promptsDir = join(root, ".apm", "prompts");
+  mkdirSync(promptsDir, { recursive: true });
+  for (const [name, text] of expectedPrompts(root)) writeFileSync(join(promptsDir, `${name}${PROMPT_SUFFIX}`), text);
+  for (const name of diff.extra) rmSync(join(promptsDir, `${name}${PROMPT_SUFFIX}`));
+  return `Comandos escritos: ${expectedPrompts(root).size}. Borrados: ${diff.extra.length}.`;
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    console.log(run(process.argv.slice(2)));
+  } catch (e) {
+    console.error(e.message);
+    process.exit(e instanceof CommandsError ? 1 : 2);
+  }
+}

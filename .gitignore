@@ -10,7 +10,9 @@ apm.lock.yaml
 .opencode/
 .claude/agents/
 .claude/skills/
+.claude/commands/
 .cursor/agents/
+.cursor/commands/
 .cursor/mcp.json
 
 .DS_Store
