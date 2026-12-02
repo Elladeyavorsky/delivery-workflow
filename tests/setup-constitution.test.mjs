@@ -536,6 +536,8 @@ test("plantillas y SKILL anclan cinco bloques en AGENTS y contrato anti-redundan
   assert.match(agentsTpl, /No reescribir Objetivo/);
   assert.match(constitutionTpl, /no pegar párrafos del README/);
   assert.match(skill, /README\.md`.*requisitos/);
+  assert.match(skill, /ARCHITECTURE\.md`.*fronteras/);
+  assert.match(agentsTpl, /fronteras/);
 });
 
 test("write --doc agents no exige la sección antigua de gitignore", () => {

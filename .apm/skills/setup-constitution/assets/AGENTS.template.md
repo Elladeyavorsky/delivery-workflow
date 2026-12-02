@@ -6,7 +6,7 @@ Objetivo, alcance y principios: [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
 
 ## Documentos
 
-<!-- Una línea por fichero que exista (detect.docs y README): qué pregunta responde y su enlace. README: requisitos, comandos y uso local; docs/CONSTITUTION.md: objetivo, alcance, principios y datos personales; docs/ARCHITECTURE.md: capas y módulos; docs/STYLE.md y docs/COMMANDS.md si existen. -->
+<!-- Una línea por fichero que exista (detect.docs y README): qué pregunta responde y su enlace. README: requisitos, comandos y uso local; docs/CONSTITUTION.md: objetivo, alcance, principios y datos personales; docs/ARCHITECTURE.md: capas, módulos y fronteras; docs/STYLE.md y docs/COMMANDS.md si existen. -->
 
 ## Comandos
 

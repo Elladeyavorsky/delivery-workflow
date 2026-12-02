@@ -7,7 +7,7 @@
 | Fichero | Qué trae |
 |---|---|
 | `docs/CONSTITUTION.md` | `## Objetivo`, `## Alcance` (lo que entra y lo que queda fuera), `## Principios` y, si el proyecto trata datos personales, `## Datos personales`. |
-| `AGENTS.md` | Una frase de identificación, el enlace a `docs/CONSTITUTION.md`, y `## Documentos` (una línea por fichero existente, cada uno con un rol distinto: README uso y comandos, constitución normas, arquitectura capas, etc.), `## Comandos`, `## Cómo se trabaja` (modo y rama base) y `## Idioma`. Sin listar `.gitignore` ni artefactos APM. |
+| `AGENTS.md` | Una frase de identificación, el enlace a `docs/CONSTITUTION.md`, y `## Documentos` (una línea por fichero existente, cada uno con un rol distinto: README uso y comandos, constitución normas, arquitectura capas y fronteras, etc.), `## Comandos`, `## Cómo se trabaja` (modo y rama base) y `## Idioma`. Sin listar `.gitignore` ni artefactos APM. |
 | `CLAUDE.md` | La línea `@AGENTS.md`, para que Claude Code lea `AGENTS.md`. Solo si Claude Code está instalado en el proyecto (`.claude/agents`). |
 
 `## Datos personales` sale de la plantilla `assets/datos-personales.md` de `data-protection-guideline`, con sus cuatro campos: rol en el tratamiento, interesados, categorías especiales y estado de la DPIA. Con esa sección, la guía actúa en cada tarea ([Protección de datos](DATA-PROTECTION.md)).
@@ -20,6 +20,7 @@ La skill toma el modo de trabajo y la rama base de `/check-status`. Después, la
 - Los manifiestos y sus comandos: los `scripts` de `package.json`, con el gestor que indica su lockfile (pnpm, yarn o bun; sin lockfile, npm); `[project.scripts]` de `pyproject.toml`, con uv o poetry si hay lockfile; y los objetivos de un `Makefile`. De `requirements.txt`, `go.mod` y `Cargo.toml` solo saca el ecosistema. En un repositorio git busca en los ficheros que git conoce y no ignora; sin git, recorre hasta 3 niveles.
 - Cuáles de `README.md`, `docs/ARCHITECTURE.md`, `docs/STYLE.md` y `docs/COMMANDS.md` existen.
 - Las herramientas instaladas (opencode, Claude Code, Cursor y Codex), por la carpeta de agentes que deja `apm install`.
+
 ## La entrevista
 
 Si falta algún fichero, la skill pregunta en tandas de 3 a 5 preguntas lo que necesitan los ficheros que faltan: objetivo, alcance, principios, datos personales, qué responde cada documento que existe, comandos e idioma. Para objetivo, alcance y principios no copia el README: reformula normas; del README sí saca comandos y la lista de `## Documentos`. Si README y lo que dices chocan, pregunta. Cada pregunta trae una respuesta recomendada salvo el rol en el tratamiento, y Enter la acepta. No pregunta lo que ya responden `detect` o `/check-status`; la rama base, solo si `/check-status` no la da. Los comandos de `AGENTS.md` son los que confirmas; si el manifiesto no declara ninguno, la skill propone los del ecosistema.
