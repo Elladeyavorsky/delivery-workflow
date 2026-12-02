@@ -67,7 +67,7 @@ Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin public
 
 Haz commit de `apm.yml` y `apm.lock.yaml`. Las skills quedan en la carpeta que APM crea para tu agente. Con opencode, las skills van en `.agents/skills/`, los agentes en `.opencode/agents/` y APM escribe `opencode.json`.
 
-Tras instalar, `/setup-sandbox` deja la allowlist mínima de red en la copia, para Claude Code, Cursor y Codex si están instalados; `/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando. Ver [docs/SANDBOX.md](docs/SANDBOX.md). opencode no entra en esas skills.
+Tras instalar, `/setup-sandbox` activa el sandbox preestablecido en la copia de cada herramienta con local (Claude Code, Cursor, Codex y opencode), sin asumir que lo tienes global; `/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando. Ver [docs/SANDBOX.md](docs/SANDBOX.md). opencode no tiene sandbox de sistema: su preset son reglas de permiso para `shell`.
 
 **Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
 
@@ -141,7 +141,7 @@ La prosa de issues, spec, pull requests y documentación del ciclo sigue la skil
 
 ### Permisos
 
-Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar, y el paquete no trae configuración de sandbox para opencode: úsalo solo en proyectos en los que confíes.
+Según el agente y su configuración, la primera vez que el flujo lanza `bash`, `node`, `git` o `gh` te pide permiso. opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar. `/setup-sandbox` añade a `opencode.json` reglas de permiso para `shell` (preguntar, denegar `rm` y `git push`), pero opencode no tiene sandbox de sistema: `shell` corre con tu usuario. Úsalo solo en proyectos en los que confíes.
 
 En Claude Code puedes aprobarlos de una vez en `.claude/settings.local.json`, solo en proyectos en los que confíes:
 
@@ -182,7 +182,7 @@ Tras instalar, estos pasos mejoran el resultado.
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
 - **Docker:** la skill `docker-best-practices`, para que el `Dockerfile` y el `docker-compose.yml` fijen versiones y se comprueben antes de la pull request. Ver [docs/DOCKER.md](docs/DOCKER.md).
 - **Monitoreo local con Langfuse (opcional):** `/setup-langfuse` para ver trazas privadas del ciclo y reportar feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
-- **Sandbox de red en la copia:** `/setup-sandbox` escribe la allowlist mínima (GitHub o el host GitLab) en `.claude/settings.local.json`, `.cursor/sandbox.json` y `.codex/config.toml` según las herramientas instaladas. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. `apply` de Claude va en la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
+- **Sandbox preestablecido en la copia:** `/setup-sandbox` activa el sandbox en `.claude/settings.local.json`, `.cursor/sandbox.json`, `.codex/config.toml` y `opencode.json` (reglas de permiso) según las herramientas instaladas, con GitHub o el host GitLab. `/expand-sandbox` fusiona un dominio, un socket Unix en Claude u `origin` HTTPS cuando el sandbox bloquea un comando. `apply` de Claude va en la terminal. Ver [docs/SANDBOX.md](docs/SANDBOX.md).
 - **Constitución del proyecto:** `/setup-constitution` genera `docs/CONSTITUTION.md`, `AGENTS.md` y, con Claude Code, `CLAUDE.md`, para que los agentes entiendan el proyecto sin leer todo el repositorio; lánzala antes de `/setup-compliance`. Ver [docs/PROJECT-CONSTITUTION.md](docs/PROJECT-CONSTITUTION.md).
 - **Compliance:** `/setup-compliance`, para tener los documentos del AI Act y el RGPD del proyecto. Cuando el proyecto declara o activa Langfuse local, refleja el registro local de trazas en la DPIA y en la ficha del sistema, con su fuente. Es orientativo: no certifica cumplimiento ni es asesoramiento jurídico. Ver [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 

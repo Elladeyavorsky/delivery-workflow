@@ -9,7 +9,7 @@ description: "Diagnostica un fallo atribuible al sandbox y, si la persona acepta
 - **Quién ejecuta cada orden**: tú lanzas `detect`. **Nunca lances `apply`** si el cambio toca `.claude/settings.local.json`: lo ejecuta la persona en su terminal. `allow` es alias de `apply` y `diagnose` de `detect`.
 - **Comando de Terminal**: `node "<carpeta de esta skill>/scripts/expand-sandbox.mjs" ORDEN [OPCIONES]`, desde la raíz del repositorio.
 
-La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/expand-sandbox`; en Claude Code, `${CLAUDE_SKILL_DIR}`. El script reutiliza `setup-sandbox.mjs`. opencode queda fuera.
+La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/expand-sandbox`; en Claude Code, `${CLAUDE_SKILL_DIR}`. El script reutiliza `setup-sandbox.mjs`. opencode no tiene sandbox de dominios ni de sockets: si un comando `shell` falla por una regla de permiso, `detect` lo dice y no escribe nada para opencode.
 
 #### Especificación de Argumentos
 
@@ -20,7 +20,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 3. **`--unix-socket RUTA`** _(Opcional)_: ruta absoluta de un socket Unix, solo en Claude (`sandbox.network.allowUnixSockets`). Tiene que quedar dentro del proyecto.
 4. **`--origin-https`** _(Opcional)_: pasa `origin` de SSH a la URL HTTPS que propone `detect`, sin credenciales.
 5. **`--error TEXTO`** _(Opcional)_: texto del fallo. Atribuye un host (URL, `ENOTFOUND`, `Could not resolve`, `blocked`), un socket Unix si nombra una ruta de socket, o `origin` SSH si el `detect` de arranque vería `origin.ssh`.
-6. **`--target claude|cursor|codex`** _(Opcional)_: una sola herramienta. Por defecto, las que tengan carpeta de agentes.
+6. **`--target claude|cursor|codex|opencode`** _(Opcional)_: una sola herramienta. Por defecto, las que tengan local. Con `opencode` no escribe nada.
 7. **`--root RUTA`** _(Opcional)_: raíz del proyecto.
 
 #### Qué escribe

@@ -238,15 +238,117 @@ test("apply no escribe modos restrictivos ni lee globales", () => {
   assert.deepEqual([read(home, ".claude/settings.json"), read(home, ".cursor/sandbox.json")], beforeHome);
   const claude = json(root, ".claude/settings.local.json");
   const cursor = json(root, ".cursor/sandbox.json");
-  assert.ok(!("enabled" in (claude.sandbox ?? {})));
-  assert.ok(!("failIfUnavailable" in (claude.sandbox ?? {})));
+  assert.equal(claude.sandbox.enabled, true, "el preset activa el sandbox en el local");
+  assert.ok(!("failIfUnavailable" in claude.sandbox));
+  assert.ok(!("autoAllowBashIfSandboxed" in claude.sandbox));
   assert.ok(!("permissions" in claude));
-  assert.ok(!("default" in (cursor.networkPolicy ?? {})));
+  assert.equal(cursor.networkPolicy.default, "deny");
   assert.ok(!read(root, ".claude/settings.local.json").includes("failIfUnavailable"));
   assert.equal(originUrl(root), "git@github.com:acme/app.git", "el arranque no cambia origin");
   assert.ok(!d.applyCommand.includes("--origin-https"));
   assert.ok(!d.applyCommand.includes("--watchman"));
   assert.throws(() => run(["verify", "--root", root], envOf(root)), SetupSandboxError);
+});
+
+test("preset por herramienta en un proyecto limpio", () => {
+  const root = project({ tools: ["claude", "cursor", "codex", "opencode"] });
+  const d = exec(root, ["detect"]);
+  assert.deepEqual(d.files.map((f) => f.tool).sort(), ["claude", "codex", "cursor", "opencode"]);
+  exec(root, ["apply"]);
+
+  const claude = json(root, ".claude/settings.local.json");
+  assert.equal(claude.sandbox.enabled, true);
+  sameHosts(claude.sandbox.network.allowedDomains, GITHUB_HOSTS);
+
+  const cursor = json(root, ".cursor/sandbox.json");
+  assert.equal(cursor.type, "workspace_readwrite");
+  assert.equal(cursor.networkPolicy.default, "deny");
+  sameHosts(cursor.networkPolicy.allow, GITHUB_HOSTS);
+
+  const toml = read(root, ".codex/config.toml");
+  assert.match(toml, /^default_permissions = "github-net"/m);
+  assert.match(toml, /\[features\]\nnetwork_proxy = true/);
+  assert.match(toml, /\[permissions\.github-net\]\nextends = ":workspace"/);
+  assert.match(toml, /\[permissions\.github-net\.network\]\nenabled = true/);
+  assert.ok(!toml.includes("sandbox_mode"));
+  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+
+  const oc = json(root, "opencode.json");
+  assert.equal(oc.permissions.length, 5);
+  assert.deepEqual(oc.permissions[0], { action: "shell", resource: "*", effect: "ask" });
+  assert.deepEqual(oc.permissions[4], { action: "shell", resource: "git push *", effect: "deny" });
+
+  assert.deepEqual(exec(root, ["detect"]).files.map((f) => f.result), ["igual", "igual", "igual", "igual"]);
+});
+
+test("opencode conserva sus reglas, con --target solo toca opencode y no escribe el formato V1", () => {
+  const root = project({ tools: ["opencode"] });
+  write(root, "opencode.json", JSON.stringify({ mcp: {}, permissions: [{ action: "shell", resource: "git push *", effect: "allow" }] }));
+  const only = exec(root, ["detect", "--target", "opencode"]);
+  assert.deepEqual(only.files.map((f) => f.tool), ["opencode"]);
+  exec(root, ["apply"]);
+  const oc = json(root, "opencode.json");
+  assert.deepEqual(oc.mcp, {});
+  assert.equal(oc.permissions.length, 6);
+  assert.deepEqual(oc.permissions[5], { action: "shell", resource: "git push *", effect: "allow" }, "la regla de la persona queda después");
+  assert.equal(exec(root, ["apply"]).files[0].result, "igual");
+
+  const v1 = project({ tools: ["opencode"] });
+  write(v1, "opencode.json", JSON.stringify({ permission: { bash: "ask" } }));
+  const before = read(v1, "opencode.json");
+  const d = exec(v1, ["apply"]);
+  assert.equal(read(v1, "opencode.json"), before);
+  assert.equal(d.files[0].result, "omitido");
+  assert.ok(d.files[0].notes.some((n) => n.includes("V1")));
+});
+
+test("no sobrescribe una elección previa de la persona", () => {
+  const root = project({ tools: ["claude", "cursor"] });
+  write(root, ".claude/settings.local.json", JSON.stringify({ sandbox: { enabled: false } }));
+  write(root, ".cursor/sandbox.json", JSON.stringify({ type: "insecure_none" }));
+  exec(root, ["apply"]);
+  assert.equal(json(root, ".claude/settings.local.json").sandbox.enabled, false);
+  sameHosts(json(root, ".claude/settings.local.json").sandbox.network.allowedDomains, GITHUB_HOSTS);
+  assert.equal(json(root, ".cursor/sandbox.json").type, "insecure_none");
+  sameHosts(json(root, ".cursor/sandbox.json").networkPolicy.allow, GITHUB_HOSTS);
+  const d = exec(root, ["detect"]);
+  assert.ok(d.files.find((f) => f.tool === "claude").notes.some((n) => n.includes("sandbox.enabled")));
+  assert.ok(d.files.find((f) => f.tool === "cursor").notes.some((n) => n.includes("type")));
+});
+
+test("un fichero versionado no se escribe", () => {
+  const root = project({ tools: ["cursor"], gitignore: null });
+  write(root, ".cursor/sandbox.json", '{"networkPolicy":{"allow":["x.com"]}}\n');
+  execFileSync("git", ["add", "-f", ".cursor/sandbox.json"], { cwd: root });
+  const before = read(root, ".cursor/sandbox.json");
+  const d = exec(root, ["apply"]);
+  assert.equal(read(root, ".cursor/sandbox.json"), before);
+  const f = d.files.find((x) => x.tool === "cursor");
+  assert.equal(f.result, "versionado");
+  assert.ok(f.notes.some((n) => n.includes("ya está versionado")));
+});
+
+test("codex con un fichero propio añade solo lo que falta", () => {
+  const root = project({ tools: ["codex"] });
+  write(
+    root,
+    ".codex/config.toml",
+    'model = "x"\n\n[features]\nother = true\n\n[permissions.github-net]\nextends = ":workspace"\n\n[permissions.github-net.network]\nenabled = true\n\n[permissions.github-net.network.domains]\n"github.com" = "allow"\n',
+  );
+  const d = exec(root, ["apply"]);
+  const toml = read(root, ".codex/config.toml");
+  assert.match(toml, /^default_permissions = "github-net"/m);
+  assert.match(toml, /model = "x"/);
+  assert.match(toml, /\[features\]\nnetwork_proxy = true\nother = true/);
+  assert.equal(toml.split("[permissions.github-net]").length, 2, "no duplica el perfil");
+  sameHosts(tomlHosts(toml), GITHUB_HOSTS);
+  assert.equal(d.files[0].result, "cambiado");
+
+  const other = project({ tools: ["codex"] });
+  write(other, ".codex/config.toml", 'default_permissions = "otro"\n');
+  const o = exec(other, ["apply"]);
+  assert.equal(read(other, ".codex/config.toml").match(/default_permissions = "(\w[\w-]*)"/)[1], "otro");
+  assert.ok(o.files[0].notes.some((n) => n.includes("default_permissions")));
 });
 
 function failingFs(failOn) {

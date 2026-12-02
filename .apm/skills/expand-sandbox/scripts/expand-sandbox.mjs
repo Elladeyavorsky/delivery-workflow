@@ -54,7 +54,7 @@ export const USAGE = [
   "  detect    Qué escribiría apply (JSON). No escribe nada. diagnose es un alias.",
   "  apply     Fusiona el cambio mínimo. Se lanza en la terminal si toca .claude/settings.local.json. allow es un alias.",
   "Opciones: --domain HOST  --unix-socket RUTA  --origin-https  --error TEXTO",
-  "          --target claude|cursor|codex  --root RUTA",
+  "          --target claude|cursor|codex|opencode  --root RUTA",
 ].join("\n");
 
 export function expandToolsPresent(root) {
@@ -229,20 +229,20 @@ function selectTools(root, target) {
   const present = expandToolsPresent(root);
   if (!present.length) {
     throw new SetupSandboxError(
-      "No hay carpetas de agentes de Claude Code (.claude/agents, .claude/skills), Cursor (.cursor/agents) ni Codex (.codex/agents). Ejecuta apm install antes.",
+      "No hay local de Claude Code (.claude/agents o .claude/skills), Cursor (.cursor/agents), Codex (.codex/agents o .codex) ni opencode (.opencode/agents u opencode.json). Ejecuta apm install antes.",
       3,
     );
   }
   if (!target) return present;
-  if (target === "claude" || target === "cursor") {
-    if (!present.includes(target)) throw new SetupSandboxError(`No hay carpeta de agentes de ${TOOLS[target].name} en este proyecto. ¿Has ejecutado apm install?`, 3);
+  if (target === "claude" || target === "cursor" || target === "opencode") {
+    if (!present.includes(target)) throw new SetupSandboxError(`No hay local de ${TOOLS[target]?.name ?? "opencode"} en este proyecto. ¿Has ejecutado apm install?`, 3);
     return [target];
   }
   if (target === "codex") {
-    if (!present.includes("codex")) throw new SetupSandboxError("No hay carpeta de agentes de Codex en este proyecto. ¿Has ejecutado apm install?", 3);
+    if (!present.includes("codex")) throw new SetupSandboxError("No hay local de Codex en este proyecto. ¿Has ejecutado apm install?", 3);
     return ["codex"];
   }
-  throw new SetupSandboxError(`Herramienta desconocida: «${target}». Vale claude, cursor o codex.`, 2);
+  throw new SetupSandboxError(`Herramienta desconocida: «${target}». Vale claude, cursor, codex u opencode.`, 2);
 }
 
 function plansFor(root, tools, change) {
@@ -314,7 +314,10 @@ export function detectReport({ root, tools, opts, changes, origin }) {
   const files = publicFiles(plans);
   const notes = [];
   if (changes.some((c) => c.kind === "unix-socket") && !tools.includes("claude")) {
-    notes.push("El socket Unix solo se escribe en Claude Code: no hay carpeta de agentes de Claude.");
+    notes.push("El socket Unix solo se escribe en Claude Code: no hay local de Claude.");
+  }
+  if (tools.includes("opencode")) {
+    notes.push("opencode no tiene sandbox de dominios ni de sockets: no se escribe nada para opencode. Si un comando shell falla por una regla de permiso, revisa permissions en opencode.json.");
   }
   if (changes.some((c) => c.kind === "origin-https") && !origin.ssh) {
     notes.push("origin ya es HTTPS: no se cambia.");

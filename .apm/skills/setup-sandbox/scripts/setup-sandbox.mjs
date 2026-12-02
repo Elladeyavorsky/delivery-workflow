@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deja en el proyecto la allowlist mínima de red para Claude Code, Cursor y Codex.
+// Deja en el proyecto el sandbox preestablecido de Claude Code, Cursor, Codex y opencode.
 // Solo escribe dentro del proyecto. No lee configs globales ni cambia origin.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -16,32 +16,40 @@ export class SetupSandboxError extends Error {
 export const GITHUB_DOMAINS = ["api.github.com", "github.com"];
 
 export const CODEX_FILE = ".codex/config.toml";
-export const CODEX_SKELETON = [
-  'default_permissions = "github-net"',
-  "",
-  "[features]",
-  "network_proxy = true",
-  "",
-  "[permissions.github-net]",
-  'extends = ":workspace"',
-  "",
-  "[permissions.github-net.network]",
-  "enabled = true",
-  "",
-  "[permissions.github-net.network.domains]",
-].join("\n");
+export const CODEX_PROFILE = "github-net";
+export const OPENCODE_FILE = "opencode.json";
 
 export const TOOLS = {
   claude: { name: "Claude Code", file: ".claude/settings.local.json", marks: [".claude/agents", ".claude/skills"] },
   cursor: { name: "Cursor", file: ".cursor/sandbox.json", marks: [".cursor/agents"] },
   codex: { name: "Codex", file: CODEX_FILE, marks: [".codex/agents", ".codex"] },
+  opencode: { name: "opencode", file: OPENCODE_FILE, marks: [".opencode/agents", OPENCODE_FILE] },
 };
+
+// opencode no tiene sandbox de sistema: solo permisos. Formato V2 (`permissions`).
+// Gana la última regla que coincide, por eso el preset va delante de las reglas de la persona.
+export const OPENCODE_RULES = [
+  { action: "shell", resource: "*", effect: "ask" },
+  { action: "shell", resource: "git status *", effect: "allow" },
+  { action: "shell", resource: "git diff *", effect: "allow" },
+  { action: "shell", resource: "rm *", effect: "deny" },
+  { action: "shell", resource: "git push *", effect: "deny" },
+];
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const toText = (data) => `${JSON.stringify(data, null, 2)}\n`;
 
-export function mergeInto(existing, wanted, path = "") {
+// Preset de cada herramienta: activa su sandbox en el fichero local y fija la allowlist de red.
+export function presetFor(tool, domains) {
+  if (tool === "claude") return { sandbox: { enabled: true, network: { allowedDomains: [...domains] } } };
+  if (tool === "cursor") return { type: "workspace_readwrite", networkPolicy: { default: "deny", allow: [...domains] } };
+  throw new SetupSandboxError(`Sin preset JSON para «${tool}».`, 2);
+}
+
+// Listas: unión sin duplicar. Objetos: recursivo. Escalares: se fijan solo si la clave no existe;
+// si ya tiene otro valor es una elección de la persona: no se toca y queda en notes.
+export function mergeInto(existing, wanted, path = "", notes = []) {
   const out = { ...existing };
   for (const [key, value] of Object.entries(wanted)) {
     const here = path ? `${path}.${key}` : key;
@@ -53,22 +61,35 @@ export function mergeInto(existing, wanted, path = "") {
       out[key] = list;
     } else if (isObject(value)) {
       if (current !== undefined && !isObject(current)) throw new SetupSandboxError(`«${here}» no es un objeto: no se toca.`, 3);
-      out[key] = mergeInto(current ?? {}, value, here);
-    } else {
+      out[key] = mergeInto(current ?? {}, value, here, notes);
+    } else if (current === undefined) {
       out[key] = value;
+    } else if (!sameJson(current, value)) {
+      notes.push(`«${here}» ya tiene ${JSON.stringify(current)}: no se toca (el preset quería ${JSON.stringify(value)}).`);
     }
   }
   return out;
 }
 
 export function mergeCursor(existing, wanted) {
-  const data = mergeInto(existing, wanted ?? { networkPolicy: { allow: [] } });
-  return { data, notes: [] };
+  const notes = [];
+  const data = mergeInto(existing, wanted ?? { networkPolicy: { allow: [] } }, "", notes);
+  return { data, notes };
 }
 
 export function mergeClaude(existing, wanted) {
-  const data = mergeInto(existing, wanted);
-  return { data, notes: [] };
+  const notes = [];
+  const data = mergeInto(existing, wanted, "", notes);
+  return { data, notes };
+}
+
+// opencode: las reglas del preset que falten van delante del array; las de la persona siguen detrás.
+export function mergeOpencode(existing) {
+  const current = existing.permissions;
+  if (current !== undefined && !Array.isArray(current)) throw new SetupSandboxError("«permissions» de opencode.json no es una lista: no se toca.", 3);
+  const list = current ?? [];
+  const missing = OPENCODE_RULES.filter((rule) => !list.some((x) => sameJson(x, rule)));
+  return { data: { ...existing, permissions: [...missing, ...list] }, notes: [] };
 }
 
 export function lineDiff(before, after, label) {
@@ -194,87 +215,84 @@ function assertToml(text, file) {
   }
 }
 
-export function mergeCodexDomains(text, domains) {
+// TOML: solo se tocan las piezas del perfil que faltan. Lo demás del fichero queda igual.
+const isTableHeader = (line) => /^\s*\[/.test(line);
+
+function sectionRange(lines, header) {
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start === -1) return null;
+  let end = start + 1;
+  while (end < lines.length && !isTableHeader(lines[end])) end++;
+  return { start, end };
+}
+
+// Claves de nivel superior: antes de la primera tabla. Si no están, van al principio del fichero.
+function topRange(lines) {
+  const firstTable = lines.findIndex(isTableHeader);
+  return { start: 0, end: firstTable === -1 ? lines.length : firstTable };
+}
+
+function appendBlock(lines, block) {
+  if (lines.length && lines[lines.length - 1].trim() !== "") lines.push("");
+  lines.push(...block);
+}
+
+function findKey(lines, range, key) {
+  for (let i = range.start; i < range.end; i++) {
+    const m = new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*(#.*)?$`).exec(lines[i]);
+    if (m) return { index: i, raw: m[1] };
+  }
+  return null;
+}
+
+function ensureKey(lines, notes, { table, key, value, label }) {
+  const range = table === null ? topRange(lines) : sectionRange(lines, table);
+  if (!range) {
+    appendBlock(lines, [table, `${key} = ${value}`]);
+    return;
+  }
+  const found = findKey(lines, range, key);
+  if (!found) {
+    lines.splice(table === null ? 0 : range.start + 1, 0, `${key} = ${value}`);
+    return;
+  }
+  if (found.raw !== value) notes.push(`${label} ya tiene ${found.raw}: no se toca (el preset quería ${value}).`);
+}
+
+function ensureDomains(lines, notes, domains) {
+  const header = `[permissions.${CODEX_PROFILE}.network.domains]`;
+  if (!sectionRange(lines, header)) appendBlock(lines, [header]);
+  for (const domain of domains) {
+    const range = sectionRange(lines, header);
+    let current = null;
+    for (let i = range.start + 1; i < range.end; i++) {
+      const m = /^\s*"([^"]+)"\s*=\s*"(\w+)"\s*$/.exec(lines[i]);
+      if (m && m[1] === domain) current = m[2];
+    }
+    if (current === "allow") continue;
+    if (current) {
+      notes.push(`«${domain}» ya está en ${header} como «${current}»: no se toca.`);
+      continue;
+    }
+    let at = range.end;
+    while (at > range.start + 1 && lines[at - 1].trim() === "") at--;
+    lines.splice(at, 0, `"${domain}" = "allow"`);
+  }
+}
+
+export function mergeCodexPreset(text, domains) {
   assertToml(text, CODEX_FILE);
-  let current = text ?? `${CODEX_SKELETON}\n`;
-  const blockHeader = "[permissions.github-net.network.domains]";
-  const lines = String(current).replace(/\r/g, "").split("\n");
-  let idx = lines.findIndex((l) => l.trim() === blockHeader);
-  if (idx === -1) {
-    if (lines.length && lines[lines.length - 1] !== "") lines.push("");
-    lines.push(blockHeader);
-    idx = lines.length - 1;
-  }
-  const existing = new Set();
-  for (let i = idx + 1; i < lines.length; i++) {
-    if (/^\s*\[/.test(lines[i])) break;
-    const m = /^\s*"([^"]+)"\s*=\s*"allow"\s*$/.exec(lines[i]);
-    if (m) existing.add(m[1]);
-  }
-  const missing = domains.filter((d) => !existing.has(d));
-  if (!missing.length) return { text: text === null ? `${lines.join("\n").replace(/\n*$/, "")}\n` : text, added: text === null };
-  let insertAt = idx + 1;
-  while (insertAt < lines.length && !/^\s*\[/.test(lines[insertAt])) insertAt++;
-  for (const domain of missing) {
-    lines.splice(insertAt, 0, `"${domain}" = "allow"`);
-    insertAt++;
-  }
-  return { text: `${lines.join("\n").replace(/\n*$/, "")}\n`, added: true };
+  const notes = [];
+  const lines = text === null ? [] : String(text).replace(/\r/g, "").split("\n");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const profile = `[permissions.${CODEX_PROFILE}]`;
+  ensureKey(lines, notes, { table: null, key: "default_permissions", value: `"${CODEX_PROFILE}"`, label: "default_permissions" });
+  ensureKey(lines, notes, { table: "[features]", key: "network_proxy", value: "true", label: "features.network_proxy" });
+  ensureKey(lines, notes, { table: profile, key: "extends", value: '":workspace"', label: `${profile}.extends` });
+  ensureKey(lines, notes, { table: `${profile.slice(0, -1)}.network]`, key: "enabled", value: "true", label: `${profile}.network.enabled` });
+  ensureDomains(lines, notes, domains);
+  return { text: `${lines.join("\n").replace(/\n*$/, "")}\n`, notes };
 }
-
-function jsonPlan(tool, file, path, before, existing, merged) {
-  const exists = before !== null;
-  const unchanged = exists && sameJson(existing, merged.data);
-  const after = unchanged ? before : toText(merged.data);
-  const t = TOOLS[tool];
-  return {
-    tool,
-    name: t.name,
-    file,
-    path,
-    before,
-    exists,
-    result: unchanged ? "igual" : exists ? "cambiado" : "nuevo",
-    diff: unchanged ? "" : lineDiff(before, after, file),
-    after,
-    notes: [...(merged.notes ?? [])],
-  };
-}
-
-export function planFile(root, tool, opts) {
-  const domains = opts.domains;
-  const t = TOOLS[tool];
-  const path = join(root, t.file);
-  const before = readIfExists(path);
-  if (tool === "codex") {
-    const merged = mergeCodexDomains(before, domains);
-    const after = merged.added || before === null ? merged.text : before;
-    const unchanged = before !== null && after === before;
-    return {
-      tool,
-      name: t.name,
-      file: t.file,
-      path,
-      before,
-      exists: before !== null,
-      result: unchanged ? "igual" : before === null ? "nuevo" : "cambiado",
-      diff: unchanged ? "" : lineDiff(before, after, t.file),
-      after,
-      notes: [],
-    };
-  }
-  const existing = parseProjectJson(before, t.file);
-  const wanted = tool === "claude" ? { sandbox: { network: { allowedDomains: [...domains] } } } : { networkPolicy: { allow: [...domains] } };
-  const merged = tool === "claude" ? mergeClaude(existing, wanted) : mergeCursor(existing, wanted);
-  return jsonPlan(tool, t.file, path, before, existing, merged);
-}
-
-function git(root, args) {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 20000 });
-  return { status: r.status, stdout: (r.stdout ?? "").trim(), stderr: (r.stderr ?? "").trim(), error: r.error };
-}
-
-export const isGitRepo = (root) => git(root, ["rev-parse", "--is-inside-work-tree"]).stdout === "true";
 
 export function ignoreState(root, file) {
   const tracked = git(root, ["ls-files", "--error-unmatch", "--", file]).status === 0;
@@ -285,12 +303,75 @@ export function ignoreState(root, file) {
   return { file, ignored: true, byProject, source, tracked };
 }
 
+function planOf(tool, file, path, before, after, notes, forced) {
+  const exists = before !== null;
+  const unchanged = exists && before === after;
+  return {
+    tool,
+    name: TOOLS[tool].name,
+    file,
+    path,
+    before,
+    exists,
+    result: forced ?? (unchanged ? "igual" : exists ? "cambiado" : "nuevo"),
+    diff: unchanged || forced ? "" : lineDiff(before, after, file),
+    after: after ?? before,
+    notes,
+  };
+}
+
+function jsonPlan(tool, file, path, before, existing, merged) {
+  const exists = before !== null;
+  const unchanged = exists && sameJson(existing, merged.data);
+  const after = unchanged ? before : toText(merged.data);
+  return planOf(tool, file, path, before, after, [...(merged.notes ?? [])]);
+}
+
+export function planFile(root, tool, opts) {
+  const t = TOOLS[tool];
+  const path = join(root, t.file);
+  const before = readIfExists(path);
+  if (ignoreState(root, t.file).tracked) {
+    return planOf(
+      tool,
+      t.file,
+      path,
+      before,
+      before,
+      [`${t.file} ya está versionado en git: no se escribe. Si quieres que sea tuyo, «git rm --cached ${t.file}» y vuelve a lanzar detect.`],
+      "versionado",
+    );
+  }
+  if (tool === "codex") {
+    const merged = mergeCodexPreset(before, opts.domains);
+    return planOf(tool, t.file, path, before, merged.text, merged.notes);
+  }
+  if (tool === "opencode") {
+    const existing = parseProjectJson(before, t.file);
+    if ("permission" in existing) {
+      return planOf(tool, t.file, path, before, before, ["opencode.json usa el formato V1 (permission): no se escribe. Pásalo a permissions (V2) y vuelve a lanzar detect."], "omitido");
+    }
+    const merged = mergeOpencode(existing);
+    return jsonPlan(tool, t.file, path, before, existing, merged);
+  }
+  const existing = parseProjectJson(before, t.file);
+  const merged = tool === "claude" ? mergeClaude(existing, presetFor("claude", opts.domains)) : mergeCursor(existing, presetFor("cursor", opts.domains));
+  return jsonPlan(tool, t.file, path, before, existing, merged);
+}
+
+function git(root, args) {
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 20000 });
+  return { status: r.status, stdout: (r.stdout ?? "").trim(), stderr: (r.stderr ?? "").trim(), error: r.error };
+}
+
+export const isGitRepo = (root) => git(root, ["rev-parse", "--is-inside-work-tree"]).stdout === "true";
+
 export const GITIGNORE_HEADER = "# setup-sandbox: configuración personal del sandbox, no se versiona";
 
 export function gitignorePlan(root, files) {
   if (!isGitRepo(root)) return { git: false, files: [], missing: [], diff: "", notes: ["No es un repositorio git: no hay nada que ignorar."] };
   const states = files.map((f) => ignoreState(root, f));
-  const missing = states.filter((s) => !s.byProject).map((s) => s.file);
+  const missing = states.filter((s) => !s.byProject && !s.tracked).map((s) => s.file);
   const notes = [];
   for (const s of states) {
     if (s.tracked) notes.push(`${s.file} ya está versionado: .gitignore no lo saca de git. Si no quieres compartirlo, «git rm --cached ${s.file}».`);
@@ -423,7 +504,7 @@ function publicFiles(plans) {
 
 export function detectReport({ root, tools, opts, env = process.env }) {
   const domains = allowlistDomains(root, env);
-  const files = publicFiles(tools.map((tool) => planFile(root, tool, { domains })));
+  const plans = tools.map((tool) => planFile(root, tool, { domains }));
   const gi = gitignorePlan(
     root,
     tools.map((t) => TOOLS[t].file),
@@ -431,7 +512,7 @@ export function detectReport({ root, tools, opts, env = process.env }) {
   const { after: _after, ...gitignore } = gi;
   return {
     root,
-    files,
+    files: publicFiles(plans),
     applyCommand: applyCommand(root, opts),
     gitignore,
     origin: originState(root),
@@ -445,7 +526,7 @@ export function applyAll({ root, tools, opts, env = process.env, fsOps = REAL_FS
     root,
     tools.map((t) => TOOLS[t].file),
   );
-  const writes = plans.filter((p) => p.result !== "igual").map((p) => ({ file: p.file, path: p.path, before: p.before, after: p.after }));
+  const writes = plans.filter((p) => p.result === "nuevo" || p.result === "cambiado").map((p) => ({ file: p.file, path: p.path, before: p.before, after: p.after }));
   if (opts.gitignore && gi.missing.length) writes.push({ file: ".gitignore", path: join(root, ".gitignore"), before: readIfExists(join(root, ".gitignore")), after: gi.after });
   writeAll(root, writes, fsOps);
   const files = plans.map(({ after, diff, before, path, ...rest }) => rest);
@@ -464,8 +545,8 @@ export function applyAll({ root, tools, opts, env = process.env, fsOps = REAL_FS
 export const USAGE = [
   "Uso: setup-sandbox.mjs <detect|apply> [opciones]",
   "  detect    Qué escribiría apply (diff por fichero) y .gitignore (JSON). No escribe nada.",
-  "  apply     Escribe la allowlist de red en las herramientas presentes. Se lanza en la terminal si Claude Code protege .claude/settings.local.json.",
-  "Opciones: --gitignore  --target claude|cursor|codex  --root RUTA",
+  "  apply     Escribe el sandbox preestablecido en las herramientas presentes. Se lanza en la terminal si Claude Code protege .claude/settings.local.json.",
+  "Opciones: --gitignore  --target claude|cursor|codex|opencode  --root RUTA",
 ].join("\n");
 
 export function parseArgs(argv) {
@@ -479,7 +560,7 @@ export function parseArgs(argv) {
     if (a === "--gitignore") opts.gitignore = true;
     else if (a === "--target") {
       const v = value(++i, a);
-      if (!TOOLS[v]) throw new SetupSandboxError(`Herramienta desconocida: «${v}». Vale claude, cursor o codex.`, 2);
+      if (!TOOLS[v]) throw new SetupSandboxError(`Herramienta desconocida: «${v}». Vale claude, cursor, codex u opencode.`, 2);
       opts.target = v;
     } else if (a === "--root") opts.root = value(++i, a);
     else throw new SetupSandboxError(`Argumento desconocido: ${a}\n${USAGE}`, 2);
@@ -501,11 +582,11 @@ export function run(argv, env = process.env) {
   const tools = opts.target ? [opts.target] : present;
   if (!tools.length) {
     throw new SetupSandboxError(
-      "No hay carpetas de agentes de Claude Code (.claude/agents, .claude/skills), Cursor (.cursor/agents) ni Codex (.codex/agents o .codex). Ejecuta apm install antes.",
+      "No hay local de Claude Code (.claude/agents o .claude/skills), Cursor (.cursor/agents), Codex (.codex/agents o .codex) ni opencode (.opencode/agents u opencode.json). Ejecuta apm install antes.",
       3,
     );
   }
-  if (opts.target && !present.includes(opts.target)) throw new SetupSandboxError(`No hay carpeta de agentes de ${TOOLS[opts.target].name} en este proyecto. ¿Has ejecutado apm install?`, 3);
+  if (opts.target && !present.includes(opts.target)) throw new SetupSandboxError(`No hay local de ${TOOLS[opts.target].name} en este proyecto. ¿Has ejecutado apm install?`, 3);
   const args = { root, tools, opts, env };
   return JSON.stringify(opts.command === "detect" ? detectReport(args) : applyAll(args), null, 2);
 }
