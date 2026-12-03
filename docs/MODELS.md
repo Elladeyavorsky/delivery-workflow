@@ -56,14 +56,6 @@ La lista de países con decisión no se copia aquí: la mantiene la Comisión y 
 
 Cuando el proveedor es nuevo o cambia, la skill busca ella misma dónde procesa los datos, lo cruza con la regla leída en EUR-Lex y propone la base con su fuente. La persona solo confirma. Si la skill no encuentra la fuente, no declara base y no se aplican modelos de ese proveedor.
 
-### Lo que EUR-Lex no resuelve
-
-- Solo tiene derecho de la UE: no dice dónde procesa un proveedor ni si una empresa de EE. UU. está en la lista del Marco. Eso sale de la documentación del proveedor y de [dataprivacyframework.gov/list](https://www.dataprivacyframework.gov/list).
-- El script no verifica la base: la propone la skill con su fuente y la confirma la persona.
-- Es orientativo y no certifica cumplimiento. El rol en el tratamiento y la evaluación de impacto los decide la persona responsable ([DATA-PROTECTION.md](DATA-PROTECTION.md)).
-- Necesita Node 24 o superior. Sin el MCP, la skill dice que no pudo leer la regla y no propone base.
-- opencode aplica su propia regla de región: por defecto solo la UE y EE. UU., y exige elegir «Global» para modelos alojados fuera. Puede rechazar un modelo que la ley permite. Si eso corta un agente, el mensaje de opencode es el que manda.
-
 ## El modelo del orquestador
 
 El orquestador no es un agente con fichero propio: es la sesión donde llamas a `/delivery-workflow`, y usa el modelo que elijas en el chat. `/configure-models` no lo puede fijar. Elige un modelo rápido para esa sesión:
