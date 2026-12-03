@@ -41,7 +41,7 @@ Carpeta: opencode, Cursor y Codex `.agents/skills/layered-architecture-guideline
 8. Las dependencias concretas se crean solo en la raíz de composición (**R-FLU-08 (INV)**).
 9. El protocolo se queda en la presentación (**R-PRE-05 (INV)**). El dominio no lo conoce (**R-ERR-10 (INV)**).
 10. Todo fallo de negocio es un error de dominio del catálogo, con categoría y código estables (**R-ERR-01 (INV)**). La infraestructura traduce los fallos del almacén a esos mismos códigos y el resto sale como error técnico (**R-INF-03 (INV)**). El proyecto declara una única forma de entregarlos; si no hay nada, la natural del lenguaje (**R-ERR-05 (INV)**).
-11. Mínimos de seguridad en toda la arquitectura: toda traducción conserva la causa (**R-ERR-03 (INV)**); nada interno llega al cliente (**R-ERR-12 (INV)**); ni los detalles de un error ni los logs llevan secretos (**R-ERR-04 (INV)**, **R-ERR-16 (INV)**); ningún fallo se silencia (**R-ERR-09 (INV)**). El resto del manejo de errores fuera del dominio lo decide el proyecto.
+11. Mínimos de seguridad en toda la arquitectura: toda traducción conserva la causa (**R-ERR-03 (INV)**); nada interno llega al cliente (**R-ERR-12 (INV)**); ni los detalles de un error ni los logs llevan secretos (**R-ERR-04 (INV)**, **R-ERR-16 (INV)**); ningún fallo se silencia (**R-ERR-09 (INV)**). El resto lo decide el proyecto.
 12. Shared no tiene negocio (**R-SHR-02 (INV)**) ni importa de otras capas (**R-SHR-01 (INV)**).
 
 ### Capas y dónde va cada cosa
@@ -66,7 +66,7 @@ La raíz crea y conecta; no es una capa.
 | Platform | No | Sí, puertos | No | No | Sí | — |
 | Raíz de composición | Sí | Sí | Sí | Sí | Sí | Sí |
 
-¿En qué capa va esto? La primera afirmativa decide. El mapa da la ruta.
+¿En qué capa va esto? La primera afirmativa decide.
 
 1. Recibe el exterior o produce la salida del cliente → Presentación
 2. Habla con algo externo para leer o escribir → Infraestructura

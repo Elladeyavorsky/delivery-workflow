@@ -54,6 +54,65 @@ test("OpenCode event.data produce GENERATION con session/agent/model/tokens/cost
   assert.equal(mapped.endTimeUnixNano, "2000000000");
 });
 
+test("mapOpenCodeEvent no envía tokens ni coste en eventos de uso", () => {
+  for (const type of ["session.usage.updated", "session.usage.recorded"]) {
+    const mapped = mapOpenCodeEvent({
+      type,
+      created: 2000,
+      data: {
+        sessionID: "s",
+        tokens: { input: 11, output: 7, reasoning: 3, cache: { read: 5, write: 2 } },
+        cost: 0.0123,
+      },
+    });
+
+    assert.equal(mapped.inputTokens, null);
+    assert.equal(mapped.outputTokens, null);
+    assert.equal(mapped.reasoningTokens, null);
+    assert.equal(mapped.cacheReadTokens, null);
+    assert.equal(mapped.cacheWriteTokens, null);
+    assert.equal(mapped.cost, null);
+    assert.deepEqual(mapped.metadata, {
+      cumulativeUsage: { input: 11, output: 7, reasoning: 3, cacheRead: 5, cacheWrite: 2, cost: 0.0123 },
+    });
+    assert.equal(mapped.observationType, "event");
+  }
+});
+
+test("buildOtlpExport no genera usage desde eventos de uso", () => {
+  const mapped = mapOpenCodeEvent({
+    type: "session.usage.updated",
+    created: 2000,
+    data: {
+      sessionID: "s",
+      tokens: { input: 11, output: 7, reasoning: 3, cache: { read: 5, write: 2 } },
+      cost: 0.0123,
+    },
+  });
+  const body = buildOtlpExport(mapped, {});
+  const span = body.resourceSpans[0].scopeSpans[0].spans[0];
+  const attrs = attrsOf(span);
+
+  for (const key of [
+    "langfuse.observation.usage_details",
+    "langfuse.observation.cost_details",
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.cost",
+  ]) {
+    assert.ok(!span.attributes.some((a) => a.key === key), `${key} no debe emitirse`);
+    assert.equal(attrs[key], undefined);
+  }
+  assert.deepEqual(JSON.parse(attrs["langfuse.observation.metadata.cumulativeUsage"]), {
+    input: 11,
+    output: 7,
+    reasoning: 3,
+    cacheRead: 5,
+    cacheWrite: 2,
+    cost: 0.0123,
+  });
+});
+
 test("buildOtlpExport emite span completo Langfuse v4 sin raw", () => {
   const body = buildOtlpExport(
     {

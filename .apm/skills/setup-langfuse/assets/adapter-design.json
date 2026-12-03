@@ -203,7 +203,8 @@
       "limits": [
         "árbol por parentID, no SubagentStart/Stop",
         "API V2 Plugin.define; no asumir plugin V1",
-        "sin allowlist sandbox de proyecto"
+        "sin allowlist sandbox de proyecto",
+        "session.step.ended es la única fuente de tokens y coste; session.usage.updated/recorded dejan los campos planos en null y solo guardan el uso acumulado en metadata.cumulativeUsage (informativo, sin usage_details ni cost_details)"
       ]
     }
   },
