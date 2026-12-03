@@ -535,6 +535,8 @@ test("plantillas y SKILL anclan cinco bloques en AGENTS y contrato anti-redundan
   assert.match(skill, /no pegues el README|no pegar párrafos del README/);
   assert.match(agentsTpl, /No reescribir Objetivo/);
   assert.match(constitutionTpl, /no pegar párrafos del README/);
+  assert.match(constitutionTpl, /no citan issues ni pull requests/);
+  assert.match(skill, /no citan issues ni pull requests/);
   assert.match(skill, /README\.md`.*requisitos/);
   assert.match(skill, /ARCHITECTURE\.md`.*fronteras/);
   assert.match(agentsTpl, /fronteras/);

@@ -32,8 +32,8 @@ skills:
 4. **Contexto:** `README.md`, `CONTRIBUTING.md` y `GLOSSARY.md` si existen, y el código vecino de lo que cambia.
 5. **Comprobación**, en este orden:
    1. **Responde a la issue.** Hace lo que piden la issue y, si las tiene, su spec, su plan y sus tasks. Lo que falta o hace otra cosa es un problema. Una pull request sin issue enlazada es un problema.
-   2. **Calidad del código.** Bugs, código poco claro, duplicación, código muerto, lógica nueva sin tests y secretos.
-   3. **Coherencia con el proyecto.** Patrones, nombres y estructura de la documentación y del código vecino.
+   2. **Calidad del código.** Bugs, código poco claro, duplicación, código muerto, lógica nueva sin tests y secretos. En comentarios de código, números o URLs de issues o pull requests del forge (no en mensajes de commit ni en plantillas de forge fuera del árbol del producto).
+   3. **Coherencia con el proyecto.** Patrones, nombres y estructura de la documentación y del código vecino. En `README.md`, `docs/` y `AGENTS.md`, referencias al forge del mismo tipo.
 6. **Formateo:** Responde con:
    - **Problemas**, primero los que hay que arreglar y después, como máximo, 3 opcionales. Cada uno con: título; qué puede pasarle a quien usa el código, en una frase; cómo se arregla, en una frase; importancia (`Hay que arreglar` u `Opcional`); qué falla; un ejemplo con los pasos; qué hace hoy y qué debería hacer; ficheros afectados y `fichero:línea` del commit; por qué ocurre; el arreglo, con código corto si ayuda; y qué no has podido comprobar.
    - **Ficheros leídos** y **ficheros sin revisar**, con su motivo. Sin ninguno sin revisar, dilo.

@@ -480,8 +480,15 @@ check "release-version falla sin X.Y.Z" bash -c "! bash '$release' 2>/dev/null"
 check "say-it-straight existe" test -f "${skills}/say-it-straight/SKILL.md"
 check "say-it-straight declara su name" grep -q "^name: say-it-straight" "${skills}/say-it-straight/SKILL.md"
 check "say-it-straight deja los commits en inglés fuera de alcance" grep -q "commit-changes" "${skills}/say-it-straight/SKILL.md"
+check "say-it-straight prohíbe rastros del forge en docs" grep -q "Sin rastros del forge en el producto" "${skills}/say-it-straight/SKILL.md"
 for agent in concept-developer concept-tester code-tester; do
   check "${agent} precarga say-it-straight" grep -q -- "- say-it-straight" "${package}/.apm/agents/${agent}.agent.md"
+done
+check "concept-developer no cita el forge en docs" grep -q "no citas issues ni pull requests" "${package}/.apm/agents/concept-developer.agent.md"
+check "code-developer no cita el forge en comentarios" grep -q "no cites issues, pull requests" "${package}/.apm/agents/code-developer.agent.md"
+check "concept-tester detecta citas del forge en docs" grep -q "cita del forge" "${package}/.apm/agents/concept-tester.agent.md"
+for agent in pr-reviewer pr-second-reviewer; do
+  check "${agent} rechaza el forge en docs y comentarios" grep -q "referencias al forge" "${package}/.apm/agents/${agent}.agent.md"
 done
 
 # docker-best-practices: check-docker.sh avisa de lo que no tiene versión fija.
