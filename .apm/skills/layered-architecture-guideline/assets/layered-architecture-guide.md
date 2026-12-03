@@ -175,7 +175,7 @@ Las capas son roles, no nombres de carpeta. Cada archivo, una sola capa.
 
 ### 3.1 Mapa de capas
 
-Vive en `docs/ARCHITECTURE.md` (plantilla: `assets/ARCHITECTURE.template.md`): glob de cada rol; módulo y API pública; rutas del framework; convenciones; variante, organización, política de errores (R-ERR-05), estilo de casos de uso (R-PAR-08); vocabulario de operaciones y verbo de lectura (R-EST-10); herramienta y comando de fronteras.
+Vive en `docs/ARCHITECTURE.md` (plantilla: `assets/ARCHITECTURE.template.md`): glob de cada rol; módulo y API pública; rutas del framework; convenciones; variante, organización, política de errores (R-ERR-05), estilo de casos de uso (R-PAR-08); verbo de lectura (R-EST-10); herramienta y comando de fronteras. Son decisiones estables: el fichero se escribe al crearlo y después solo cambia cuando una tarea cambia una de ellas.
 
 ### 3.2 Inferir el mapa cuando no existe
 
@@ -196,7 +196,7 @@ Patrón conceptual fijo; forma escrita la del proyecto. Controlador `OrderContro
 - **R-EST-07 (INV)** — Cada archivo nuevo DEBE colocarse en la ubicación que el mapa de capas asigna a su capa. Si su capa no tiene ubicación en el mapa, se propone una (sección 3.2) antes de crearlo.
 - **R-EST-08 (INV)** — Cuando el framework imponga la ubicación o la forma de un archivo (rutas basadas en ficheros, pantallas, migraciones, configuración), esa imposición prevalece. El archivo se clasifica por su rol y DEBE mantenerse delgado: delega en la capa que corresponda en lugar de contener lógica de otras capas.
 - **R-EST-09 (DEF)** — Cada operación que define el proyecto (caso de uso, método de entidad, de repositorio o de puerto, operación de presentación y función de un cliente de API) DEBE nombrarse con un verbo del negocio y su objeto (`placeOrder`, `cancelOrder`). NO DEBE nombrarse con un verbo sin objeto de negocio (`update`, `handle`, `process`), con un verbo del protocolo (`post`, `patch`, `put`) ni con `get`, `fetch`, `update` o `delete` cuando el negocio tiene un término propio (`cancelOrder`, no `deleteOrder`). `create` y `delete` con su objeto valen solo si son literalmente la operación del negocio (`createCountry` en un catálogo de la variante ligera). Quedan fuera los nombres que impone el framework (R-EST-08), los accesores de datos que impone el lenguaje y lo privado de un adaptador.
-- **R-EST-10 (DEF)** — El proyecto DEBERÍA declarar en `docs/ARCHITECTURE.md` el vocabulario de operaciones de cada módulo y un único verbo de lectura (si no declara ninguno, `find`). El agente DEBE buscar ahí el término antes de nombrar una operación; si falta, lo añade y, si el flujo es interactivo, lo confirma.
+- **R-EST-10 (DEF)** — El proyecto DEBERÍA declarar en `docs/ARCHITECTURE.md` un único verbo de lectura (si no declara ninguno, `find`). El agente DEBE tomar el término de una operación de las que ya existen en el código del módulo; si el término es nuevo, lo fija en el plan de la tarea y, si el flujo es interactivo, lo confirma. Los términos de cada operación NO DEBEN añadirse a `docs/ARCHITECTURE.md`.
 
 ---
 

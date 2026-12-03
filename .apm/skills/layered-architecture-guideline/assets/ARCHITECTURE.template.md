@@ -2,7 +2,9 @@
 
 Estas rutas son la única referencia válida para ubicar archivos. La plantilla se adapta al proyecto, nunca al revés.
 
-Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, añade las secciones que falten (salvo «Módulos» si el proyecto no los tiene); no sustituyas el fichero ni cambies las rutas que ya hay.
+Si el proyecto no tiene `docs/ARCHITECTURE.md`, copia este fichero y rellena cada `Por decidir`. Si ya lo tiene, no lo sustituyas ni cambies las rutas que ya hay.
+
+Este fichero recoge decisiones estables y transversales del proyecto. Se escribe al crearlo y después solo cambia la parte afectada cuando una tarea cambia una de estas decisiones. Los detalles de cada tarea (nombres de operaciones, ficheros que toca, pasos de implementación) van en el plan de su issue.
 
 ## Mapa de capas
 
@@ -47,13 +49,9 @@ Por decidir (clases o funciones fábrica). El estilo es único en todos los mód
 
 ## Vocabulario de operaciones
 
-Verbos del negocio con los que se nombran casos de uso, métodos, rutas y clientes de API (R-EST-09, R-EST-10). Antes de nombrar una operación, busca aquí su término; si no está, añádelo. Sin nombres genéricos de CRUD ni verbos del protocolo cuando el negocio tiene un término propio.
+Casos de uso, métodos, rutas y clientes de API se nombran con verbos del negocio, sin nombres genéricos de CRUD ni verbos del protocolo cuando el negocio tiene un término propio (R-EST-09). El término de cada operación se toma de las que ya existen en el código; uno nuevo se fija en el plan de su tarea, no aquí (R-EST-10).
 
 - Verbo de lectura: Por decidir (si no se decide, `find`)
-
-| Módulo | Operación | Qué significa en el negocio | Caso de uso y ruta |
-| --- | --- | --- | --- |
-| Por decidir | Por decidir | Por decidir | Por decidir |
 
 ## Errores de dominio
 
