@@ -93,6 +93,7 @@ Estos cambios las juntan en un paquete APM que se instala en cualquier proyecto 
 - **Sin aprobación humana.** Como en ChromaDB, el ciclo no espera a que nadie apruebe la spec.
 - **Cambios pedidos en simple mode.** Nuevo. Se piden en el chat, descritos en el mismo mensaje o como comentarios en la pull request. `reviews --simple` entrega los hilos sin resolver y lo general posterior a la última revisión, también de quien creó la pull request, sin contar los bots. El orquestador lanza `reviews N --simple --summary`, que cuenta esas notas y nombra las cuentas omitidas o con texto oculto, sin el texto ni la línea `Piden cambios:`: el texto lo lee solo `concept-developer`. Las correcciones van en la misma pull request de `staging`.
 - **Commit final.** Como en ChromaDB, un solo commit con los ficheros del ciclo al terminar, con el desglose y el pie de `commit-changes` (`Refs #N`).
+- **Sin rastros del forge en el producto.** `say-it-straight`, los agentes del ciclo y los revisores de PR piden no citar issues ni pull requests en `README.md`, `docs/`, `AGENTS.md` ni en comentarios de código; `setup-constitution` lo propone como principio del consumidor.
 
 ## Correcciones
 

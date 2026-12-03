@@ -10,6 +10,6 @@
 
 ## Principios
 
-<!-- Reglas comprobables en un PR, una por línea: calidad, seguridad, simplicidad, lo que el equipo ha acordado. -->
+<!-- Reglas comprobables en un PR, una por línea: calidad, seguridad, simplicidad, lo que el equipo ha acordado. Ejemplo: la documentación y los comentarios del código no citan issues ni pull requests. -->
 
 <!-- La sección `## Datos personales` sale de assets/datos-personales.md de data-protection-guideline. Si el proyecto no trata datos personales, no se escribe. -->

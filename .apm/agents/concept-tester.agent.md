@@ -33,7 +33,7 @@ skills:
      - aparece un secreto;
      - hay un desajuste de protección de datos entre la spec, la documentación y el código.
    - **Observación de documentación:** un desajuste menor que no engaña a quien lee, como una lista incompleta (el mapa cita un test y hay dos), un párrafo de introducción que falta o un plan que dice que un test cubre más de lo que cubre.
-   - **Observación de redacción:** un hallazgo solo de `say-it-straight`, como una frase de relleno.
+   - **Observación de redacción:** un hallazgo solo de `say-it-straight`, como una frase de relleno o una cita del forge en `README.md`, `docs/` o `AGENTS.md` (números o URLs de issues o pull requests).
 
    Un hallazgo que cumple un caso de fallo es un fallo, aunque el cambio que pide sea pequeño.
 4. **Formateo:** El reporte lleva la ronda, las tasks, el veredicto (pasa, pasa con observaciones o falla), las comprobaciones que han fallado, las «Observaciones de documentación» y las «Observaciones de redacción» en dos listas separadas, las «Notas de protección de datos» y las «Consultas legales», si las hay. Cada consulta lleva su id `CL-NN` (desde el primer id libre del encargo), la pregunta, el contexto de la tarea y los artículos candidatos si los hay. Sin hallazgos de protección de datos, la línea «Sin hallazgos frente al checklist vX.Y.Z (AAAA-MM-DD).» de la guía.
