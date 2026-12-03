@@ -4,7 +4,7 @@ Según el agente y su configuración, la primera vez que el flujo lanza `bash`, 
 
 ## opencode
 
-opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar, y el paquete no trae configuración de sandbox para opencode: úsalo solo en proyectos en los que confíes.
+opencode 1.19.6, con su configuración por defecto, ejecuta los comandos sin preguntar. El paquete no trae sandbox de sistema para opencode: `/setup-sandbox` añade reglas `shell` en `permissions` (V2): por defecto pide confirmación; permite lo habitual del flujo (`node`, `bash`, git local, `gh`, `npm`); pide confirmación aparte en `rm`, `git push`, `git reset --hard` y `git clean` (no están en allow). Gana la última regla que coincide: puedes añadir reglas al final de `opencode.json` para permitirlos sin preguntar. Úsalo solo en proyectos en los que confíes. Ver [SANDBOX.md](SANDBOX.md).
 
 ## Claude Code
 
