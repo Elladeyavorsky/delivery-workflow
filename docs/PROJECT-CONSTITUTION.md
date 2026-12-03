@@ -75,4 +75,4 @@ Si la escritura falla después de crear el temporal, al escribirlo o al renombra
 
 ## Después de la skill
 
-La skill no regenera ni completa un fichero que existe: para cambiarlo, edítalo a mano, porque al repetirla sale `conservado`. No hace commit ni ejecuta los comandos que escribe en `AGENTS.md`: revisa los ficheros y haz tú el commit.
+La skill no regenera ni completa un fichero que existe: para cambiarlo, edítalo a mano, porque al repetirla sale `conservado`. Los agentes del ciclo leen `docs/CONSTITUTION.md` y no la cambian al cerrar una tarea: solo la tocan si la issue lo pide. No hace commit ni ejecuta los comandos que escribe en `AGENTS.md`: revisa los ficheros y haz tú el commit.

@@ -9,7 +9,7 @@
 
 ### Diseño técnico
 
-<!-- Funciones a crear, firmas, tipos o cambios en los contratos que ya usa el proyecto. -->
+<!-- Funciones a crear, firmas, tipos o cambios en los contratos que ya usa el proyecto. Las operaciones nuevas, con los términos del negocio que ya usa el código. -->
 
 ### Estrategia de testing
 
