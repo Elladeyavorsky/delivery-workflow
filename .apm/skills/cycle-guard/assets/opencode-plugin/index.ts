@@ -2,7 +2,7 @@
 // Usa las mismas reglas que el hook de Claude, Cursor y Codex: importa `decide` de guard.mjs.
 // - Con un subagente (sesión hija) en marcha, rechaza las herramientas del orquestador; al segundo intento, interrumpe la sesión.
 // - Rechaza las esperas vacías y una issue distinta de la de la sesión.
-// - Al pasar el umbral de contexto, pide la compactación de la sesión del orquestador.
+// - Al pasar el umbral de contexto de la sesión (max(mínimo, primer paso + 50.000)), pide la compactación de la sesión del orquestador.
 // Un fallo interno deja pasar la llamada.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ type GuardCore = {
   decide: (norm: JsonRecord, state: JsonRecord, opts?: JsonRecord) => Decision;
   emptyState: () => JsonRecord;
   CONTEXT_LIMIT: number;
+  contextThreshold: (baseline: number | null, minimum?: number) => number;
   contextLimitFrom: (env: NodeJS.ProcessEnv) => number;
 };
 
@@ -128,10 +129,14 @@ export async function setup(ctx: PluginCtx = {}) {
             if (!parent && type === "session.step.ended") {
               const tokens = p.tokens as { input?: number; cache?: { read?: number; write?: number } } | undefined;
               const total = Number(tokens?.input ?? 0) + Number(tokens?.cache?.read ?? 0) + Number(tokens?.cache?.write ?? 0);
-              if (total > limit && !compacted.has(sessionID) && ctx.session?.compact) {
+              const state = stateFor(core!, sessionID);
+              const baseline = state.contextBaseline;
+              if (!(typeof baseline === "number" && baseline > 0) && total > 0) state.contextBaseline = total;
+              const threshold = core!.contextThreshold(state.contextBaseline as number | null, limit);
+              if (total > threshold && !compacted.has(sessionID) && ctx.session?.compact) {
                 compacted.add(sessionID);
                 await ctx.session.compact({ sessionID });
-              } else if (total <= limit) {
+              } else if (total <= threshold) {
                 compacted.delete(sessionID);
               }
             }
