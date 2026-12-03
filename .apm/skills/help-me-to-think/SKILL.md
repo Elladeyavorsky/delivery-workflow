@@ -18,7 +18,7 @@ description: "Elige la entrevista que afila la tarea antes de dejarla escrita y 
 
 ## 3. Flujo de Trabajo (Paso a Paso)
 
-1. **Recepción:** Lee la idea de la persona y mira si el cambio vive en este repositorio.
+1. **Recepción:** Lee la idea de la persona y decide por lo que dice si el cambio vive en este repositorio, sin leer el repositorio.
 2. **Validación:** Si el cambio vive en el repositorio, empieza por `interview-with-repo`. Si no depende del repositorio, empieza por `interview-free`. Si la primera deja decisiones que el repositorio no responde, sigue con la otra.
 3. **Procesamiento:** Haz las preguntas que necesites en tandas, cada una con su respuesta recomendada, y espera las respuestas antes de la tanda siguiente. Deja el resultado en el resumen, no en ficheros. Si hacen falta las dos, el orden es primero la skill `interview-with-repo` y después la skill `interview-free`.
 4. **Formateo:** Cuando las entrevistas necesarias hayan terminado, cierra con un solo resumen: el tipo, qué hay que hacer, qué queda fuera, cómo se sabría que está hecho y, si se nombraron, quién revisa. Ese resumen lo usa después el orquestador con la skill `manage-issue`, que crea la issue a partir de él.

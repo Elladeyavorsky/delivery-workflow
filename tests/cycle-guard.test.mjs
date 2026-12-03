@@ -156,6 +156,20 @@ test("rechaza otra issue en la misma sesión", () => {
   assert.equal(issueOf(pre({ tool_input: { command: "git status" } })), null);
 });
 
+test("una issue leída por un subagente no ata la sesión", () => {
+  const read = (n, extra = {}) => pre({ agent_id: "a1", tool_use_id: `r${n}`, tool_input: { command: `node ".agents/skills/issue-spec/scripts/issue-spec.mjs" read ${n}` }, ...extra });
+  const empty = decide(read(40), emptyState(), { now: NOW });
+  assert.equal(empty.decision, "allow");
+  assert.equal(empty.state.issue, null);
+  const bound = decide(pre({ tool_name: "Agent", tool_use_id: "b1", tool_input: { subagent_type: "code-developer", prompt: "Issue: 12\nHuella: abc123\nRonda: 1\nTask: TASK-02\n\nImplementa." } }), emptyState(), { now: NOW });
+  const other = decide(read(13), bound.state, { now: NOW });
+  assert.equal(other.decision, "allow");
+  assert.equal(other.state.issue, "12");
+  const launch = decide(pre({ tool_name: "Agent", tool_use_id: "b2", tool_input: { subagent_type: "repo-reader", prompt: "Idea: x" } }), emptyState(), { now: NOW });
+  assert.equal(launch.decision, "allow");
+  assert.equal(launch.state.issue, null);
+});
+
 test("rechaza por encima de 80000 tokens en Claude", () => {
   const dir = project();
   const transcript = join(dir, "t.jsonl");
@@ -425,7 +439,10 @@ test("el paquete no trae agentes manage", () => {
   assert.deepEqual(agents.filter((f) => f.startsWith("manage-")), []);
   const profiles = JSON.parse(readFileSync(join(root, ".apm/skills/configure-models/assets/agent-profiles.json"), "utf8"));
   assert.deepEqual(Object.keys(profiles.agents).filter((a) => a.startsWith("manage-")), []);
-  const orchestrator = readFileSync(join(root, ".apm/skills/delivery-workflow/SKILL.md"), "utf8");
+  const skillDir = join(root, ".apm/skills/delivery-workflow");
+  const orchestrator = [join(skillDir, "SKILL.md"), ...readdirSync(join(skillDir, "references")).map((f) => join(skillDir, "references", f))]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
   assert.doesNotMatch(orchestrator, /subagente `manage-/);
 });
 

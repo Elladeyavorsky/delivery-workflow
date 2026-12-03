@@ -1,12 +1,19 @@
 // Formato fijo del encargo (TASK-03 / Escenario 5): patrón en orquestador y agentes del ciclo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SKILL = join(root, ".apm/skills/delivery-workflow/SKILL.md");
+const SKILL_DIR = join(root, ".apm/skills/delivery-workflow");
+const SKILL = join(SKILL_DIR, "SKILL.md");
+const referencesDir = join(SKILL_DIR, "references");
+// La skill entera: SKILL.md y los ficheros de references/.
+const readSkill = () =>
+  [join(SKILL_DIR, "SKILL.md"), ...(existsSync(referencesDir) ? readdirSync(referencesDir).sort().map((f) => join(referencesDir, f)) : [])]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
 const AGENTS = join(root, ".apm/agents");
 
 const CYCLE_AGENTS = [
@@ -27,7 +34,7 @@ const PARSE_PATTERNS = [
 const BLOCK_KEYS = ["Issue:", "Huella:", "Ronda:", "Task:"];
 
 test("formato_fijo_issue_huella_ronda_task", () => {
-  const skill = readFileSync(SKILL, "utf8");
+  const skill = readSkill();
 
   assert.match(skill, /#### Formato del encargo/);
   for (const key of BLOCK_KEYS) {
@@ -56,7 +63,7 @@ test("formato_fijo_issue_huella_ronda_task", () => {
 });
 
 test("cierre_de_bloque_documentacion_sesion_nueva_y_checklist", () => {
-  const skill = readFileSync(SKILL, "utf8");
+  const skill = readSkill();
   const agent = readFileSync(join(AGENTS, "concept-developer.agent.md"), "utf8");
 
   assert.ok(

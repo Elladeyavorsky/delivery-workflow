@@ -134,6 +134,7 @@ El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lit
 - **Skill `say-it-straight`:** Prosa en español en issue, spec, PR y docs.
 - **Subagente `legal-advisor`:** Responde las consultas legales de protección de datos con `data-protection-guideline` y el MCP `eur-lex` y las publica en la issue.
 - **Subagentes del ciclo (`concept-developer`, `code-developer`, `code-tester`, `concept-tester`) y de revisión (`pr-reviewer`, `pr-second-reviewer`, `pr-judge`):** Lanzados solo por el orquestador.
+- **Subagente `repo-reader`:** El resumen del repositorio y de las issues que nombra la persona, para la entrevista. Nuevo al empezar la entrevista y continuado dentro de ella si la herramienta lo permite. Solo lee. Solo desde la skill `interview-with-repo`.
 
 ## 5. Manejo de Errores y Excepciones
 

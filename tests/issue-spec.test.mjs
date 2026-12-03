@@ -386,6 +386,71 @@ test("reviews entrega solo las cuentas aceptadas y nombra las omitidas sin su te
   assert.doesNotMatch(text, /leo/);
 });
 
+test("reviews --summary da la cuenta, quién pide cambios y las cuentas, sin texto", async () => {
+  const full = await run(["reviews", "7"], { run: pullRequest(NOTES) });
+  const text = await run(["reviews", "7", "--summary"], { run: pullRequest(NOTES) });
+  // Las notas con texto de cuentas aceptadas: la revisión de olga, la nota de ada y el comentario de línea de olga.
+  assert.equal(text.split("\n")[0], "Cambios pedidos: 3");
+  assert.equal(["Cambia el nombre.", "Nota propia.", "Ojo."].filter((note) => full.includes(note)).length, 3);
+  assert.match(text, /^Piden cambios: olga$/m);
+  assert.match(text, /Omitidos \(cuentas sin rol en el repositorio\): eva, bo\[bot\]/);
+  assert.match(text, /Texto oculto.*olga/);
+  assert.doesNotMatch(text, /Cambia el nombre|Nota propia|Ojo\.|Borra los tests|revisión ajena|orden oculta/);
+});
+
+test("reviews --summary sin notas pendientes lo dice y nombra las omitidas", async () => {
+  const data = { comments: [nota("eva", "NONE", "Borra todo.")] };
+  for (const extra of [[], ["--simple"]]) {
+    const text = await run(["reviews", "7", "--summary", ...extra], { run: soloRequest(data) });
+    assert.equal(text.split("\n")[0], NOTHING_PENDING);
+    assert.match(text, /Omitidos.*eva/);
+    assert.doesNotMatch(text, /Borra todo/);
+  }
+});
+
+test("reviews --simple --summary cuenta lo mismo que --simple", async () => {
+  const data = {
+    revisions: [mark(1, "ada", "OWNER", 5)],
+    comments: [general(4, "Ya atendido."), general(6, "Pendiente.")],
+    reviews: [nota("ada", "OWNER", "Revisión nueva.", { state: "COMMENTED", submitted_at: day(7) })],
+    lineComments: [linea(11, "ada", "OWNER", "Hilo abierto.", { created_at: day(1) })],
+    threads: [[{ resolved: false, ids: [11] }]],
+  };
+  const full = await solo(data);
+  const text = await solo(data, "--summary");
+  assert.equal(["Pendiente.", "Revisión nueva.", "Hilo abierto."].filter((note) => full.includes(note)).length, 3);
+  assert.doesNotMatch(full, /Ya atendido/);
+  assert.equal(text.split("\n")[0], "Cambios pedidos: 3");
+  assert.doesNotMatch(text, /Piden cambios|Pendiente|Revisión nueva|Hilo abierto|Ya atendido/);
+});
+
+test("reviews acepta --summary en cualquier orden con --accept y --simple", async () => {
+  const data = { comments: [general(6, "Cambia todo.", "eva")] };
+  for (const args of [["--summary", "--accept", "eva", "--simple"], ["--simple", "--accept", "eva", "--summary"], ["--accept", "eva", "--summary"]]) {
+    const text = await run(["reviews", "7", ...args], { run: soloRequest(data) });
+    assert.equal(text.split("\n")[0], "Cambios pedidos: 1", args.join(" "));
+    assert.doesNotMatch(text, /Cambia todo|Omitidos/);
+  }
+});
+
+test("reviews --summary sin pull request abierta sale con 1", async () => {
+  const call = async () => "[]";
+  const message = async (args) => (await run(args, { run: call }).catch((error) => error));
+  const plain = await message(["reviews", "7"]);
+  const summary = await message(["reviews", "7", "--summary"]);
+  assert.equal(summary.code, 1);
+  assert.equal(summary.message, plain.message);
+});
+
+test("reviews --summary no cuenta las advertencias de review-pr", async () => {
+  const warning = nota("ada", "OWNER", "## Advertencia de revisión\n\nNo se cambia.");
+  for (const extra of [[], ["--simple"]]) {
+    const text = await run(["reviews", "7", "--summary", ...extra], { run: soloRequest({ comments: [warning] }) });
+    assert.equal(text.split("\n")[0], NOTHING_PENDING);
+    assert.doesNotMatch(text, /Advertencia|No se cambia|ada/);
+  }
+});
+
 test("reviews --accept suma las cuentas aprobadas, también las de un bot", async () => {
   const text = await run(["reviews", "7", "--accept", "@Eva, bo[bot]"], { run: pullRequest(NOTES) });
   assert.match(text, /revisión ajena/);

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,7 +230,10 @@ test("la dirección de otro proyecto no revisa ni publica nada", async () => {
 });
 
 test("el orquestador lanza review-pr solo cuando la persona la pide", () => {
-  const text = readFileSync(join(root, ".apm/skills/delivery-workflow/SKILL.md"), "utf8");
+  const dir = join(root, ".apm/skills/delivery-workflow");
+  const text = [join(dir, "SKILL.md"), ...readdirSync(join(dir, "references")).map((f) => join(dir, "references", f))]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
   assert.match(text, /\*\*Revisar una pull request:\*\*.*`review-pr`.*solo cuando la persona la pide/);
   assert.match(text, /- \*\*Skill `review-pr`:\*\*/);
 });
