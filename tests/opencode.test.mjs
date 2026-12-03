@@ -41,6 +41,10 @@ function project(tools = ["opencode"]) {
     mkdirSync(join(base, `.${tool}`, "agents"), { recursive: true });
     for (const f of readdirSync(AGENTS)) copyFileSync(join(AGENTS, f), join(base, `.${tool}`, "agents", f.replace(".agent.md", ".md")));
   }
+  // Los proveedores de estos tests ya tienen la base declarada: lo que se prueba aquí es la elección de modelo.
+  const basis = { basis: "eee", source: "https://example.invalid/dpa", date: "2026-12-04" };
+  const providers = ["anthropic", "openai", "libre", "otro", "ollama", "opencode", "local"];
+  write(base, ".git/delivery-workflow-models.json", { version: 1, tools: {}, transfers: { opencode: Object.fromEntries(providers.map((p) => [p, basis])) } });
   return { base, home: temp("dw-home-") };
 }
 

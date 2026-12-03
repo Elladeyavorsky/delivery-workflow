@@ -582,8 +582,13 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   const ids = new Set(detection.models.map((m) => m.id));
   const known = detection.status === "ok";
   const notes = [];
-  // Un proveedor declarado «ninguna» no recibe texto: ni se propone ni se aplica ninguno de sus modelos.
-  const blocked = (model) => transfers[providerFor(profiles, tool, model)]?.basis === "ninguna";
+  // Sin base declarada, o declarada «ninguna», un proveedor no recibe texto: ni se propone ni se aplica
+  // ninguno de sus modelos. Se declara con --basis y --source.
+  const basisOf = (model) => transfers[providerFor(profiles, tool, model)] ?? null;
+  const blocked = (model) => {
+    const record = basisOf(model);
+    return !record || record.basis === "ninguna";
+  };
   const pool = (detection.proposalModels ?? detection.models).filter((m) => !blocked(m.id));
   const proposal = Object.fromEntries(proposeAll(profiles, tool, pool).map((p) => [p.agent, p.model]));
   const choices = {};
@@ -594,7 +599,7 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
       if (keep !== null && blocked(keep)) {
         choices[agent] = proposal[agent];
         source[agent] = "reemplazado";
-        notes.push(`«${keep}» (${agent}) está guardado, pero su proveedor no tiene base de transferencia: se usa ${proposal[agent] ?? "el del chat"}.`);
+        notes.push(`«${keep}» (${agent}) está guardado, pero su proveedor no tiene base de transferencia declarada: se usa ${proposal[agent] ?? "el del chat"}.`);
       } else if (keep !== null && known && !ids.has(keep) && manual.includes(agent)) {
         choices[agent] = keep;
         source[agent] = "guardado";
@@ -616,7 +621,13 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
     if (!(agent in profiles.agents)) throw new ConfigureModelsError(`Agente desconocido: «${agent}».`, 2);
     const model = normalizeChoice(raw, tool);
     if (model !== null && blocked(model)) {
-      throw new ConfigureModelsError(`«${model}» (${agent}): su proveedor «${providerFor(profiles, tool, model)}» está declarado sin base de transferencia. Elige un modelo de otro proveedor.`, 2);
+      const who = providerFor(profiles, tool, model);
+      throw new ConfigureModelsError(
+        basisOf(model)
+          ? `«${model}» (${agent}): su proveedor «${who}» está declarado sin base de transferencia. Elige un modelo de otro proveedor.`
+          : `«${model}» (${agent}): falta la base de transferencia de su proveedor «${who}» (RGPD cap. V). Decláralo en la misma llamada con --basis y --source${profiles.tools[tool].providers ? " y --provider" : ""}.`,
+        2,
+      );
     }
     choices[agent] = model;
     source[agent] = "manual";
@@ -629,10 +640,17 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
     if (!differsFrom || !["propuesta", "reemplazado"].includes(source[agent]) || baseModel(choices[agent]) !== baseModel(choices[differsFrom])) continue;
     choices[agent] = resolveModel(profiles, tool, tier, pool, [choices[differsFrom]]);
   }
-  // Se aplica igual, pero se dice: la base la declara la persona, con su fuente (RGPD cap. V).
-  const undeclared = [...new Set(Object.values(choices).filter(Boolean).map((m) => providerFor(profiles, tool, m)).filter((p) => p && !transfers[p]))];
-  for (const p of undeclared) {
-    notes.push(`Falta la base de transferencia de «${p}» (RGPD cap. V): declárala con --basis y --source antes de usar sus modelos.`);
+  // Los proveedores que se quedan sin modelo: el de la propuesta y los de lo guardado.
+  const wanted = new Set();
+  const proposed = profiles.tools[tool].providers ? detection.provider ?? null : profiles.tools[tool].vendor ?? null;
+  if (proposed && (detection.models.length > 0 || Object.keys(overrides).length > 0 || stored)) wanted.add(proposed);
+  for (const model of Object.values(stored ?? {})) if (model) wanted.add(providerFor(profiles, tool, model));
+  const awaiting = [];
+  for (const who of [...wanted].filter(Boolean).sort()) {
+    const record = transfers[who];
+    if (!record || record.basis === "ninguna") awaiting.push(who);
+    if (!record) notes.push(`Falta la base de transferencia de «${who}» (RGPD cap. V): no se aplica ningún modelo suyo hasta declararla con --basis y --source.`);
+    else if (record.basis === "ninguna") notes.push(`«${who}» está declarado sin base de transferencia: no se aplica ningún modelo suyo.`);
   }
   const pair = reviewPair(profiles, choices);
   if (pair && !pair.distinct) {
@@ -646,7 +664,7 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   if (Object.values(choices).every((m) => m === null)) {
     notes.push("Ningún agente lleva modelo: todos usan el del chat.");
   }
-  return { choices, source, notes };
+  return { choices, source, notes, awaiting };
 }
 
 export function agentPath(profiles, root, tool, agent) {
@@ -822,7 +840,7 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
     if (!who) throw new ConfigureModelsError("--basis pide saber de qué proveedor: añade --provider nombre.", 2);
     records[who] = { basis: opts.basis, ...(opts.source ? { source: opts.source } : {}), date: new Date().toISOString().slice(0, 10) };
   }
-  const { choices, source, notes } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, transfers: records });
+  const { choices, source, notes, awaiting } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, transfers: records });
   const stripped = agentsWithSkills({ profiles, root, tool });
   const files = applyToFiles({ profiles, root, tool, choices, strip: true });
   if (stripped.length) notes.push(`Se ha quitado «skills:» de ${stripped.length} agentes de ${profiles.tools[tool].name}: cada uno carga sus skills al usarlas.`);
@@ -831,7 +849,8 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
   // En opencode aplicar hace algo aunque no haya modelos (quita «skills:»): se anota, sin elecciones, para que
   // check-status no diga «sin configurar» y el proveedor elegido no se pierda.
   const applied = profiles.tools[tool].stripSkills && files.some((f) => f.result !== "ausente");
-  if (keep.length === 0 && !applied) delete state.tools[tool];
+  // Un proveedor que espera su base deja la herramienta anotada, para que check-status diga qué falta.
+  if (keep.length === 0 && !applied && awaiting.length === 0) delete state.tools[tool];
   else {
     state.tools[tool] = {
       agents: Object.fromEntries(keep.map((a) => [a, choices[a]])),
@@ -891,9 +910,11 @@ export function reviewModels({ profiles, root, tool }) {
 
 // Una línea para check-status: sin configurar, configurado o desincronizado.
 // Los proveedores de los modelos que llevan hoy los agentes y no tienen base declarada, o la tienen «ninguna».
-export function providersWithoutBasis({ profiles, root, tools, transfers }) {
+export function providersWithoutBasis({ profiles, root, tools, transfers, state = { tools: {} } }) {
   const found = new Set();
   for (const tool of tools) {
+    const chosen = profiles.tools[tool].providers ? state.tools[tool]?.provider ?? null : profiles.tools[tool].vendor ?? null;
+    if (chosen && (!transfers[tool]?.[chosen] || transfers[tool][chosen].basis === "ninguna")) found.add(chosen);
     for (const agent of Object.keys(profiles.agents)) {
       try {
         const model = getModel(readFileSync(agentPath(profiles, root, tool, agent), "utf8"), profiles.tools[tool].extension);
@@ -947,10 +968,10 @@ export function statusLine({ profiles, root }) {
   }
   if (!any) return pendingNote ? `sin configurar (ejecuta /configure-models: ${pendingNote})` : "sin configurar (ejecuta /configure-models)";
   const list = parts.join(", ");
-  const missing = providersWithoutBasis({ profiles, root, tools, transfers: state.transfers ?? {} });
+  const missing = providersWithoutBasis({ profiles, root, tools, transfers: state.transfers ?? {}, state });
   const outsideNote = missing.length ? `; sin base de transferencia (RGPD cap. V): ${missing.join(", ")}` : "";
   if (pendingNote) return `desincronizado (${list}; ${pendingNote}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;
-  if (allOk && !withModel) return `configurado, pero ningún agente lleva modelo (${list}): heredan el del chat`;
+  if (allOk && !withModel) return `configurado, pero ningún agente lleva modelo (${list}${outsideNote}): heredan el del chat${outsideNote ? " hasta declarar la base con /configure-models" : ""}`;
   return allOk && parts.every((p) => /\d+\/\d+$/.test(p))
     ? `configurado (${list}${outsideNote})${outsideNote ? ": ejecuta /configure-models para declararla" : ""}`
     : `desincronizado (${list}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;

@@ -51,15 +51,15 @@ La lista de países con decisión no se copia aquí: la mantiene la Comisión y 
 
 - La base se declara por proveedor, con `apply --basis BASE --source URL` (en opencode, con `--provider`). Las bases son `eee`, `adecuacion`, `clausulas` y `ninguna`: salen de los artículos de arriba y están en `transfers.bases` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json), la única fuente. `--source` es la URL del documento del proveedor que dice dónde procesa los datos: su contrato de tratamiento, su política o su lista de subencargados.
 - Se guarda con la fecha en `.git/delivery-workflow-models.json`, junto al proveedor. Si alguien pregunta «¿por qué usáis este modelo?», se enseña la ley, la fuente del proveedor y la fecha. `reset` quita los modelos y conserva las bases.
-- `detect` devuelve `transfer`: el proveedor, su base (o `null`) y las bases posibles. Sin base, `notes` dice «Falta la base de transferencia» y `check-status` lo lista. Se aplica igual, pero se avisa.
+- `detect` devuelve `transfer`: el proveedor, su base (o `null`) y las bases posibles. Sin base, `notes` dice «Falta la base de transferencia», `check-status` lo lista y el script no aplica ningún modelo de ese proveedor: los agentes heredan el del chat hasta que se declare.
 - Con `ninguna`, el script no propone ni aplica ningún modelo de ese proveedor, y `--set` con uno de ellos falla. La skill propone otro proveedor y decide la persona.
 
-Cuando el proveedor es nuevo o cambia, la skill busca dónde procesa los datos, lo cruza con la regla leída en EUR-Lex, propone la base y la persona confirma.
+Cuando el proveedor es nuevo o cambia, la skill busca ella misma dónde procesa los datos, lo cruza con la regla leída en EUR-Lex y propone la base con su fuente. La persona solo confirma. Si la skill no encuentra la fuente, no declara base y no se aplican modelos de ese proveedor.
 
 ### Lo que EUR-Lex no resuelve
 
 - Solo tiene derecho de la UE: no dice dónde procesa un proveedor ni si una empresa de EE. UU. está en la lista del Marco. Eso sale de la documentación del proveedor y de [dataprivacyframework.gov/list](https://www.dataprivacyframework.gov/list).
-- El script no verifica la base: la declara la persona, con su fuente.
+- El script no verifica la base: la propone la skill con su fuente y la confirma la persona.
 - Es orientativo y no certifica cumplimiento. El rol en el tratamiento y la evaluación de impacto los decide la persona responsable ([DATA-PROTECTION.md](DATA-PROTECTION.md)).
 - Necesita Node 24 o superior. Sin el MCP, la skill dice que no pudo leer la regla y no propone base.
 - opencode aplica su propia regla de región: por defecto solo la UE y EE. UU., y exige elegir «Global» para modelos alojados fuera. Puede rechazar un modelo que la ley permite. Si eso corta un agente, el mensaje de opencode es el que manda.

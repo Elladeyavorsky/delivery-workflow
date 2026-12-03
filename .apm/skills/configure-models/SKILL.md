@@ -28,20 +28,20 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 Cada agente manda texto del proyecto, que puede llevar datos personales, al **proveedor** del modelo: la empresa en cuyos servidores se ejecuta, no quien lo fabricó. El RGPD (cap. V) dice a dónde pueden ir esos datos. La base se declara por proveedor: en opencode es el prefijo del modelo (`proveedor/modelo`); en Claude Code, Codex y Cursor, la empresa de la herramienta. `detect` devuelve `transfer`: el `provider`, su `record` (`null` si no está declarada), las `bases` posibles y las `declared`.
 
-Si `transfer.record` es `null`, o la persona cambia de proveedor, antes de aplicar:
+Si `transfer.record` es `null`, o la persona cambia de proveedor, antes de aplicar. La búsqueda la haces tú, no la persona: ella no aporta datos, solo confirma lo que encuentres.
 
 1. **Averigua dónde procesa los datos.** Usa solo documentación oficial del proveedor: su contrato de tratamiento de datos, su política de privacidad o su lista de subencargados. En opencode Zen, también el ajuste de región de opencode. Apunta la URL.
 2. **Lee la regla con el MCP `eur-lex`:** el capítulo V del RGPD (`32016R0679`, artículos 44 a 49) con `eurlex_get_document` y `select`. Las decisiones de adecuación se leen en el momento, no de memoria: `eurlex_get_relations` sobre `32016R0679` con `relation_types: ["basis_for"]` y `related_sectors: ["3"]`, y te quedas con las que hablan de «adequate protection». Haz lo mismo con la Directiva 95/46 (`31995L0046`): sus decisiones siguen valiendo (art. 45.9). Comprueba `in_force`, no `is_superseded`. Las cláusulas contractuales tipo son la Decisión 2021/914 (`32021D0914`).
-3. **EE. UU.:** la decisión de adecuación (`32023D1795`) cubre solo a las organizaciones de la lista del Marco de Privacidad de Datos. Esa lista no está en EUR-Lex: pídele a la persona que busque al proveedor en dataprivacyframework.gov/list, o dile que no pudiste leerla.
-4. **Propón una base** de `transfer.bases` con su fuente y deja que la persona confirme. Guárdala con `apply --basis BASE --source URL` (en opencode, con `--provider`).
+3. **EE. UU.:** la decisión de adecuación (`32023D1795`) cubre solo a las organizaciones de la lista del Marco de Privacidad de Datos. Esa lista no está en EUR-Lex: busca al proveedor en dataprivacyframework.gov/list con tus herramientas web. Si no puedes leerla, no des por buena la certificación: deja la base sin declarar y dilo.
+4. **Propón una base** de `transfer.bases` con la URL de la fuente que la respalda y pide a la persona solo una confirmación (sí o no). Guárdala con `apply --basis BASE --source URL` (en opencode, con `--provider`).
 5. **`ninguna`:** el script no aplica modelos de ese proveedor. Propón otro proveedor; decide la persona.
 
-No dejes pasar un proveedor sin base: `notes` dice «Falta la base de transferencia» y `check-status` lo lista. No inventes la base si no la encuentras: déjala sin declarar y dilo.
+Sin base declarada, el script no aplica ningún modelo de ese proveedor: `notes` dice «Falta la base de transferencia» y `check-status` lo lista. No inventes la base si no la encuentras: déjala sin declarar, dilo y no apliques modelos de ese proveedor.
 
 Límites que debes decir:
 
 - EUR-Lex solo tiene derecho de la UE. No dice dónde procesa un proveedor ni si está en la lista del Marco.
-- La base la declara la persona con su fuente; el script no la verifica.
+- La base la propone el agente con su fuente y la confirma la persona; el script no la verifica.
 - El resultado es orientativo y no certifica cumplimiento. El rol en el tratamiento y la evaluación de impacto los decide la persona responsable.
 - Sin el MCP (necesita Node 24 o superior), di que no pudiste leer la regla y no propongas base.
 - Esta base es la de la ley. opencode aplica su propia regla de región y puede rechazar un modelo que la ley permite: el error de opencode es el que manda al arrancar el agente.

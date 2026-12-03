@@ -187,12 +187,25 @@ import { copyFileSync, existsSync, rmSync, statSync } from "node:fs";
 import {
   setModelMd,
   getModelMd,
-  planChoices,
+  planChoices as planChoicesRaw,
   parseArgs,
   run,
   statusLine,
   STATE_FILE,
 } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
+
+
+// Un proveedor con la base declarada: los tests de elección parten de que ya lo está.
+const BASIS = { basis: "eee", source: "https://example.invalid/dpa", date: "2026-12-04" };
+const declaredState = () => ({
+  version: 1,
+  tools: {},
+  transfers: Object.fromEntries(["cursor", "claude", "codex"].map((tool) => [tool, { [profiles.tools[tool].vendor]: BASIS }])),
+});
+// «Todos los proveedores declarados»: cualquier nombre tiene base.
+const allDeclared = new Proxy({}, { get: () => BASIS });
+const planChoices = (args) => planChoicesRaw({ transfers: allDeclared, ...args });
+const declare = (root) => writeFileSync(join(root, ".git", STATE_FILE), `${JSON.stringify(declaredState())}\n`);
 
 const AGENT = `---\nname: code-tester\ndescription: "Abre la rama."\nskills:\n  - issue-spec\n---\n# Cuerpo\nmodel: no es del frontmatter\n`;
 
@@ -268,7 +281,7 @@ test("--set pisa lo guardado, avisa si no está en la lista y rechaza agentes de
 });
 
 // Un proyecto desechable con git y los 8 agentes copiados como los despliega apm.
-function project({ commit = false } = {}) {
+function project({ commit = false, declared = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "cm-proj-"));
   const sh = (...a) => execFileSync("git", a, { cwd: root, stdio: "ignore" });
   sh("init", "-q");
@@ -278,6 +291,7 @@ function project({ commit = false } = {}) {
   for (const f of readdirSync(AGENTS)) {
     copyFileSync(join(AGENTS, f), join(root, ".cursor", "agents", f.replace(".agent.md", ".md")));
   }
+  if (declared) declare(root);
   if (commit) {
     sh("add", "-A");
     sh("commit", "-q", "-m", "x");
@@ -311,7 +325,7 @@ test("reset deja los archivos como estaban y borra lo guardado", async () => {
   assert.equal(statSync(state).mode & 0o777, 0o600);
   await exec(root, ["reset"]);
   assert.deepEqual(snapshot(root), original);
-  assert.ok(!existsSync(state));
+  assert.deepEqual(JSON.parse(readFileSync(state, "utf8")).tools, {}, "no queda ninguna elección");
 });
 
 test("sin modelos detectados los agentes quedan sin model y la salida lo dice", async () => {
@@ -533,6 +547,7 @@ function projectFor(tool) {
     const body = extension === "toml" ? `name = "${name}"\ndescription = "d"\ndeveloper_instructions = "x"\n` : `---\nname: ${name}\ndescription: "d"\n---\ncuerpo\n`;
     writeFileSync(join(root, agentsDir, `${name}.${extension}`), body);
   }
+  declare(root);
   return root;
 }
 const allRuns = fake({
@@ -863,6 +878,7 @@ test("la propuesta no da al segundo revisor otra versión del modelo del primero
 import { providerFor, providersWithoutBasis } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
 
 const stateOf = (root) => JSON.parse(readFileSync(join(root, ".git", STATE_FILE), "utf8"));
+const fresh = () => project({ commit: true, declared: false });
 
 test("el perfil define las bases de transferencia y el proveedor de cada herramienta", () => {
   const bases = Object.keys(profiles.transfers.bases);
@@ -876,13 +892,31 @@ test("el perfil define las bases de transferencia y el proveedor de cada herrami
   assert.equal(providerFor(profiles, "claude", "opus"), profiles.tools.claude.vendor);
 });
 
-test("apply --basis guarda la base del proveedor con fuente y fecha, y detect la devuelve", async () => {
-  const root = project({ commit: true });
-  const [before] = await exec(root, ["detect"]);
-  assert.equal(before.transfer.record, null);
-  assert.deepEqual(Object.keys(before.transfer.bases), Object.keys(profiles.transfers.bases));
-  assert.ok(before.notes.some((n) => n.includes("Falta la base de transferencia")));
-  await exec(root, ["apply", "--basis", "clausulas", "--source", "https://example.invalid/dpa"]);
+test("sin base declarada no se aplica ningún modelo y detect y notes dicen qué falta", async () => {
+  const root = fresh();
+  const vendor = profiles.tools.cursor.vendor;
+  const [det] = await exec(root, ["detect"]);
+  assert.equal(det.transfer.record, null);
+  assert.equal(det.transfer.provider, vendor);
+  assert.deepEqual(Object.keys(det.transfer.bases), Object.keys(profiles.transfers.bases));
+  assert.ok(det.proposal.every((p) => p.model === null));
+  assert.ok(det.notes.some((n) => n.includes("Falta la base de transferencia") && n.includes(vendor)));
+  const [r] = await exec(root, ["apply"]);
+  assert.ok(r.agents.every((a) => a.model === null));
+  assert.ok(r.notes.some((n) => n.includes("no se aplica ningún modelo suyo")));
+  assert.match(statusLine({ profiles, root }), /^configurado, pero ningún agente lleva modelo .*sin base de transferencia \(RGPD cap\. V\)/);
+});
+
+test("--set de un proveedor sin base falla y dice cómo declararla", async () => {
+  const root = fresh();
+  await assert.rejects(exec(root, ["apply", "--set", "code-tester=composer-2.5"]), /falta la base de transferencia.*--basis/);
+  assert.ok(!readFileSync(join(root, ".cursor", "agents", "code-tester.md"), "utf8").includes("composer-2.5"));
+});
+
+test("apply --basis declara y aplica en la misma llamada; detect devuelve la base", async () => {
+  const root = fresh();
+  const [r] = await exec(root, ["apply", "--basis", "clausulas", "--source", "https://example.invalid/dpa", "--set", "code-tester=composer-2.5"]);
+  assert.equal(r.agents.find((a) => a.agent === "code-tester").model, "composer-2.5");
   const record = stateOf(root).transfers.cursor[profiles.tools.cursor.vendor];
   assert.equal(record.basis, "clausulas");
   assert.equal(record.source, "https://example.invalid/dpa");
@@ -890,10 +924,11 @@ test("apply --basis guarda la base del proveedor con fuente y fecha, y detect la
   const [after] = await exec(root, ["detect"]);
   assert.equal(after.transfer.record.basis, "clausulas");
   assert.ok(!after.notes.some((n) => n.includes("Falta la base de transferencia")));
+  assert.ok(after.proposal.some((p) => p.model !== null));
 });
 
 test("--basis se valida: base desconocida, sin fuente, fuente que no es URL y fuera de apply", async () => {
-  const root = project({ commit: true });
+  const root = fresh();
   await assert.rejects(exec(root, ["apply", "--basis", "inventada", "--source", "https://example.invalid"]), /Base desconocida/);
   await assert.rejects(exec(root, ["apply", "--basis", "eee"]), /--source/);
   await assert.rejects(exec(root, ["apply", "--basis", "eee", "--source", "no-es-url"]), /URL http/);
@@ -903,16 +938,17 @@ test("--basis se valida: base desconocida, sin fuente, fuente que no es URL y fu
 });
 
 test("ninguna: no se propone ni se aplica ningún modelo de ese proveedor y --set falla", async () => {
-  const root = project({ commit: true });
+  const root = fresh();
   const [r] = await exec(root, ["apply", "--basis", "ninguna"]);
   assert.ok(r.agents.every((a) => a.model === null));
+  assert.ok(r.notes.some((n) => n.includes("declarado sin base de transferencia")));
   await assert.rejects(exec(root, ["apply", "--set", "code-tester=composer-2.5"]), /sin base de transferencia/);
 });
 
 test("ninguna sustituye lo que ya estaba guardado de ese proveedor", () => {
   const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "ollama/gemma3:4b"]);
-  const transfers = { opencode: { basis: "ninguna", date: "2026-12-04" } };
-  const { choices, source, notes } = planChoices({
+  const transfers = { opencode: { basis: "ninguna", date: "2026-12-04" }, ollama: BASIS };
+  const { choices, source, notes } = planChoicesRaw({
     profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/gpt-5" }, manual: ["legal-advisor"], transfers,
   });
   assert.equal(source["legal-advisor"], "reemplazado");
@@ -920,23 +956,20 @@ test("ninguna sustituye lo que ya estaba guardado de ese proveedor", () => {
   assert.ok(notes.some((n) => n.includes("no tiene base de transferencia")));
 });
 
-test("en opencode la base es del proveedor del modelo, no de la herramienta", () => {
-  const detection = { ...SAVED_DETECTION("ok", ["opencode/gpt-5", "ollama/gemma3:4b"]), proposalModels: [{ id: "opencode/gpt-5" }, { id: "ollama/gemma3:4b" }] };
-  const { choices, notes } = planChoices({ profiles, tool: "opencode", detection, saved: null, transfers: { opencode: { basis: "ninguna" } } });
-  assert.ok(!Object.values(choices).includes("opencode/gpt-5"));
-  const open = planChoices({ profiles, tool: "opencode", detection: SAVED_DETECTION("ok", ["opencode/gpt-5"]), saved: null, overrides: { "legal-advisor": "opencode/gpt-5" } });
-  assert.ok(open.notes.some((n) => n.includes("«opencode»") && n.includes("--basis")));
-  assert.ok(notes.length >= 0);
-});
-
-test("opencode: --basis pide proveedor y se guarda bajo ese proveedor", () => {
-  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5"]);
-  const { notes } = planChoices({ profiles, tool: "opencode", detection, saved: null, transfers: { opencode: { basis: "eee", source: "https://example.invalid", date: "2026-12-04" } } });
-  assert.ok(!notes.some((n) => n.includes("Falta la base")));
+test("en opencode la base es del proveedor del modelo: solo se proponen los de proveedores con base", () => {
+  const detection = { ...SAVED_DETECTION("ok", ["opencode/gpt-5", "ollama/gemma3:4b"]), provider: null };
+  const only = planChoicesRaw({ profiles, tool: "opencode", detection, saved: null, transfers: { ollama: BASIS } });
+  assert.ok(Object.values(only.choices).every((m) => m === null || m.startsWith("ollama/")));
+  const none = planChoicesRaw({ profiles, tool: "opencode", detection, saved: null, transfers: {} });
+  assert.ok(Object.values(none.choices).every((m) => m === null));
+  assert.throws(
+    () => planChoicesRaw({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/gpt-5" }, transfers: { ollama: BASIS } }),
+    (e) => e.code === 2 && e.message.includes("«opencode»") && e.message.includes("--provider"),
+  );
 });
 
 test("reset quita los modelos pero conserva las bases declaradas", async () => {
-  const root = project({ commit: true });
+  const root = fresh();
   await exec(root, ["apply", "--basis", "eee", "--source", "https://example.invalid/dpa", "--set", "code-tester=composer-2.5"]);
   await exec(root, ["reset"]);
   const state = stateOf(root);
@@ -945,15 +978,21 @@ test("reset quita los modelos pero conserva las bases declaradas", async () => {
 });
 
 test("status avisa de los proveedores sin base y deja de avisar al declararla", async () => {
-  const root = project({ commit: true });
-  await exec(root, ["apply", "--set", "code-tester=composer-2.5"]);
-  const vendor = profiles.tools.cursor.vendor;
-  assert.match(statusLine({ profiles, root }), new RegExp(`sin base de transferencia \\(RGPD cap\\. V\\): ${vendor.replace(/[()]/g, "\\$&")}`));
+  const root = fresh();
+  const vendor = profiles.tools.cursor.vendor.replace(/[()]/g, "\\$&");
+  await exec(root, ["apply"]);
+  assert.match(statusLine({ profiles, root }), new RegExp(`sin base de transferencia \\(RGPD cap\\. V\\): ${vendor}`));
   await exec(root, ["apply", "--basis", "adecuacion", "--source", "https://example.invalid/dpf"]);
   assert.ok(!statusLine({ profiles, root }).includes("sin base de transferencia"));
   await exec(root, ["apply", "--basis", "ninguna"]);
-  const root2 = project({ commit: true });
-  assert.deepEqual(providersWithoutBasis({ profiles, root: root2, tools: ["cursor"], transfers: {} }), []);
+  assert.match(statusLine({ profiles, root }), /sin base de transferencia/);
+});
+
+test("status lista también un modelo de un proveedor sin base que alguien escribió a mano en el agente", async () => {
+  const root = fresh();
+  await exec(root, ["apply", "--basis", "eee", "--source", "https://example.invalid/dpa", "--set", "code-tester=composer-2.5"]);
+  assert.ok(!statusLine({ profiles, root }).includes("sin base de transferencia"));
+  assert.deepEqual(providersWithoutBasis({ profiles, root, tools: ["cursor"], transfers: {} }), [profiles.tools.cursor.vendor]);
 });
 
 test("la skill manda leer la regla y las decisiones de adecuación con EUR-Lex y dice sus límites", () => {
