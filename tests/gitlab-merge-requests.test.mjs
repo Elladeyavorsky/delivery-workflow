@@ -269,6 +269,21 @@ test("issue-spec reviews resume la revisión del merge request que cierra la iss
   assert.equal(gl.spec("reviews", "8").status, 1);
 });
 
+test("issue-spec reviews --summary en GitLab no trae texto", () => {
+  const summary = { notes: [{ author: BOB, body: "Faltan tests", system: false, resolvable: false }] };
+  const gl = project({ mergeRequests: { 1: mergeRequest({ reviewers: [{ ...BOB, state: "REQUESTED_CHANGES" }], discussions: [summary, thread(CAM), thread(CAM, true, "Resuelto")] }) } });
+  const full = gl.spec("reviews", "7");
+  const result = gl.spec("reviews", "7", "--summary");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(full.stdout.match(/^## .*\(.*\)$|^- .* src\/a\.js:3:/gm).length, 2);
+  assert.equal(result.stdout.split("\n")[0], "Cambios pedidos: 2");
+  assert.match(result.stdout, /^Piden cambios: bob\.smith, cam_r$/m);
+  assert.doesNotMatch(result.stdout, /Faltan tests|Cambia esto|Resuelto/);
+  const noState = project({ noReviewState: true, mergeRequests: { 1: mergeRequest({ reviewers: [BOB], approvedBy: ["bob.smith"] }) } });
+  assert.match(noState.spec("reviews", "7", "--summary").stdout, /Esta instancia no dice quién pidió cambios/);
+  assert.equal(gl.spec("reviews", "8", "--summary").status, 1);
+});
+
 test("con run inyectado, reviews sigue el camino de GitHub", async () => {
   await assert.rejects(issueSpec(["reviews", "1"], { run: async () => "[]" }), /pull request abierta/);
 });

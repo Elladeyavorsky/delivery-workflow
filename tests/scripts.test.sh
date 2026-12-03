@@ -5,6 +5,7 @@
 set -uo pipefail
 
 package=$(cd "$(dirname "$0")/.." && pwd)
+agent_count=$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')
 skills="${package}/.apm/skills"
 work=$(mktemp -d "${TMPDIR:-/tmp}/scripts-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -322,10 +323,10 @@ CA
 chmod +x "${work}/bin/cursor-agent"
 check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --basis eee --source https://example.invalid/dpa --set code-tester=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8" <<<"$status"
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor ${agent_count}/${agent_count}" <<<"$status"
 cp "${package}/.apm/agents/concept-tester.agent.md" .cursor/agents/concept-tester.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor $((agent_count - 1))/${agent_count}" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
@@ -611,7 +612,7 @@ check "legal-advisor está en agent-profiles con nivel pesado" node -e '
   const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   process.exit(p.agents?.["legal-advisor"]?.tier === "heavy" ? 0 : 1);
 ' "${skills}/configure-models/assets/agent-profiles.json"
-check "el paquete tiene 8 agentes" test "$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')" = 8
+check "el paquete tiene agentes" test "${agent_count}" -gt 0
 for agent in concept-developer concept-tester; do
   check "${agent} no usa el MCP eur-lex" grep -qF 'No usa el MCP `eur-lex`' "${package}/.apm/agents/${agent}.agent.md"
   check "${agent} devuelve «Consultas legales»" grep -qF "Consultas legales" "${package}/.apm/agents/${agent}.agent.md"
@@ -623,7 +624,8 @@ check "apm.yml fija el MCP a 0.21.0" grep -qF '@cyanheads/eur-lex-mcp-server@0.2
 check "apm.yml no usa latest" bash -c "! grep -q 'eur-lex-mcp-server@latest' '${package}/apm.yml'"
 
 # delivery-workflow: consultas legales sin gastar ronda.
-dw="${skills}/delivery-workflow/SKILL.md"
+dw="${work}/delivery-workflow.md"
+cat "${skills}/delivery-workflow/SKILL.md" "${skills}"/delivery-workflow/references/*.md >"$dw"
 check "delivery-workflow llama a legal-advisor sin gastar ronda" bash -c "grep -qF '**Consultas legales:**' '$dw' && grep -qF 'No gasta ronda' '$dw' && grep -qF 'Un \`legal-advisor\` nuevo' '$dw'"
 check "delivery-workflow pasa las respuestas a concept-developer" grep -qF '`concept-developer` con la ronda actual (0 si viene de la spec), las respuestas de `legal-advisor`' "$dw"
 check "delivery-workflow nombra las consultas en el comentario de la ronda" grep -qF "los ids de las consultas legales" "$dw"

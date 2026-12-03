@@ -30,7 +30,7 @@
       "raw": "object (payload original, no se reenvía entero a Langfuse)"
     },
     "assignmentParse": {
-      "note": "Formato fijo documentado en delivery-workflow/SKILL.md «Formato del encargo». Cuatro líneas al inicio: Issue / Huella / Ronda / Task. Correlación con <!-- Ronda N --> y <!-- Cierre -->; sin nombre de rama. El parseo concreto vive en el módulo compartido (TASK-05).",
+      "note": "Formato fijo documentado en delivery-workflow/references/ciclo.md «Formato del encargo». Cuatro líneas al inicio: Issue / Huella / Ronda / Task. Correlación con <!-- Ronda N --> y <!-- Cierre -->; sin nombre de rama. El parseo concreto vive en el módulo compartido (TASK-05).",
       "expectedKeys": ["Issue", "Huella", "Ronda", "Task"],
       "linePatterns": {
         "Issue": "^Issue:\\s+([1-9][0-9]*)\\s*$",

@@ -45,6 +45,10 @@
       "differsFrom": "pr-reviewer",
       "why": "Revisa la misma pull request con otro modelo, que ve otros fallos."
     },
+    "repo-reader": {
+      "tier": "standard",
+      "why": "Lee y filtra el repositorio para la entrevista: con un modelo ligero, el resumen puede dejar fuera lo que importa y se pregunta lo que el repositorio ya responde."
+    },
     "pr-judge": {
       "tier": "heavy",
       "why": "Contrasta las dos revisiones con el código y decide el resultado."

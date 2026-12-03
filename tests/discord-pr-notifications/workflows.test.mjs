@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const action = readFileSync(new URL('../../.github/actions/discord-pr-notifications/action.yml', import.meta.url), 'utf8');
@@ -8,7 +8,10 @@ const confirmationTrigger = readFileSync(new URL('../../.github/workflows/discor
 const packagePublisher = readFileSync(new URL('../../.github/workflows/discord-pr-publish.yml', import.meta.url), 'utf8');
 const docs = readFileSync(new URL('../../docs/DISCORD-PR-NOTIFICATIONS.md', import.meta.url), 'utf8');
 // Sin agente manage-pr: la revisión la pide el orquestador.
-const orchestrator = readFileSync(new URL('../../.apm/skills/delivery-workflow/SKILL.md', import.meta.url), 'utf8');
+const skillDir = new URL('../../.apm/skills/delivery-workflow/', import.meta.url);
+const orchestrator = [new URL('SKILL.md', skillDir), ...readdirSync(new URL('references/', skillDir)).map((f) => new URL(`references/${f}`, skillDir))]
+  .map((f) => readFileSync(f, 'utf8'))
+  .join('\n');
 
 test('el orquestador no incluye el aviso optativo de Discord en la revisión', () => {
   assert.doesNotMatch(orchestrator, /discord-reviewers|discord-map|Discord:/);

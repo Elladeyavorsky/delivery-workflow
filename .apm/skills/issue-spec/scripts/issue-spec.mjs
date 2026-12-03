@@ -348,16 +348,27 @@ function screenedLines(reviewDecision, screened) {
 
 export const NOTHING_PENDING = "No hay cambios pedidos desde la última revisión.";
 
-// En simple mode nadie marca una decisión: o queda texto pendiente o se dice que no lo hay.
-function pendingLines(screened) {
+// Las notas con texto de un screened: lo que entrega `reviews` sin --summary.
+function notesWithText(screened) {
   const withBody = (list) => list.filter((item) => item.body?.trim());
-  const notes = {
+  return {
     reviews: withBody(screened.notes.reviews),
     comments: withBody(screened.notes.comments),
     lineComments: withBody(screened.notes.lineComments.filter((comment) => !comment.isResolved)),
   };
+}
+
+// En simple mode nadie marca una decisión: o queda texto pendiente o se dice que no lo hay.
+function pendingLines(screened) {
+  const notes = notesWithText(screened);
   if (Object.values(notes).some((list) => list.length)) return screenedLines(null, { ...screened, notes });
   return [NOTHING_PENDING, ...accountLines(screened)].join("\n\n");
+}
+
+// `reviews --summary`: cuántas notas con texto hay, quién pide cambios y las cuentas, sin el texto de ninguna nota.
+function summaryLines(screened, extra = []) {
+  const count = Object.values(notesWithText(screened)).reduce((total, list) => total + list.length, 0);
+  return [count ? `Cambios pedidos: ${count}` : NOTHING_PENDING, ...extra, ...accountLines(screened)].join("\n");
 }
 
 function closesIssue(body, number) {
@@ -367,7 +378,7 @@ function closesIssue(body, number) {
 }
 
 // La revisión del merge request abierto que cierra la issue. En simple mode cuenta también quien lo creó.
-async function gitlabReviewNotes(api, number, viewer, accepted, { solo = false, since = null } = {}) {
+async function gitlabReviewNotes(api, number, viewer, accepted, { solo = false, since = null, summary = false } = {}) {
   const found = (await listOpenMergeRequests(api)).find((item) => closesIssue(item.description, number));
   if (!found) throw new IssueSpecError("No hay un merge request abierto que cierre esta issue.", 1);
   const review = await reviewSummary(api, found, { withAuthor: solo });
@@ -401,9 +412,10 @@ async function gitlabReviewNotes(api, number, viewer, accepted, { solo = false, 
     viewer,
     accepted,
   );
-  if (solo) return `${pendingLines(screened)}\n`;
+  if (solo) return `${summary ? summaryLines(screened) : pendingLines(screened)}\n`;
   const extra = [`Piden cambios: ${review.askers.join(", ") || "nadie"}`];
   if (!review.statesAvailable) extra.push("Esta instancia no dice quién pidió cambios: la decisión sale de los hilos y las aprobaciones.");
+  if (summary) return `${summaryLines(screened, extra)}\n`;
   return `${screenedLines(review.decision, screened)}\n\n${extra.join("\n")}\n`;
 }
 
@@ -497,7 +509,7 @@ function parseArgs(args) {
   const [command, number, ...rest] = args;
   if (!command || !/^\d+$/.test(number ?? "")) {
     throw new IssueSpecError(
-      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] [--reset-tasks] | tick N TASK-NN [TASK-NN …] --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] | revision N F",
+      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] [--reset-tasks] | tick N TASK-NN [TASK-NN …] --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] [--summary] | revision N F",
       1,
     );
   }
@@ -506,6 +518,7 @@ function parseArgs(args) {
     if (rest[i] === "--revision") options.revision = true;
     else if (rest[i] === "--since-close") options.sinceClose = true;
     else if (rest[i] === "--simple") options.solo = true;
+    else if (rest[i] === "--summary") options.summary = true;
     else if (rest[i] === "--reset-tasks") options.resetTasks = true;
     else if (rest[i].startsWith("--")) options[rest[i].slice(2)] = rest[++i];
     else options.positional.push(rest[i]);
@@ -750,7 +763,7 @@ async function execute(
   if (command === "reviews") {
     const accepted = parseLogins(options.accept);
     const since = options.solo ? await lastRevisionDate(accepted) : null;
-    if (api) return gitlabReviewNotes(api, number, await viewerLogin(), accepted, { solo: options.solo, since });
+    if (api) return gitlabReviewNotes(api, number, await viewerLogin(), accepted, { solo: options.solo, since, summary: options.summary });
     const prs = JSON.parse(await call(["pr", "list", ...repo, "--state", "open", "--json", "number,body,url,reviewDecision"])) || [];
     const pr = (Array.isArray(prs) ? prs : []).find((item) => closesIssue(item.body, number));
     if (!pr) throw new IssueSpecError("No hay una pull request abierta que cierre esta issue.", 1);
@@ -759,6 +772,10 @@ async function execute(
     const lineComments = await markResolved(pr.number, await listRendered(`pulls/${pr.number}/comments`));
     const recent = { reviews: newerThan(reviews, since), comments: newerThan(comments, since), lineComments };
     const screened = screenNotes(options.solo ? withoutBots(recent) : recent, await viewerLogin(), accepted);
+    if (options.summary) {
+      const askers = [...new Set(screened.notes.reviews.filter((review) => review.state === "CHANGES_REQUESTED").map(authorOf))];
+      return `${summaryLines(screened, options.solo ? [] : [`Piden cambios: ${askers.join(", ") || "nadie"}`])}\n`;
+    }
     return `${options.solo ? pendingLines(screened) : screenedLines(pr.reviewDecision, screened)}\n`;
   }
   if (command === "revision") {

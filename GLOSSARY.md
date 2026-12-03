@@ -179,7 +179,7 @@ El primer commit de una tarea, `chore: open #N`, que permite abrir la pull reque
 _Evitar_: commit inicial
 
 **Entrevista**:
-La conversación con la que se piensa la tarea, en tandas de preguntas con respuesta recomendada. Hay dos: con el repositorio y libre.
+La conversación con la que se piensa la tarea, en tandas de preguntas con respuesta recomendada. Hay dos: con el repositorio y libre. En la del repositorio, las lecturas de código, documentación e issues las hace el subagente `repo-reader`, y el orquestador pregunta con su resumen.
 _Evitar_: grill
 
 **Tanda**:

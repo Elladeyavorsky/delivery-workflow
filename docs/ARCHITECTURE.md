@@ -64,7 +64,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación | `.apm/skills/*/SKILL.md`, `.apm/agents/*.agent.md` | Instrucciones que lee el agente. |
+| Presentación | `.apm/skills/*/SKILL.md`, `.apm/skills/*/references/*.md`, `.apm/agents/*.agent.md` | Instrucciones que lee el agente. Las de `references/` las lee la skill a demanda, cuando su `SKILL.md` lo indica. |
 | Servicios (aplicación + dominio) | `.apm/skills/*/scripts/*.{mjs,sh,py}` | Cada skill lanza su script. Ligera. |
 | Infraestructura | Llamadas a `gh`, `git`, APIs y ficheros desde esos scripts | |
 | Shared | `.apm/skills/*/assets/` | Plantillas y copias, sin negocio. |
@@ -100,7 +100,7 @@ Ruta: `.apm/`. Skills, agentes y sus scripts, que `apm install` copia a la herra
 - Intensidad:
   - cada skill: ligera
   - `docs_rag` (dentro de `setup-docs-rag`): ligera
-- Organización: por skill, con `scripts/` y `assets/` como ya está.
+- Organización: por skill, con `scripts/` y `assets/` como ya está, y `references/` cuando la skill reparte sus instrucciones en ficheros que se leen a demanda.
 - Nombres de archivo: kebab-case en skills; el script principal lleva el nombre de la skill.
 - Unidades por archivo: un script principal por skill.
 
