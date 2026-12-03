@@ -166,7 +166,7 @@ test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1",
   assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);
   assert.match(text, /postgres:17\./);
   assert.match(text, /redis:7\./);
-  assert.match(text, /# Langfuse v4 requires ClickHouse 25\.12 or newer\./);
+  assert.match(text, /Langfuse v4 requiere ClickHouse 25\.12/);
   assert.match(text, /clickhouse-server:25\.12\.11\.4/);
 });
 
