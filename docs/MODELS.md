@@ -7,7 +7,7 @@ Funciona con los agentes compatibles que tengan carpeta de agentes en el proyect
 ## Cómo se usa
 
 1. `apm install` (o `apm update`).
-2. `/configure-models`: detecta los modelos disponibles, propone uno por agente indicando el motivo y solicita confirmación una sola vez: «¿Los aceptas? [Enter = sí | nombre del agente para cambiarlo]».
+2. `/configure-models` (sin argumentos hace `detect`: no pregunta qué orden quieres): detecta los modelos disponibles, propone un modelo y un esfuerzo por agente indicando el motivo y solicita confirmación una sola vez: «¿Los aceptas? [Enter = sí | nombre del agente para cambiarlo]».
 3. Para cambiar uno, indica el nombre del agente y el modelo (de la lista o escrito a mano). Enter equivale a no asignar modelo, de modo que el agente hereda el del chat.
 
 Las elecciones se guardan en `.git/delivery-workflow-models.json`: son personales y git no las registra. Sin la skill, desde la raíz del proyecto (la carpeta es `.agents/skills` en opencode, Cursor y Codex, y `.claude/skills` en Claude Code):
@@ -30,6 +30,31 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 | `code-developer`, `code-tester`, `concept-tester` | estándar | Escriben código y pruebas y comparan la documentación con el código: un modelo insuficiente puede dar aprobaciones erróneas. |
 
 Los agentes `manage-issue`, `manage-pr`, `manage-branch` y `manage-commit` ya no existen: el orquestador lanza esas skills directamente, sin subagente. Si tu `configure-models` guardó modelos para ellos, se ignoran.
+
+## Esfuerzo de razonamiento
+
+Un modelo grande con el esfuerzo más alto es el más lento y el que más tokens gasta. Los proveedores lo desaconsejan como punto de partida: Anthropic dice que `max` «runs slower and costs more than at `xhigh`, often for only a small gain» ([Effort](https://platform.claude.com/docs/en/build-with-claude/effort)), OpenAI deja `medium` por defecto y `xhigh` solo si tus evaluaciones lo justifican ([Reasoning models](https://developers.openai.com/api/docs/guides/reasoning.md)) y Google avisa de que `xhigh` «increases latency and token use and can cause overthinking» ([Gemini thinking](https://aistudio.google.com/docs/thinking?generate-content=true)).
+
+Por eso cada nivel lleva un esfuerzo, y ninguno `xhigh` ni `max`. Está en `efforts.levels` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json), la única fuente: para cambiarlo, edita ese archivo y repite `apply`.
+
+| Nivel | Esfuerzo | Por qué |
+|---|---|---|
+| pesado | `high` | Razona a fondo, sin pagar el coste de `xhigh`. |
+| segunda opinión | `high` | Razona como el primer revisor, con otro modelo. |
+| estándar | `medium` | Equilibrio entre calidad, tokens y tiempo. |
+| ligero | `low` | Tareas acotadas: razonar más solo añade espera. |
+
+| Herramienta | Esfuerzo en el archivo del agente |
+|---|---|
+| Claude Code | `effort:` ([Subagents](https://code.claude.com/docs/en/sub-agents)): `low`, `medium`, `high`, `xhigh` o `max`, según el modelo. |
+| Codex | `model_reasoning_effort`, clave de primer nivel del `.toml` ([Subagents](https://developers.openai.com/codex/subagents)). |
+| opencode | No se escribe: solo admite el esfuerzo como sufijo del modelo (`modelo#variante`) y acepta una variante que no existe sin avisar. |
+| Cursor | No se escribe: el esfuerzo va en el nombre del modelo, no en un campo del agente. Elígelo con `--set`. |
+
+- `detect` enseña el esfuerzo y su motivo de cada agente. `apply` lo escribe junto al modelo y `reset` lo quita. Un agente sin modelo (hereda el del chat) no lleva esfuerzo.
+- El esfuerzo no se guarda en `.git/delivery-workflow-models.json`: sale siempre del perfil.
+- Bajar el esfuerzo reduce el razonamiento, pero en Opus 5 y Fable 5.2 no acorta la respuesta visible ([Prompting Opus 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5)).
+- Ninguna de las dos documentaciones dice qué pasa con un nivel que el modelo no admite. No se probó con un Claude Code ni un Codex reales: si un agente falla al llamarlo, baja su nivel en el perfil.
 
 ## A dónde van los datos: la base de transferencia
 
