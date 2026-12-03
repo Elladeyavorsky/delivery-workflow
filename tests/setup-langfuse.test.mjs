@@ -156,6 +156,24 @@ test("el diseño documenta límites CB-03, Cursor sin tokens y OpenCode por sesi
   assert.match(String(cursorStop.role), /tokens null|límite/i);
 });
 
+test("la matriz y el diseño documentan que solo session.step.ended da tokens en OpenCode", () => {
+  const matrix = loadJson("telemetry-capability-matrix.json");
+  const opencode = matrix.tools.opencode;
+
+  assert.match(String(opencode.lifecycleEvents.usageRole), /metadata\.cumulativeUsage|acumulado/i);
+  const sources = (opencode.tokens.sources ?? []).join("\n");
+  assert.match(sources, /session\.step\.ended/);
+  assert.doesNotMatch(sources, /session\.usage\.(updated|recorded)/);
+  const absentOn = (opencode.tokens.absentOn ?? []).join("\n");
+  assert.match(absentOn, /session\.usage\.(updated|recorded)/);
+  assert.match(absentOn, /metadata\.cumulativeUsage/);
+
+  const design = loadJson("adapter-design.json");
+  const openLimits = (design.adapters.opencode.limits ?? []).join("\n");
+  assert.match(openLimits, /session\.step\.ended/);
+  assert.match(openLimits, /metadata\.cumulativeUsage/);
+});
+
 test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1", () => {
   assert.ok(existsSync(COMPOSE_TEMPLATE), "docker-compose.yml de assets");
   const text = readFileSync(COMPOSE_TEMPLATE, "utf8");
@@ -166,7 +184,7 @@ test("compose plantilla fija versiones Langfuse v4 y publica solo en 127.0.0.1",
   assert.doesNotMatch(text, /^\s*-\s+3000:3000\s*$/m);
   assert.match(text, /postgres:17\./);
   assert.match(text, /redis:7\./);
-  assert.match(text, /Langfuse v4 requiere ClickHouse 25\.12/);
+  assert.match(text, /# Langfuse v4 requiere ClickHouse 25\.12 como mínimo\./);
   assert.match(text, /clickhouse-server:25\.12\.11\.4/);
 });
 

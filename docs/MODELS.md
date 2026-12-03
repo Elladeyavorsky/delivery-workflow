@@ -31,6 +31,31 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 
 Los agentes `manage-issue`, `manage-pr`, `manage-branch` y `manage-commit` ya no existen: el orquestador lanza esas skills directamente, sin subagente. Si tu `configure-models` guardó modelos para ellos, se ignoran.
 
+## A dónde van los datos: la base de transferencia
+
+Cuando un agente trabaja, manda texto de tu proyecto (código, issues, a veces nombres o correos) a los servidores de una empresa, que lo procesa y devuelve la respuesta. Ese texto puede llevar datos personales, y el RGPD dice a dónde pueden viajar ([capítulo V](https://eur-lex.europa.eu/eli/reg/2016/679/oj), artículos 44 a 49; CELEX `32016R0679`).
+
+Lo que importa es el **proveedor**, no el modelo: la empresa en cuyos servidores se ejecuta y que recibe el texto. La misma familia de modelos se puede usar a través de proveedores distintos, con bases distintas. En opencode el proveedor es el prefijo del modelo (`proveedor/modelo`). En Claude Code, Codex y Cursor es la empresa de la herramienta: los fabricantes de los modelos son sus subencargados, que ella publica.
+
+### La regla
+
+Los datos personales pueden ir:
+
+1. a la UE/EEE, sin transferencia (art. 44);
+2. a un país con decisión de adecuación de la Comisión (art. 45). En EE. UU., solo a organizaciones de la lista del Marco de Privacidad de Datos, que es la que nombra la decisión;
+3. a otro sitio con cláusulas contractuales tipo (art. 46, Decisión de Ejecución 2021/914, CELEX `32021D0914`).
+
+La lista de países con decisión no se copia aquí: la mantiene la Comisión y `/configure-models` la lee en EUR-Lex cuando hace falta (las relaciones `basis_for` del RGPD y las de la Directiva 95/46, CELEX `31995L0046`, cuyas decisiones siguen valiendo por el art. 45.9). El criterio no nombra países ni modelos.
+
+### Cómo se aplica al elegir modelos
+
+- La base se declara por proveedor, con `apply --basis BASE --source URL` (en opencode, con `--provider`). Las bases son `eee`, `adecuacion`, `clausulas` y `ninguna`: salen de los artículos de arriba y están en `transfers.bases` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json), la única fuente. `--source` es la URL del documento del proveedor que dice dónde procesa los datos: su contrato de tratamiento, su política o su lista de subencargados.
+- Se guarda con la fecha en `.git/delivery-workflow-models.json`, junto al proveedor. Si alguien pregunta «¿por qué usáis este modelo?», se enseña la ley, la fuente del proveedor y la fecha. `reset` quita los modelos y conserva las bases.
+- `detect` devuelve `transfer`: el proveedor, su base (o `null`) y las bases posibles. Sin base, `notes` dice «Falta la base de transferencia», `check-status` lo lista y el script no aplica ningún modelo de ese proveedor: los agentes heredan el del chat hasta que se declare.
+- Con `ninguna`, el script no propone ni aplica ningún modelo de ese proveedor, y `--set` con uno de ellos falla. La skill propone otro proveedor y decide la persona.
+
+Cuando el proveedor es nuevo o cambia, la skill busca ella misma dónde procesa los datos, lo cruza con la regla leída en EUR-Lex y propone la base con su fuente. La persona solo confirma. Si la skill no encuentra la fuente, no declara base y no se aplican modelos de ese proveedor.
+
 ## El modelo del orquestador
 
 El orquestador no es un agente con fichero propio: es la sesión donde llamas a `/delivery-workflow`, y usa el modelo que elijas en el chat. `/configure-models` no lo puede fijar. Elige un modelo rápido para esa sesión:

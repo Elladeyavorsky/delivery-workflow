@@ -320,12 +320,12 @@ cat >"${work}/bin/cursor-agent" <<CA
 cat "${package}/tests/fixtures/configure-models/cursor-agent-models.txt"
 CA
 chmod +x "${work}/bin/cursor-agent"
-check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set code-tester=composer-2.5
+check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --basis eee --source https://example.invalid/dpa --set code-tester=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8)" <<<"$status"
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8" <<<"$status"
 cp "${package}/.apm/agents/concept-tester.agent.md" .cursor/agents/concept-tester.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8)" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
@@ -632,6 +632,15 @@ for agent in concept-developer concept-tester; do
   check "${agent} recibe el primer id CL-NN libre sin valor por defecto" bash -c "grep -qF 'primer id \`CL-NN\` libre' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'desde el primer id libre del encargo' '${package}/.apm/agents/${agent}.agent.md' && ! grep -qiE 'por defecto|CL-01 si|empieza en .?CL-01' '${package}/.apm/agents/${agent}.agent.md'"
 done
 check "delivery-workflow cierra el bloque sin gastar ronda" bash -c "grep -qF '**Cierre del bloque:** No gasta ronda.' '$dw'"
+check "delivery-workflow abre el encargo de cierre de documentación en sesión nueva" grep -qF 'El encargo de documentación final del cierre (paso 3.1) es la excepción: se abre siempre en sesión nueva' "$dw"
+check "delivery-workflow pide concept-developer en sesión nueva para el cierre" grep -qF '`concept-developer` **en sesión nueva**, una sola vez, con el encargo de cierre' "$dw"
+check "delivery-workflow pide cruzar la tabla de documentos antes de cerrar" grep -qF 'Antes de cerrar su task de documentación, cruza la tabla `## Documentos` de `AGENTS.md`' "$dw"
+check "delivery-workflow no olvida security.md y system-card.md" grep -qF 'también `docs/security.md` y `docs/system-card.md` si figuran' "$dw"
+check "delivery-workflow pide el reporte de comprobados, cambiados y sin cambios" grep -qF 'dice en el reporte qué ficheros comprobó, cuáles cambió y cuáles dejó igual con su motivo' "$dw"
+check "concept-developer recibe el encargo de cierre en sesión nueva" grep -qF 'este encargo llega siempre en sesión nueva, aunque el orquestador pueda continuarte' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer cruza la tabla de documentos antes de cerrar" grep -qF 'Antes de cerrar tu task de documentación, cruza la tabla `## Documentos` de `AGENTS.md`' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer no deja sin revisar security.md y system-card.md" grep -qF 'No dejes sin revisar `docs/security.md` ni `docs/system-card.md` cuando figuren en la tabla' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer reporta comprobados, cambiados y sin cambios con motivo" grep -qF 'los ficheros de documentación comprobados, los que has cambiado y los que has dejado igual con su motivo' "${package}/.apm/agents/concept-developer.agent.md"
 check "delivery-workflow comprueba el rastro antes de dar por pasada la spec" grep -qF '`issue-spec trace N` confirma que cada task marcada tiene rastro' "$dw"
 check "delivery-workflow corrige las observaciones sin gastar ronda" grep -qF 'Si pasa con observaciones, de documentación o de redacción, se corrigen una sola vez, sin gastar ronda' "$dw"
 check "delivery-workflow publica las dos listas de observaciones" grep -qF 'sus observaciones de documentación y de redacción en dos listas' "$dw"
