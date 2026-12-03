@@ -4,7 +4,7 @@ Se lee para inferir el mapa cuando falta, para el patrón de nombres y para nomb
 
 ## Inferir el mapa
 
-Base de R-AGT-01. Si `docs/ARCHITECTURE.md` ya existe, añade las secciones de `assets/ARCHITECTURE.template.md` que falten; conserva texto y rutas. No sustituyas el fichero ni reorganices carpetas para imitar ejemplos.
+Base de R-AGT-01. Si `docs/ARCHITECTURE.md` ya existe, se lee y no se completa: solo cambia la parte afectada cuando la tarea cambia una decisión estable (capas, módulos, framework, organización, variante de un módulo, errores, fronteras o una excepción). Conserva texto y rutas. No sustituyas el fichero ni reorganices carpetas para imitar ejemplos.
 
 Si no existe `docs/ARCHITECTURE.md`:
 
@@ -46,7 +46,7 @@ El patrón conceptual es fijo; la forma escrita (mayúsculas, separadores, sufij
 
 ## Nombrar operaciones
 
-Una operación se llama por lo que hace en el negocio, con el verbo que usaría alguien del negocio, tomado del vocabulario del mapa (R-EST-10).
+Una operación se llama por lo que hace en el negocio, con el verbo que usaría alguien del negocio, tomado de las operaciones que ya existen en el código (R-EST-10).
 
 | CRUD | Intención |
 | --- | --- |
@@ -56,7 +56,7 @@ Una operación se llama por lo que hace en el negocio, con el verbo que usaría 
 | `getOrder` | `findOrder` |
 
 - **R-EST-09 (DEF)** Cada operación que define el proyecto (caso de uso, método de entidad, de repositorio o de puerto, operación de presentación y función de un cliente de API) DEBE nombrarse con un verbo del negocio y su objeto (`placeOrder`, `cancelOrder`). NO DEBE nombrarse con un verbo sin objeto de negocio (`update`, `handle`, `process`), con un verbo del protocolo (`post`, `patch`, `put`) ni con `get`, `fetch`, `update` o `delete` cuando el negocio tiene un término propio (`cancelOrder`, no `deleteOrder`). `create` y `delete` con su objeto valen solo si son literalmente la operación del negocio (`createCountry` en un catálogo de la variante ligera). Quedan fuera los nombres que impone el framework (R-EST-08), los accesores de datos que impone el lenguaje y lo privado de un adaptador.
-- **R-EST-10 (DEF)** El proyecto DEBERÍA declarar en `docs/ARCHITECTURE.md` el vocabulario de operaciones de cada módulo y un único verbo de lectura (si no declara ninguno, `find`). El agente DEBE buscar ahí el término antes de nombrar una operación; si falta, lo añade y, si el flujo es interactivo, lo confirma.
+- **R-EST-10 (DEF)** El proyecto DEBERÍA declarar en `docs/ARCHITECTURE.md` un único verbo de lectura (si no declara ninguno, `find`). El agente DEBE tomar el término de una operación de las que ya existen en el código del módulo; si el término es nuevo, lo fija en el plan de la tarea y, si el flujo es interactivo, lo confirma. Los términos de cada operación NO DEBEN añadirse a `docs/ARCHITECTURE.md`.
 - **R-DOM-06 (DEF)** Los métodos de repositorio DEBEN nombrar la pregunta (`findPendingOrdersOf`) o la operación del negocio. En la variante completa, el repositorio de un agregado PUEDE persistirlo con `save`, porque la intención va en el método de la entidad; en la ligera, la función de acceso a datos se llama como la operación. NO DEBEN exponer actualizaciones genéricas (`update(id, cambios)`) ni filtros arbitrarios (`findBy(filtro)`).
 - **R-INF-05 (DEF)** Un adaptador, incluido el cliente de API de un frontend, DEBE exponer solo los métodos del puerto o de la interfaz que implementa (`PaymentGateway.charge`). El método HTTP, la URL y las llamadas a la librería quedan dentro.
 - **R-PRE-06 (DEF)** Una API HTTP DEBE tener una ruta por operación de negocio, con sustantivos del negocio y el método HTTP que corresponda (`POST /orders/{id}/lines`, `POST /orders/{id}/cancellation`). NO DEBE haber un `PATCH` ni un `PUT` genérico que haga operaciones distintas según los campos. El *handler* se llama como su caso de uso.
