@@ -4,7 +4,7 @@ import { writeFile, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  parseBody, hashTop, replaceSections, tickTask, setState, findSecret, run, MAX_BODY,
+  parseBody, hashTop, preserveCheckedTasks, replaceSections, tickTasks, tickTask, setState, findSecret, run, MAX_BODY,
   isRevisionComment, latestRevision, nextRevisionNumber, ensureRevisionHeader, formatReviewNotes,
   isTrusted, TRUSTED_ROLES, roundMark, sinceLastClose, untracedTasks, NOTHING_PENDING, isBot,
 } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
@@ -26,6 +26,28 @@ test("escribir el plan conserva la spec, las tasks y la parte de arriba", () => 
   assert.equal(parsed.sections.plan, "### Diseño técnico\n\nX");
   assert.ok(parsed.sections.tasks.includes("TASK-10"));
   assert.ok(next.indexOf("## Spec") < next.indexOf("## Plan") && next.indexOf("## Plan") < next.indexOf("## Tasks"));
+});
+
+test("preserveCheckedTasks conserva las [x] de los ids presentes y no reañade los eliminados", () => {
+  const original = "- [x] **TASK-01:** Uno\n- [ ] **TASK-10:** Diez\n- [x] **TASK-20:** Veinte\n";
+  const incoming = "- [ ] **TASK-01:** Uno editado\n- [ ] **TASK-02:** Nueva\n";
+  const next = preserveCheckedTasks(original, incoming);
+  assert.match(next, /^- \[x\] \*\*TASK-01:\*\*/m);
+  assert.match(next, /^- \[ \] \*\*TASK-02:\*\*/m);
+  assert.doesNotMatch(next, /TASK-20/);
+});
+
+test("write con --tasks conserva las [x] salvo con --reset-tasks", () => {
+  const checked = tickTask(BODY, "TASK-01", hashTop(TOP));
+  const incoming = "## Tasks\n\n- [ ] **TASK-01:** Uno\n- [ ] **TASK-10:** Diez";
+
+  const kept = replaceSections(checked, { tasks: incoming }, hashTop(TOP), MAX_BODY, { resetTasks: false });
+  assert.match(kept, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(kept, /- \[ \] \*\*TASK-10:\*\*/);
+
+  const reset = replaceSections(checked, { tasks: incoming }, hashTop(TOP), MAX_BODY, { resetTasks: true });
+  assert.match(reset, /- \[ \] \*\*TASK-01:\*\*/);
+  assert.match(reset, /- \[ \] \*\*TASK-10:\*\*/);
 });
 
 test("si la parte de arriba cambió, no se escribe y sale con 3", () => {
@@ -53,6 +75,44 @@ test("tick marca solo la task pedida, no la que empieza igual", () => {
   assert.ok(next.includes("- [ ] **TASK-10:**"));
   assert.equal(tickTask(next, "TASK-01", hashTop(TOP)), null);
   assert.throws(() => tickTask(BODY, "TASK-02", hashTop(TOP)), { code: 1 });
+});
+
+test("tickTasks marca un lote en una sola escritura e informa los ya marcados", () => {
+  const checked = tickTask(BODY, "TASK-01", hashTop(TOP));
+  const all = tickTasks(BODY, ["TASK-01", "TASK-10"], hashTop(TOP));
+  assert.deepEqual(all.marked, ["TASK-01", "TASK-10"]);
+  assert.deepEqual(all.already, []);
+  assert.match(all.body, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(all.body, /- \[x\] \*\*TASK-10:\*\*/);
+
+  const mixed = tickTasks(checked, ["TASK-01", "TASK-10"], hashTop(TOP));
+  assert.deepEqual(mixed.marked, ["TASK-10"]);
+  assert.deepEqual(mixed.already, ["TASK-01"]);
+  assert.match(mixed.body, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(mixed.body, /- \[x\] \*\*TASK-10:\*\*/);
+});
+
+test("tickTasks omite ids repetidos y falla con un id ausente", () => {
+  const repeated = tickTasks(BODY, ["TASK-01", "TASK-01"], hashTop(TOP));
+  assert.deepEqual(repeated.marked, ["TASK-01"]);
+  assert.deepEqual(repeated.already, []);
+  assert.throws(() => tickTasks(BODY, ["TASK-02"], hashTop(TOP)), { code: 1 });
+});
+
+test("run tick con varios ids escribe una sola vez y mantiene el mensaje de un id", async () => {
+  const calls = [];
+  const call = async (args) => {
+    calls.push(args);
+    if (args[0] === "issue" && args[1] === "view") return JSON.stringify({ body: BODY });
+    return "";
+  };
+
+  const many = await run(["tick", "7", "TASK-01", "TASK-10", "--expect-top", hashTop(TOP)], { run: call });
+  assert.match(many, /TASK-01, TASK-10 marcadas/);
+  assert.equal(calls.filter((a) => a[1] === "edit").length, 1);
+
+  const single = await run(["tick", "7", "TASK-01", "--expect-top", hashTop(TOP)], { run: call });
+  assert.match(single, /^Issue #7: TASK-01 marcada\.$/m);
 });
 
 test("state cambia la línea Estado con la fecha", () => {

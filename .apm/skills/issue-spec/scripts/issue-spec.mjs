@@ -422,27 +422,64 @@ function checkWritable(body, limit = MAX_BODY) {
   }
 }
 
-export function replaceSections(body, replacements, expected, limit = MAX_BODY) {
+// Conserva las casillas marcadas del cuerpo remoto en el contenido entrante.
+// Solo toca los ids que siguen presentes: una task eliminada no reaparece.
+export function preserveCheckedTasks(original, incoming) {
+  const checked = new Set(
+    [...normalize(original ?? "").matchAll(/^[ \t]*- \[([xX])\] \*\*(TASK-\d+):\*\*/gm)].map((m) => m[2]),
+  );
+  return normalize(incoming ?? "").replace(
+    /^([ \t]*- )\[([ xX])\]([ \t]*\*\*(TASK-\d+):\*\*)/gm,
+    (line, prefix, mark, rest, id) => `${prefix}[${checked.has(id) || mark === "X" ? "x" : mark}]${rest}`,
+  );
+}
+
+export function replaceSections(body, replacements, expected, limit = MAX_BODY, options = {}) {
   const parsed = parseBody(body);
   checkTop(parsed, expected);
-  for (const [name, content] of Object.entries(replacements)) parsed.sections[name] = stripHeading(name, content);
+  for (const [name, content] of Object.entries(replacements)) {
+    let section = stripHeading(name, content);
+    if (name === "tasks" && !options.resetTasks) {
+      section = preserveCheckedTasks(parsed.sections.tasks ?? "", section);
+    }
+    parsed.sections[name] = section;
+  }
   const next = buildBody(parsed);
   checkWritable(next, limit);
   return next;
 }
 
-export function tickTask(body, task, expected) {
+// Marca varios ids en una sola escritura. Los ya marcados se omiten y se informan.
+export function tickTasks(body, tasks, expected) {
   const parsed = parseBody(body);
   checkTop(parsed, expected);
   if (parsed.sections.tasks === undefined) throw new IssueSpecError("La issue no tiene sección Tasks.", 1);
-  const pattern = new RegExp(`^(\\s*- )\\[ \\]( \\*\\*${task}:\\*\\*)`, "m");
-  if (!pattern.test(parsed.sections.tasks)) {
-    const done = new RegExp(`^\\s*- \\[x\\] \\*\\*${task}:\\*\\*`, "mi");
-    if (done.test(parsed.sections.tasks)) return null;
-    throw new IssueSpecError(`No hay ninguna ${task} sin marcar en Tasks.`, 1);
+  const seen = new Set();
+  for (const task of tasks) {
+    if (!/^TASK-\d+$/.test(task)) throw new IssueSpecError("Indica la task como TASK-NN.", 1);
+    seen.add(task);
   }
-  parsed.sections.tasks = parsed.sections.tasks.replace(pattern, "$1[x]$2");
-  return buildBody(parsed);
+  const marked = [];
+  const already = [];
+  let section = parsed.sections.tasks;
+  for (const task of seen) {
+    const pattern = new RegExp(`^(\\s*- )\\[ \\]( \\*\\*${task}:\\*\\*)`, "m");
+    if (pattern.test(section)) {
+      section = section.replace(pattern, "$1[x]$2");
+      marked.push(task);
+    } else if (new RegExp(`^\\s*- \\[x\\] \\*\\*${task}:\\*\\*`, "mi").test(section)) {
+      already.push(task);
+    } else {
+      throw new IssueSpecError(`No hay ninguna ${task} sin marcar en Tasks.`, 1);
+    }
+  }
+  parsed.sections.tasks = section;
+  return { body: buildBody(parsed), marked, already };
+}
+
+export function tickTask(body, task, expected) {
+  const { body: next, marked } = tickTasks(body, [task], expected);
+  return marked.length ? next : null;
 }
 
 export function setState(body, state, date, expected) {
@@ -460,7 +497,7 @@ function parseArgs(args) {
   const [command, number, ...rest] = args;
   if (!command || !/^\d+$/.test(number ?? "")) {
     throw new IssueSpecError(
-      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] | tick N TASK-NN --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] | revision N F",
+      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] [--reset-tasks] | tick N TASK-NN [TASK-NN …] --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] | revision N F",
       1,
     );
   }
@@ -469,6 +506,7 @@ function parseArgs(args) {
     if (rest[i] === "--revision") options.revision = true;
     else if (rest[i] === "--since-close") options.sinceClose = true;
     else if (rest[i] === "--simple") options.solo = true;
+    else if (rest[i] === "--reset-tasks") options.resetTasks = true;
     else if (rest[i].startsWith("--")) options[rest[i].slice(2)] = rest[++i];
     else options.positional.push(rest[i]);
   }
@@ -654,17 +692,25 @@ async function execute(
     if (!Object.keys(replacements).length) throw new IssueSpecError("Indica al menos --spec, --plan o --tasks.", 1);
     const { id, body } = await source();
     const limit = id == null ? limits.issue : limits.comment;
-    await persist(replaceSections(body, replacements, options["expect-top"], limit), id);
+    await persist(replaceSections(body, replacements, options["expect-top"], limit, { resetTasks: options.resetTasks }), id);
     return `Issue #${number}: ${Object.keys(replacements).join(", ")} escritas.`;
   }
   if (command === "tick") {
-    const task = options.positional[0];
-    if (!/^TASK-\d+$/.test(task ?? "")) throw new IssueSpecError("Indica la task como TASK-NN.", 1);
+    const tasks = options.positional;
+    if (!tasks.length || tasks.some((task) => !/^TASK-\d+$/.test(task))) {
+      throw new IssueSpecError("Indica la task como TASK-NN.", 1);
+    }
     const { id, body } = await source();
-    const next = tickTask(body, task, options["expect-top"]);
-    if (next === null) return `Issue #${number}: ${task} ya estaba marcada.`;
-    await persist(next, id);
-    return `Issue #${number}: ${task} marcada.`;
+    const { body: next, marked, already } = tickTasks(body, tasks, options["expect-top"]);
+    const lines = [];
+    if (marked.length) {
+      await persist(next, id);
+      lines.push(`Issue #${number}: ${marked.join(", ")} marcada${marked.length === 1 ? "" : "s"}.`);
+    }
+    if (already.length) {
+      lines.push(`Issue #${number}: ${already.join(", ")} ya estaba${already.length === 1 ? "" : "n"} marcada${already.length === 1 ? "" : "s"}.`);
+    }
+    return lines.join("\n");
   }
   if (command === "state") {
     const { id, body } = await source();
