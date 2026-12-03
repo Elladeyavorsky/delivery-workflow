@@ -54,7 +54,7 @@ Un modelo grande con el esfuerzo más alto es el más lento y el que más tokens
 - `apply` lo escribe junto al modelo: `effort:` en Claude Code y `model_reasoning_effort` en Codex. Un agente sin modelo (hereda el del chat) no lleva esfuerzo. El esfuerzo no se guarda: sale siempre del perfil, así que un cambio en `agent-profiles.json` llega en el siguiente `apply`.
 - opencode y Cursor no lo aceptan en el archivo del agente y `notes` lo dice. El esfuerzo de esas herramientas queda con el criterio de modelo: no lo inventes.
 - Bajar el esfuerzo reduce el razonamiento, no la longitud de la respuesta visible en Opus 5 y Fable 5.2.
-- Ninguna documentación dice qué pasa con un nivel que el modelo no admite: si el agente falla al llamarlo, cámbialo en `agent-profiles.json`.
+- Ninguna documentación dice qué pasa con un nivel que el modelo no admite. Claude Code acepta sin error un valor inventado, así que no esperes un aviso: si el agente falla o el esfuerzo no parece aplicarse, revisa el nivel en `agent-profiles.json`.
 
 #### Revisión de pull requests
 

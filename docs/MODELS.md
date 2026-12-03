@@ -54,7 +54,7 @@ Por eso cada nivel lleva un esfuerzo, y ninguno `xhigh` ni `max`. Está en `effo
 - `detect` enseña el esfuerzo y su motivo de cada agente. `apply` lo escribe junto al modelo y `reset` lo quita. Un agente sin modelo (hereda el del chat) no lleva esfuerzo.
 - El esfuerzo no se guarda en `.git/delivery-workflow-models.json`: sale siempre del perfil.
 - Bajar el esfuerzo reduce el razonamiento, pero en Opus 5 y Fable 5.2 no acorta la respuesta visible ([Prompting Opus 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5)).
-- Ninguna de las dos documentaciones dice qué pasa con un nivel que el modelo no admite. No se probó con un Claude Code ni un Codex reales: si un agente falla al llamarlo, baja su nivel en el perfil.
+- Ninguna de las dos documentaciones dice qué pasa con un nivel que el modelo no admite. Con Claude Code 2.1.332, `effort:` se acepta sin error aunque el valor esté inventado (`bogus`) o el modelo sea Haiku con `xhigh`, y la salida no deja ver si se aplicó: una errata en el perfil no avisa, y por eso un test comprueba que los niveles por defecto sean `low`, `medium` o `high`. Codex no se probó, porque no estaba instalado.
 
 ## A dónde van los datos: la base de transferencia
 

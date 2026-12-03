@@ -1012,7 +1012,8 @@ test("cada nivel lleva un esfuerzo con motivo y nunca xhigh ni max por defecto",
   for (const tier of Object.keys(profiles.tiers)) {
     const entry = profiles.efforts.levels[tier];
     assert.ok(entry?.level && entry.why, `el nivel ${tier} no tiene esfuerzo y motivo`);
-    assert.ok(!["xhigh", "max", "ultra"].includes(entry.level), `${tier} lleva ${entry.level} por defecto`);
+    // Claude Code acepta sin error un esfuerzo inventado: una errata en el perfil no avisaría.
+    assert.ok(["low", "medium", "high"].includes(entry.level), `${tier} lleva «${entry.level}»: por defecto solo low, medium o high`);
   }
   assert.equal(profiles.efforts.levels.heavy.level, "high");
   assert.equal(profiles.efforts.levels.standard.level, "medium");
