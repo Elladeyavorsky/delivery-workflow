@@ -885,16 +885,39 @@ test("detect devuelve outsideRegion y no los propone", async () => {
   assert.ok(r.proposal.every((p) => p.model !== "opencode/kimi-k2"));
 });
 
-test("un modelo de fuera escrito a mano o guardado se aplica y avisa; en opencode nombra «Global»", () => {
+test("un modelo de fuera escrito con --set se rechaza y nombra la salida", () => {
   const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
-  const manual = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" } });
-  assert.equal(manual.choices["legal-advisor"], "opencode/kimi-k2");
-  assert.ok(manual.notes.some((n) => n.includes("opencode/kimi-k2") && n.includes("legal-advisor") && n.includes("Global")));
-  const saved = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: ["legal-advisor"] });
-  assert.equal(saved.choices["legal-advisor"], "opencode/kimi-k2");
-  assert.ok(saved.notes.some((n) => n.includes("fuera de la UE/EEE")));
-  const cursor = planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" } });
+  assert.throws(
+    () => planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" } }),
+    (e) => e.code === 2 && e.message.includes("opencode/kimi-k2") && e.message.includes("legal-advisor") && e.message.includes("--allow-outside-region"),
+  );
+  assert.throws(() => planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" } }), /fuera de la zona/);
+});
+
+test("con --allow-outside-region se aplica y avisa; en opencode nombra «Global»", () => {
+  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
+  const forced = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" }, allowOutside: true });
+  assert.equal(forced.choices["legal-advisor"], "opencode/kimi-k2");
+  assert.ok(forced.notes.some((n) => n.includes("opencode/kimi-k2") && n.includes("legal-advisor") && n.includes("Global")));
+  const cursor = planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" }, allowOutside: true });
   assert.ok(cursor.notes.some((n) => n.includes("glm-4.6") && !n.includes("Global")));
+  const none = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "inherit" } });
+  assert.equal(none.choices["legal-advisor"], null, "inherit no es un modelo de fuera");
+});
+
+test("lo guardado: un modelo de fuera que no era manual se sustituye; uno manual se mantiene y avisa", () => {
+  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
+  const replaced = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: [] });
+  assert.equal(replaced.choices["legal-advisor"], "opencode/gpt-5");
+  assert.equal(replaced.source["legal-advisor"], "reemplazado");
+  assert.ok(replaced.notes.some((n) => n.includes("fuera de la zona")));
+  const kept = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: ["legal-advisor"] });
+  assert.equal(kept.choices["legal-advisor"], "opencode/kimi-k2");
+  assert.ok(kept.notes.some((n) => n.includes("fuera de la UE/EEE")));
+});
+
+test("mimo cuenta como fuera de la zona", () => {
+  assert.equal(isOutsideRegion(profiles, "opencode/mimo-v2.6-flash-free"), true);
 });
 
 test("sin modelos de fuera de la zona no hay aviso", () => {
@@ -907,4 +930,24 @@ test("la skill manda comprobar la zona con EUR-Lex y dice sus límites", () => {
   for (const needle of ["`eur-lex`", "32016R0679", "32023D1795", "in_force", "no certifica cumplimiento", "Node 24", "region.outside"]) {
     assert.ok(skill.includes(needle), `SKILL.md no nombra ${needle}`);
   }
+});
+
+test("status avisa de los agentes cuyo fichero lleva un modelo de fuera de la zona", async () => {
+  const root = project({ commit: true });
+  await exec(root, ["apply", "--set", "code-tester=composer-2.5"]);
+  assert.ok(!statusLine({ profiles, root }).includes("fuera de la zona"));
+  const file = join(root, ".cursor", "agents", "legal-advisor.md");
+  writeFileSync(file, setModelMd(readFileSync(file, "utf8"), "glm-4.6"));
+  const line = statusLine({ profiles, root });
+  assert.match(line, /1 agente lleva un modelo fuera de la zona/);
+  assert.ok(line.includes("legal-advisor (glm-4.6)"));
+});
+
+test("apply --set con un modelo de fuera sale con error y no escribe; con la bandera escribe", async () => {
+  const root = project({ commit: true });
+  await assert.rejects(exec(root, ["apply", "--set", "code-tester=glm-4.6"]), /--allow-outside-region/);
+  assert.ok(!readFileSync(join(root, ".cursor", "agents", "code-tester.md"), "utf8").includes("glm-4.6"));
+  const [r] = await exec(root, ["apply", "--set", "code-tester=glm-4.6", "--allow-outside-region"]);
+  assert.equal(r.agents.find((a) => a.agent === "code-tester").model, "glm-4.6");
+  assert.ok(r.notes.some((n) => n.includes("glm-4.6")));
 });

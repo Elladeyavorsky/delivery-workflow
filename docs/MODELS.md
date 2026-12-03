@@ -37,7 +37,9 @@ La zona permitida es Europa (UE/EEE) y EE. UU. Algunos modelos se alojan fuera. 
 
 - La propuesta no incluye un modelo de esa lista, para ningún agente ni herramienta.
 - `detect` los devuelve en `outsideRegion` y `/configure-models` no los enseña al preguntar por un modelo.
-- Un modelo de la lista escrito a mano con `--set`, o ya guardado, se aplica igual. `notes` avisa de que puede no arrancar. No se bloquea, porque quien ya eligió «Global» puede seguir usándolo.
+- Un modelo de fuera de la zona corta el flujo al arrancar el agente, así que `apply --set agente=modelo` con uno de la lista sale con error y no escribe nada. Quien ya eligió «Global» en opencode, y asume que sus datos salgan de la zona, repite con `--allow-outside-region`: entonces se aplica y `notes` avisa.
+- Lo guardado: un modelo de fuera que no se escribió a mano se sustituye por la propuesta. Uno escrito a mano se mantiene, con aviso.
+- `check-status` muestra `N agentes llevan un modelo fuera de la zona` con los nombres, para verlo antes de lanzar el flujo.
 
 ### Comprobación con EUR-Lex
 

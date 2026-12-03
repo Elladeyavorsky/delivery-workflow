@@ -573,7 +573,7 @@ export function writeState(dir, state) {
 // --- Qué se aplica ---
 
 // Guardado válido: sigue en la lista actual. Si no se pudo detectar, se confía: pudo escribirse a mano.
-export function planChoices({ profiles, tool, detection, saved: stored, manual = [], overrides = {}, provider = null }) {
+export function planChoices({ profiles, tool, detection, saved: stored, manual = [], overrides = {}, provider = null, allowOutside = false }) {
   // Al elegir otro proveedor, lo guardado de los demás deja de valer; lo escrito a mano se mantiene.
   const saved = stored && provider
     ? Object.fromEntries(Object.entries(stored).filter(([agent, model]) => model === null || manual.includes(agent) || providerOf(model) === provider))
@@ -591,6 +591,10 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
         choices[agent] = keep;
         source[agent] = "guardado";
         notes.push(`«${keep}» (${agent}) está escrito a mano y no sale en la lista de ${profiles.tools[tool].name}: se mantiene. Si no lo reconoce, se usará el modelo del chat.`);
+      } else if (keep !== null && !manual.includes(agent) && isOutsideRegion(profiles, keep)) {
+        choices[agent] = proposal[agent];
+        source[agent] = "reemplazado";
+        notes.push(`«${keep}» (${agent}) está guardado, pero está fuera de la zona (UE/EEE y EE. UU.): se usa ${proposal[agent] ?? "el del chat"}.`);
       } else if (keep !== null && known && !ids.has(keep)) {
         choices[agent] = proposal[agent];
         source[agent] = "reemplazado";
@@ -607,6 +611,9 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   for (const [agent, raw] of Object.entries(overrides)) {
     if (!(agent in profiles.agents)) throw new ConfigureModelsError(`Agente desconocido: «${agent}».`, 2);
     const model = normalizeChoice(raw, tool);
+    if (model !== null && isOutsideRegion(profiles, model) && !allowOutside) {
+      throw new ConfigureModelsError(`«${model}» (${agent}) está fuera de la zona (UE/EEE y EE. UU.): el flujo se cortaría al arrancar el agente. Elige otro modelo o repite con --allow-outside-region.`, 2);
+    }
     choices[agent] = model;
     source[agent] = "manual";
     if (model !== null && known && !ids.has(model)) {
@@ -662,10 +669,11 @@ export function applyToFiles({ profiles, root, tool, choices, strip = false }) {
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const opts = { command, yes: false, target: null, root: null, provider: null, set: {}, models: [] };
+  const opts = { command, yes: false, allowOutside: false, target: null, root: null, provider: null, set: {}, models: [] };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--yes" || a === "-y") opts.yes = true;
+    else if (a === "--allow-outside-region") opts.allowOutside = true;
     else if (a === "--models") {
       for (const raw of String(rest[++i] ?? "").split(",")) {
         const id = raw.trim();
@@ -698,7 +706,7 @@ export const USAGE = [
   "  reset                  Quita la línea model de los agentes y borra lo guardado.",
   "  review-models          Dice los modelos de los agentes de la revisión y si son distintos. Pide --target.",
   "  status                 Una línea para check-status.",
-  "Opciones: --yes|-y  --target opencode|cursor|claude|codex  --provider nombre (solo opencode)  --set agente=modelo (inherit = sin modelo)  --models id1,id2,... (lista de modelos si la herramienta no la da)  --root RUTA",
+  "Opciones: --yes|-y  --target opencode|cursor|claude|codex  --provider nombre (solo opencode)  --set agente=modelo (inherit = sin modelo)  --allow-outside-region (acepta con --set un modelo de fuera de la zona)  --models id1,id2,... (lista de modelos si la herramienta no la da)  --root RUTA",
 ].join("\n");
 
 async function resolveRoot(opts) {
@@ -786,7 +794,7 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
   const [detection] = await detect({ profiles, root, tools: [tool], run: runner, models: opts.models, provider, savedProvider: state.tools[tool]?.provider });
   const saved = state.tools[tool]?.agents ?? null;
   const wasManual = state.tools[tool]?.manual ?? [];
-  const { choices, source, notes } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider });
+  const { choices, source, notes } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, allowOutside: opts.allowOutside });
   const stripped = agentsWithSkills({ profiles, root, tool });
   const files = applyToFiles({ profiles, root, tool, choices, strip: true });
   if (stripped.length) notes.push(`Se ha quitado «skills:» de ${stripped.length} agentes de ${profiles.tools[tool].name}: cada uno carga sus skills al usarlas.`);
@@ -849,6 +857,22 @@ export function reviewModels({ profiles, root, tool }) {
 }
 
 // Una línea para check-status: sin configurar, configurado o desincronizado.
+// Los agentes cuyo fichero lleva hoy un modelo de fuera de la zona: son los que cortan el flujo al arrancar.
+export function outsideAgents({ profiles, root, tools }) {
+  const found = [];
+  for (const tool of tools) {
+    for (const agent of Object.keys(profiles.agents)) {
+      try {
+        const model = getModel(readFileSync(agentPath(profiles, root, tool, agent), "utf8"), profiles.tools[tool].extension);
+        if (isOutsideRegion(profiles, model)) found.push(`${agent} (${model})`);
+      } catch {
+        /* archivo ausente o ilegible: no cuenta */
+      }
+    }
+  }
+  return found;
+}
+
 export function statusLine({ profiles, root }) {
   const tools = toolsPresent(profiles, root);
   if (tools.length === 0) return "sin configurar (no hay carpeta de agentes en este proyecto; ejecuta apm install)";
@@ -888,11 +912,13 @@ export function statusLine({ profiles, root }) {
   }
   if (!any) return pendingNote ? `sin configurar (ejecuta /configure-models: ${pendingNote})` : "sin configurar (ejecuta /configure-models)";
   const list = parts.join(", ");
-  if (pendingNote) return `desincronizado (${list}; ${pendingNote}): ejecuta /configure-models para volver a aplicarlo`;
+  const outside = outsideAgents({ profiles, root, tools });
+  const outsideNote = outside.length ? `; ${outside.length} ${outside.length === 1 ? "agente lleva" : "agentes llevan"} un modelo fuera de la zona (UE/EEE y EE. UU.): ${outside.join(", ")}` : "";
+  if (pendingNote) return `desincronizado (${list}; ${pendingNote}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;
   if (allOk && !withModel) return `configurado, pero ningún agente lleva modelo (${list}): heredan el del chat`;
   return allOk && parts.every((p) => /\d+\/\d+$/.test(p))
-    ? `configurado (${list})`
-    : `desincronizado (${list}): ejecuta /configure-models para volver a aplicarlo`;
+    ? `configurado (${list}${outsideNote})${outsideNote ? ": ejecuta /configure-models para cambiarlo" : ""}`
+    : `desincronizado (${list}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

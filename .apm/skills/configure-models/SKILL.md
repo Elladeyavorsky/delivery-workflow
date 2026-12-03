@@ -22,10 +22,15 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 4. **`--target opencode|cursor|claude|codex`** _(Opcional)_: una sola herramienta. Por defecto, todas las que tengan carpeta de agentes.
 5. **`--models id1,id2,...`** _(Opcional)_: la lista de modelos de la herramienta, para cuando el script no puede leerla (por ejemplo, `cursor-agent` no está instalado). Sustituye a la detección y el script propone por nivel igual que si la hubiera leído. Exige `--target` si hay más de una herramienta. Úsala en `detect` y repítela en `apply`. En opencode los ids van como `proveedor/modelo`.
 6. **`--provider nombre`** _(Opcional, solo opencode)_: el proveedor del que salen las propuestas. Se guarda con las elecciones, también cuando ningún agente lleva modelo. Un proveedor que no está en la lista es un error que nombra los disponibles.
+7. **`--allow-outside-region`** _(Opcional)_: deja que `--set` asigne un modelo de fuera de la zona (UE/EEE y EE. UU.). Sin él, `apply` sale con error y no escribe nada. No lo uses por tu cuenta: solo si la persona, ya avisada, insiste.
 
 #### Modelos fuera de la zona
 
-La zona permitida es Europa (UE/EEE) y EE. UU. `region.outside`, en `agent-profiles.json`, lista las familias de modelos alojadas fuera. Ningún agente recibe uno como propuesta, y `detect` los devuelve en `outsideRegion`: no los enseñes como opción. Si la persona escribe uno a mano, o ya estaba guardado, se aplica igual y `notes` avisa de que puede no arrancar (en opencode, hasta elegir «Global» en su configuración de privacidad). Dile el aviso tal cual y deja que decida.
+La zona permitida es Europa (UE/EEE) y EE. UU. `region.outside`, en `agent-profiles.json`, lista las familias de modelos alojadas fuera. Ningún agente recibe uno como propuesta, y `detect` los devuelve en `outsideRegion`: no los enseñes como opción. Un modelo de fuera corta el flujo al arrancar el agente, así que el script lo frena:
+
+- `apply --set agente=modelo` con uno de fuera sale con error y no escribe. Dile a la persona por qué (en opencode, el subagente no arranca hasta elegir «Global» en su configuración de privacidad, y «Global» manda los datos a cualquier región) y ofrécele uno de dentro. Solo si insiste, repite con `--allow-outside-region`.
+- Un modelo de fuera ya guardado sin haberlo escrito a mano se sustituye por la propuesta. Uno escrito a mano se mantiene y `notes` avisa.
+- `check-status` avisa de los agentes cuyo fichero lleva hoy un modelo de fuera. Si lo ves, ejecuta `/configure-models`.
 
 **Antes de proponer, comprueba la zona con EUR-Lex.** Lo haces tú, no el script, con el MCP `eur-lex` si está disponible:
 
