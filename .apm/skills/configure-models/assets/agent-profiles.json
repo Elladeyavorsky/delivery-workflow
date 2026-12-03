@@ -6,6 +6,27 @@
     "light": "Ligero: el más rápido y barato.",
     "second": "Segunda opinión: uno capaz y distinto del primer revisor."
   },
+  "efforts": {
+    "why": "Los proveedores desaconsejan el esfuerzo más alto como punto de partida: es el más lento y el que más tokens gasta. Por eso ningún nivel lleva xhigh ni max por defecto; quien lo quiera lo sube aquí.",
+    "levels": {
+      "heavy": {
+        "level": "high",
+        "why": "Razona a fondo, sin pagar el coste de xhigh: un fallo aquí se repite en todas las rondas."
+      },
+      "standard": {
+        "level": "medium",
+        "why": "Equilibrio entre calidad, tokens y tiempo para escribir código y tests a partir de una spec clara."
+      },
+      "light": {
+        "level": "low",
+        "why": "Tareas acotadas: razonar más solo añade espera."
+      },
+      "second": {
+        "level": "high",
+        "why": "Segunda opinión capaz: razona como el primer revisor, con otro modelo."
+      }
+    }
+  },
   "transfers": {
     "why": "RGPD cap. V (art. 44 a 49): los datos personales solo salen de la UE/EEE con una base. La declara cada proveedor, que es quien recibe el texto, no cada modelo.",
     "bases": {
@@ -82,7 +103,8 @@
           "/(.*/)?claude-[^/]*sonnet[^/]*$",
           "/(.*/)?claude-[^/]*opus[^/]*$"
         ]
-      }
+      },
+      "noEffort": "opencode solo admite el esfuerzo como sufijo del modelo (modelo#variante), sin validar que la variante exista: no se escribe."
     },
     "cursor": {
       "name": "Cursor",
@@ -112,7 +134,8 @@
           "^claude-.*opus",
           "^composer"
         ]
-      }
+      },
+      "noEffort": "Cursor fija el esfuerzo en el nombre del modelo, no en un campo del agente: elígelo con --set."
     },
     "claude": {
       "name": "Claude Code",
@@ -150,6 +173,9 @@
           "^opus$",
           "^claude-.*opus"
         ]
+      },
+      "effort": {
+        "key": "effort"
       }
     },
     "codex": {
@@ -175,6 +201,9 @@
           "^gpt-[\\d.]+$",
           "^gpt-[\\d.]+-codex$"
         ]
+      },
+      "effort": {
+        "key": "model_reasoning_effort"
       }
     }
   }

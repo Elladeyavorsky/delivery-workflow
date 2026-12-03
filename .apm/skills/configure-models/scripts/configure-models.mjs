@@ -62,12 +62,22 @@ export function resolveModel(profiles, tool, tier, models, exclude = []) {
   return null;
 }
 
+// La clave del archivo del agente donde la herramienta acepta el esfuerzo, o null si no lo acepta.
+export const effortKey = (profiles, tool) => profiles.tools[tool]?.effort?.key ?? null;
+
+// El esfuerzo de un nivel y su motivo, o null si la herramienta no lo acepta o el nivel no tiene.
+export function effortOf(profiles, tool, tier) {
+  const entry = profiles.efforts?.levels?.[tier];
+  return effortKey(profiles, tool) && entry ? { level: entry.level, why: entry.why } : null;
+}
+
 // Un agente con differsFrom recibe un modelo distinto del de ese otro, o ninguno si no queda otro.
 export function proposeAll(profiles, tool, models) {
   const chosen = {};
   return Object.entries(profiles.agents).map(([agent, { tier, why, differsFrom }]) => {
     chosen[agent] = resolveModel(profiles, tool, tier, models, differsFrom ? [chosen[differsFrom]] : []);
-    return { agent, tier, why, model: chosen[agent] };
+    const effort = chosen[agent] ? effortOf(profiles, tool, tier) : null;
+    return { agent, tier, why, model: chosen[agent], effort: effort?.level ?? null, effortWhy: effort?.why ?? null };
   });
 }
 
@@ -396,6 +406,7 @@ function frontmatterBounds(lines) {
 }
 
 const MODEL_LINE = /^model:(?:\s|$)/;
+const EFFORT_LINE = /^effort:(?:\s|$)/;
 
 export function getModelMd(text) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -405,16 +416,24 @@ export function getModelMd(text) {
   return line.replace(/^model:\s*/, "").replace(/^(["'])(.*)\1$/, "$2").trim() || null;
 }
 
+export function getEffortMd(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const end = frontmatterBounds(lines);
+  const line = lines.slice(1, end).find((l) => EFFORT_LINE.test(l));
+  if (line === undefined) return null;
+  return line.replace(/^effort:\s*/, "").replace(/^(["'])(.*)\1$/, "$2").trim() || null;
+}
+
 // Pone, cambia o quita (model = null) la línea `model` del frontmatter. Aplicarlo dos veces no cambia nada.
-export function setModelMd(text, model) {
+// `effort` hace lo mismo con la línea `effort`, justo tras `model`; sin él (undefined) no se toca.
+export function setModelMd(text, model, effort = undefined) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const end = frontmatterBounds(lines);
-  const body = lines.slice(1, end).filter((l) => !MODEL_LINE.test(l));
-  if (model !== null) {
-    const afterName = body.findIndex((l) => /^name:/.test(l)) + 1;
-    body.splice(afterName, 0, `model: ${model}`);
-  }
+  const body = lines.slice(1, end).filter((l) => !MODEL_LINE.test(l) && !(effort !== undefined && EFFORT_LINE.test(l)));
+  const afterName = body.findIndex((l) => /^name:/.test(l)) + 1;
+  const added = [...(model !== null ? [`model: ${model}`] : []), ...(effort ? [`effort: ${effort}`] : [])];
+  body.splice(afterName, 0, ...added);
   return [lines[0], ...body, ...lines.slice(end)].join(eol);
 }
 
@@ -465,6 +484,7 @@ function topLevelLines(lines) {
 }
 
 const TOML_MODEL = /^model\s*=/;
+const TOML_EFFORT = /^model_reasoning_effort\s*=/;
 
 export function getModelToml(text) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -474,20 +494,30 @@ export function getModelToml(text) {
   return lines[i].replace(/^model\s*=\s*/, "").replace(/^(["'])(.*)\1\s*$/, "$2").trim() || null;
 }
 
-export function setModelToml(text, model) {
+export function getEffortToml(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const top = topLevelLines(lines);
+  const i = lines.findIndex((l, n) => top.has(n) && TOML_EFFORT.test(l));
+  if (i === -1) return null;
+  return lines[i].replace(/^model_reasoning_effort\s*=\s*/, "").replace(/^(["'])(.*)\1\s*$/, "$2").trim() || null;
+}
+
+// `effort` hace lo mismo con `model_reasoning_effort`, justo tras `model`; sin él (undefined) no se toca.
+export function setModelToml(text, model, effort = undefined) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const top = topLevelLines(lines);
-  const kept = lines.filter((l, n) => !(top.has(n) && TOML_MODEL.test(l)));
-  if (model !== null) {
+  const kept = lines.filter((l, n) => !(top.has(n) && (TOML_MODEL.test(l) || (effort !== undefined && TOML_EFFORT.test(l)))));
+  const added = [...(model !== null ? [`model = "${model}"`] : []), ...(effort ? [`model_reasoning_effort = "${effort}"`] : [])];
+  if (added.length) {
     const keptTop = topLevelLines(kept);
     const nameAt = kept.findIndex((l, n) => keptTop.has(n) && /^name\s*=/.test(l));
-    kept.splice(nameAt + 1, 0, `model = "${model}"`);
+    kept.splice(nameAt + 1, 0, ...added);
   }
   // Red de seguridad: un TOML con dos `model` no lo carga Codex. Mejor un error que escribirlo.
   const finalTop = topLevelLines(kept);
-  const count = kept.filter((l, n) => finalTop.has(n) && TOML_MODEL.test(l)).length;
-  if (count !== (model === null ? 0 : 1)) {
+  const count = (re) => kept.filter((l, n) => finalTop.has(n) && re.test(l)).length;
+  if (count(TOML_MODEL) !== (model === null ? 0 : 1) || (effort !== undefined && count(TOML_EFFORT) !== (effort ? 1 : 0))) {
     throw new ConfigureModelsError("No se pudo escribir el modelo en el TOML sin dejarlo inválido; no se ha cambiado el archivo.", 3);
   }
   return kept.join(eol);
@@ -527,7 +557,9 @@ export function agentsWithSkills({ profiles, root, tool }) {
 }
 
 export const getModel = (text, extension) => (extension === "toml" ? getModelToml(text) : getModelMd(text));
-export const setModel = (text, model, extension) => (extension === "toml" ? setModelToml(text, model) : setModelMd(text, model));
+export const getEffort = (text, extension) => (extension === "toml" ? getEffortToml(text) : getEffortMd(text));
+export const setModel = (text, model, extension, effort = undefined) =>
+  extension === "toml" ? setModelToml(text, model, effort) : setModelMd(text, model, effort);
 
 // --- Elecciones guardadas (personales: dentro de .git, git no las ve) ---
 
@@ -663,8 +695,14 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   }
   if (Object.values(choices).every((m) => m === null)) {
     notes.push("Ningún agente lleva modelo: todos usan el del chat.");
+  } else if (!effortKey(profiles, tool) && profiles.tools[tool].noEffort) {
+    notes.push(`Sin esfuerzo en ${profiles.tools[tool].name}: ${profiles.tools[tool].noEffort}`);
   }
-  return { choices, source, notes, awaiting };
+  // El esfuerzo va con el modelo: un agente que hereda el del chat no lleva el suyo.
+  const efforts = Object.fromEntries(
+    Object.entries(profiles.agents).map(([agent, { tier }]) => [agent, choices[agent] === null ? null : effortOf(profiles, tool, tier)?.level ?? null]),
+  );
+  return { choices, source, notes, awaiting, efforts };
 }
 
 export function agentPath(profiles, root, tool, agent) {
@@ -673,16 +711,19 @@ export function agentPath(profiles, root, tool, agent) {
 }
 
 // Escribe las elecciones en los archivos. Un agente que falta se salta y se dice.
-export function applyToFiles({ profiles, root, tool, choices, strip = false }) {
+// `efforts` va por agente; sin él, o sin valor, la línea de esfuerzo se quita. Si la herramienta no lo acepta, no se toca.
+export function applyToFiles({ profiles, root, tool, choices, efforts = {}, strip = false }) {
+  const accepts = effortKey(profiles, tool) !== null;
   return Object.entries(choices).map(([agent, model]) => {
+    const effort = accepts ? efforts[agent] ?? null : null;
     const file = agentPath(profiles, root, tool, agent);
-    if (!existsSync(file)) return { agent, model, file, result: "ausente" };
+    if (!existsSync(file)) return { agent, model, effort, file, result: "ausente" };
     const before = readFileSync(file, "utf8");
-    const withModel = setModel(before, model, profiles.tools[tool].extension);
+    const withModel = setModel(before, model, profiles.tools[tool].extension, accepts ? effort : undefined);
     const after = strip && profiles.tools[tool].stripSkills ? stripSkills(withModel) : withModel;
-    if (after === before) return { agent, model, file, result: "igual" };
+    if (after === before) return { agent, model, effort, file, result: "igual" };
     writeFileSync(file, after);
-    return { agent, model, file, result: "cambiado" };
+    return { agent, model, effort, file, result: "cambiado" };
   });
 }
 
@@ -816,7 +857,7 @@ export async function detectWithSaved({ profiles, root, tools, runner, models, p
     const saved = state.tools[d.tool]?.agents ?? null;
     const manual = state.tools[d.tool]?.manual ?? [];
     const records = state.transfers?.[d.tool] ?? {};
-    const { choices, source, notes } = planChoices({ profiles, tool: d.tool, detection: { ...d, proposalModels, ask }, saved, manual, provider: provider && profiles.tools[d.tool].providers ? provider : null, transfers: records });
+    const { choices, source, notes, efforts } = planChoices({ profiles, tool: d.tool, detection: { ...d, proposalModels, ask }, saved, manual, provider: provider && profiles.tools[d.tool].providers ? provider : null, transfers: records });
     const who = profiles.tools[d.tool].providers ? (d.provider ?? null) : (profiles.tools[d.tool].vendor ?? null);
     return {
       ...d,
@@ -824,7 +865,15 @@ export async function detectWithSaved({ profiles, root, tools, runner, models, p
       transfer: { provider: who, record: who ? records[who] ?? null : null, declared: records, bases: profiles.transfers?.bases ?? {} },
       saved: saved !== null && Object.keys(saved).length > 0,
       notes,
-      proposal: d.proposal.map((p) => ({ ...p, model: choices[p.agent], source: source[p.agent] })),
+      // Dónde acepta la herramienta el esfuerzo (key) o por qué no (reason).
+      effort: effortKey(profiles, d.tool) ? { supported: true, key: effortKey(profiles, d.tool) } : { supported: false, reason: profiles.tools[d.tool].noEffort ?? null },
+      proposal: d.proposal.map((p) => ({
+        ...p,
+        model: choices[p.agent],
+        source: source[p.agent],
+        effort: efforts[p.agent],
+        effortWhy: efforts[p.agent] ? profiles.efforts.levels[p.tier].why : null,
+      })),
     };
   });
 }
@@ -840,9 +889,9 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
     if (!who) throw new ConfigureModelsError("--basis pide saber de qué proveedor: añade --provider nombre.", 2);
     records[who] = { basis: opts.basis, ...(opts.source ? { source: opts.source } : {}), date: new Date().toISOString().slice(0, 10) };
   }
-  const { choices, source, notes, awaiting } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, transfers: records });
+  const { choices, source, notes, awaiting, efforts } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, transfers: records });
   const stripped = agentsWithSkills({ profiles, root, tool });
-  const files = applyToFiles({ profiles, root, tool, choices, strip: true });
+  const files = applyToFiles({ profiles, root, tool, choices, efforts, strip: true });
   if (stripped.length) notes.push(`Se ha quitado «skills:» de ${stripped.length} agentes de ${profiles.tools[tool].name}: cada uno carga sus skills al usarlas.`);
   // Sin modelo propuesto no se guarda nada: «no había qué proponer» no es «elegí heredar» (eso es --set x=inherit).
   const keep = Object.keys(choices).filter((a) => choices[a] !== null || !["propuesta", "reemplazado"].includes(source[a]));
@@ -872,6 +921,7 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
     agents: files.map((f) => ({
       agent: f.agent,
       model: f.model,
+      effort: f.effort,
       tier: profiles.agents[f.agent].tier,
       why: profiles.agents[f.agent].why,
       source: source[f.agent],
