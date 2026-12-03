@@ -11,6 +11,7 @@ import {
   isModelShape,
   reviewPair,
   baseModel,
+  isOutsideRegion,
 } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
 
 const FIXTURES = new URL("./fixtures/configure-models/", import.meta.url).pathname;
@@ -856,4 +857,54 @@ test("la propuesta no da al segundo revisor otra versión del modelo del primero
   const detection = { status: "ok", models: ["claude-sonnet-5-5", "claude-sonnet-5-5-thinking", "claude-opus-5-5"].map((id) => ({ id })) };
   const plan = planChoices({ profiles, tool: "claude", detection, saved: { "pr-reviewer": "claude-sonnet-5-5-thinking" }, manual: [] });
   assert.equal(plan.choices["pr-second-reviewer"], "claude-opus-5-5");
+});
+
+// --- Región ---
+
+test("region.outside excluye familias de fuera de la zona, sin distinguir mayúsculas", () => {
+  for (const id of ["opencode/kimi-k2", "openrouter/z-ai/glm-4.6", "opencode/Qwen3-Coder", "deepseek/deepseek-chat", "opencode/minimax-m2"]) {
+    assert.equal(isOutsideRegion(profiles, id), true, id);
+  }
+  for (const id of ["anthropic/claude-opus-4", "opencode/gpt-5", "google/gemini-2.5-flash", "composer-2.5", "opencode/big-pickle"]) {
+    assert.equal(isOutsideRegion(profiles, id), false, id);
+  }
+  assert.equal(isOutsideRegion({ agents: {} }, "opencode/kimi-k2"), false, "sin region no se excluye nada");
+});
+
+test("la propuesta no incluye un modelo de fuera de la zona aunque un patrón de nivel lo recoja", () => {
+  const withPattern = { ...profiles, tools: { ...profiles.tools, opencode: { ...profiles.tools.opencode, patterns: { ...profiles.tools.opencode.patterns, heavy: ["kimi", ...profiles.tools.opencode.patterns.heavy] } } } };
+  const models = [{ id: "opencode/kimi-k2" }, { id: "opencode/gpt-5" }];
+  assert.equal(resolveModel(withPattern, "opencode", "heavy", models), "opencode/gpt-5");
+  assert.equal(resolveModel(withPattern, "opencode", "heavy", [{ id: "opencode/kimi-k2" }]), null);
+  assert.ok(proposeAll(withPattern, "opencode", models).every((p) => !isOutsideRegion(profiles, p.model)));
+});
+
+test("detect devuelve outsideRegion y no los propone", async () => {
+  const [r] = await detect({ profiles, tools: ["opencode"], models: [{ id: "opencode/kimi-k2" }, { id: "opencode/gpt-5" }], provider: "opencode" });
+  assert.deepEqual(r.outsideRegion, ["opencode/kimi-k2"]);
+  assert.ok(r.proposal.every((p) => p.model !== "opencode/kimi-k2"));
+});
+
+test("un modelo de fuera escrito a mano o guardado se aplica y avisa; en opencode nombra «Global»", () => {
+  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
+  const manual = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" } });
+  assert.equal(manual.choices["legal-advisor"], "opencode/kimi-k2");
+  assert.ok(manual.notes.some((n) => n.includes("opencode/kimi-k2") && n.includes("legal-advisor") && n.includes("Global")));
+  const saved = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: ["legal-advisor"] });
+  assert.equal(saved.choices["legal-advisor"], "opencode/kimi-k2");
+  assert.ok(saved.notes.some((n) => n.includes("fuera de la UE/EEE")));
+  const cursor = planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" } });
+  assert.ok(cursor.notes.some((n) => n.includes("glm-4.6") && !n.includes("Global")));
+});
+
+test("sin modelos de fuera de la zona no hay aviso", () => {
+  const { notes } = planChoices({ profiles, tool: "opencode", detection: SAVED_DETECTION("ok", ["opencode/gpt-5"]), saved: null });
+  assert.ok(notes.every((n) => !n.includes("fuera de la UE/EEE")));
+});
+
+test("la skill manda comprobar la zona con EUR-Lex y dice sus límites", () => {
+  const skill = readFileSync(new URL("../.apm/skills/configure-models/SKILL.md", import.meta.url), "utf8");
+  for (const needle of ["`eur-lex`", "32016R0679", "32023D1795", "in_force", "no certifica cumplimiento", "Node 24", "region.outside"]) {
+    assert.ok(skill.includes(needle), `SKILL.md no nombra ${needle}`);
+  }
 });

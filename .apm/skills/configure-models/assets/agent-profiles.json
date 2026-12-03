@@ -6,6 +6,16 @@
     "light": "Ligero: el más rápido y barato.",
     "second": "Segunda opinión: uno capaz y distinto del primer revisor."
   },
+  "region": {
+    "why": "Zona permitida: UE/EEE y EE. UU. Un modelo alojado fuera la bloquea la privacidad por región de opencode («Global»).",
+    "outside": [
+      "(^|[/_.-])kimi",
+      "(^|[/_.-])glm",
+      "(^|[/_.-])qwen",
+      "(^|[/_.-])deepseek",
+      "(^|[/_.-])minimax"
+    ]
+  },
   "agents": {
     "concept-developer": {
       "tier": "heavy",

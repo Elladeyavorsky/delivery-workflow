@@ -23,6 +23,26 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 5. **`--models id1,id2,...`** _(Opcional)_: la lista de modelos de la herramienta, para cuando el script no puede leerla (por ejemplo, `cursor-agent` no está instalado). Sustituye a la detección y el script propone por nivel igual que si la hubiera leído. Exige `--target` si hay más de una herramienta. Úsala en `detect` y repítela en `apply`. En opencode los ids van como `proveedor/modelo`.
 6. **`--provider nombre`** _(Opcional, solo opencode)_: el proveedor del que salen las propuestas. Se guarda con las elecciones, también cuando ningún agente lleva modelo. Un proveedor que no está en la lista es un error que nombra los disponibles.
 
+#### Modelos fuera de la zona
+
+La zona permitida es Europa (UE/EEE) y EE. UU. `region.outside`, en `agent-profiles.json`, lista las familias de modelos alojadas fuera. Ningún agente recibe uno como propuesta, y `detect` los devuelve en `outsideRegion`: no los enseñes como opción. Si la persona escribe uno a mano, o ya estaba guardado, se aplica igual y `notes` avisa de que puede no arrancar (en opencode, hasta elegir «Global» en su configuración de privacidad). Dile el aviso tal cual y deja que decida.
+
+**Antes de proponer, comprueba la zona con EUR-Lex.** Lo haces tú, no el script, con el MCP `eur-lex` si está disponible:
+
+1. Lee en el RGPD (CELEX `32016R0679`) el capítulo V, artículos 44 a 49, con `eurlex_get_document` y `select`: fuera del EEE solo se transfieren datos con una decisión de adecuación o con garantías.
+2. Comprueba que la decisión de adecuación UE–EE. UU. (CELEX `32023D1795`, Marco de Privacidad de Datos) sigue en vigor: mira `in_force`, no `is_superseded`, que EUR-Lex marca en actos vigentes.
+3. Si algo no cuadra, por ejemplo la decisión ya no está en vigor, no la des por buena: díselo a la persona con el CELEX y pregunta si los modelos de EE. UU. se siguen proponiendo.
+4. Si todo cuadra, di en una línea que la zona se ha comprobado, con los CELEX y la fecha de la consulta.
+
+Límites que debes decir, porque EUR-Lex no los cubre:
+
+- Solo tiene derecho de la UE. No dice dónde se aloja un modelo ni si su proveedor está certificado en el Marco UE–EE. UU.; eso sale de `region.outside`, que es una lista por familia y puede dejar pasar un modelo nuevo de otra región o excluir uno que un proveedor de EE. UU. sí aloja.
+- La decisión de adecuación cubre solo a las organizaciones de EE. UU. certificadas en el Marco.
+- El resultado es orientativo y no certifica cumplimiento.
+- Sin el MCP (necesita Node 24 o superior), sigue solo con `region.outside` y di que no usaste EUR-Lex.
+
+No añadas a la zona ningún país más, aunque EUR-Lex lo declare adecuado: hoy no se proponen modelos fuera de Europa y EE. UU.
+
 #### Revisión de pull requests
 
 `pr-reviewer` y `pr-second-reviewer` necesitan modelos distintos. La propuesta les da dos cuando la herramienta los ofrece. Si la persona los deja iguales o sin modelo, las `notes` lo dicen: enséñalo. No es un error: `review-pr` pregunta antes de revisar con uno solo.
@@ -41,7 +61,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
   1. Lanza `detect`. Si falla porque no hay carpeta de agentes, dile a la persona que ejecute `apm install`. Si opencode trae varios `providers` y `provider` es `null`, pregunta cuál usa y repite `detect` con `--provider`.
   2. Muestra una tabla por herramienta con las columnas agente, modelo (`heredar` si es `null`) y motivo. Debajo, las `notes`. Si la detección es `unknown`, di el motivo, que ningún agente tiene modelo propuesto y que la persona puede escribir uno a mano.
   3. Pregunta **una vez**: «¿Los aceptas? [Enter = sí | nombre del agente para cambiarlo]». Si hay `saved`, di que son los modelos guardados.
-  4. Si responde con el nombre de un agente, pregunta su modelo. Enséñale los de la lista detectada y acepta cualquier otro escrito a mano; Enter = `inherit`. Repite la pregunta hasta que acepte.
+  4. Si responde con el nombre de un agente, pregunta su modelo. Enséñale los de la lista detectada sin los de `outsideRegion` y acepta cualquier otro escrito a mano; Enter = `inherit`. Repite la pregunta hasta que acepte.
   5. Lanza `apply` con un `--set` por cada cambio. Si hay varias herramientas, un `apply --target T` por cada una, con solo sus cambios, y las que no cambian con un `apply` sin `--set`. Muestra la tabla final con lo que devuelve el script.
 - **Si la detección es `unknown`** (por ejemplo, falta `cursor-agent`): no dejes todos los agentes en «heredar» ni calcules la propuesta a mano. Si tu propia sesión conoce los modelos que admite la herramienta para subagentes, pásalos con `--target T --models id1,id2,...` en `detect` y repite la misma lista en `apply`; la propuesta y las `notes` salen igual que con una lista leída. Usa solo ids que tu sesión liste de verdad; si no tienes una lista fiable, pídesela a la persona o déjalos heredar. Los modelos salen de una lista real.
 - **Un modelo escrito a mano**: Avisa de que si la herramienta no lo reconoce, Cursor usará el modelo del chat sin decir nada, y Claude Code y opencode darán un error al llamar al agente. El script ya añade este aviso en `notes` si el modelo no está en la lista.

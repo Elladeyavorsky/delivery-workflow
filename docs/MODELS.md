@@ -31,6 +31,26 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 
 Los agentes `manage-issue`, `manage-pr`, `manage-branch` y `manage-commit` ya no existen: el orquestador lanza esas skills directamente, sin subagente. Si tu `configure-models` guardó modelos para ellos, se ignoran.
 
+## Modelos fuera de la zona permitida
+
+La zona permitida es Europa (UE/EEE) y EE. UU. Algunos modelos se alojan fuera. opencode los bloquea hasta que eliges «Global» en su configuración de privacidad, y el subagente que los usa no arranca. `region.outside` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json) lista esas familias con patrones, sin distinguir mayúsculas. Es la única fuente: para añadir una familia, añade un patrón.
+
+- La propuesta no incluye un modelo de esa lista, para ningún agente ni herramienta.
+- `detect` los devuelve en `outsideRegion` y `/configure-models` no los enseña al preguntar por un modelo.
+- Un modelo de la lista escrito a mano con `--set`, o ya guardado, se aplica igual. `notes` avisa de que puede no arrancar. No se bloquea, porque quien ya eligió «Global» puede seguir usándolo.
+
+### Comprobación con EUR-Lex
+
+Antes de proponer, `/configure-models` consulta el MCP `eur-lex` ([Consultas legales](LEGAL-CONSULTATIONS.md#el-mcp-de-eur-lex)): el capítulo V del RGPD (`32016R0679`, artículos 44 a 49) y que la decisión de adecuación UE–EE. UU. (`32023D1795`) siga en vigor. La hace el agente que ejecuta la skill, no el script, y deja una línea con los CELEX y la fecha. Si algo no cuadra, lo dice y pregunta antes de seguir proponiendo modelos de EE. UU.
+
+Lo que EUR-Lex no resuelve:
+
+- Solo tiene derecho de la UE: no dice dónde se aloja un modelo ni si su proveedor está certificado en el Marco UE–EE. UU. Eso lo decide `region.outside`, por familia: puede dejar pasar un modelo nuevo de otra región, o excluir uno que un proveedor de EE. UU. sí aloja.
+- La decisión cubre solo a las organizaciones de EE. UU. certificadas en el Marco.
+- Es orientativo: no certifica cumplimiento.
+- Necesita Node 24 o superior. Sin el MCP, solo cuenta `region.outside` y la skill dice que no usó EUR-Lex.
+- No amplía la zona: aunque EUR-Lex declare adecuado otro país, hoy no se proponen modelos fuera de Europa y EE. UU.
+
 ## El modelo del orquestador
 
 El orquestador no es un agente con fichero propio: es la sesión donde llamas a `/delivery-workflow`, y usa el modelo que elijas en el chat. `/configure-models` no lo puede fijar. Elige un modelo rápido para esa sesión:

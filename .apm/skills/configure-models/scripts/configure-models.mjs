@@ -49,12 +49,20 @@ export function baseModel(id) {
   return id?.replace(/\[.*\]$/, "").replace(/(-(low|medium|high|xhigh|max|fast|thinking|\d{8}))+$/, "") ?? null;
 }
 
+// Un modelo de una familia alojada fuera de la UE/EEE y de EE. UU. (`region.outside` del perfil). Sin esa lista
+// no se excluye nada.
+export function isOutsideRegion(profiles, model) {
+  return typeof model === "string" && (profiles.region?.outside ?? []).some((source) => new RegExp(source, "i").test(model));
+}
+
 // Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel, sin los de exclude ni
-// sus otras versiones.
+// sus otras versiones, y nunca uno de fuera de la zona.
 export function resolveModel(profiles, tool, tier, models, exclude = []) {
   const patterns = profiles.tools?.[tool]?.patterns?.[tier] ?? [];
   const excluded = new Set(exclude.filter(Boolean).map(baseModel));
-  const ids = models.map((m) => (typeof m === "string" ? m : m.id)).filter((id) => !excluded.has(baseModel(id)));
+  const ids = models
+    .map((m) => (typeof m === "string" ? m : m.id))
+    .filter((id) => !excluded.has(baseModel(id)) && !isOutsideRegion(profiles, id));
   for (const source of patterns) {
     const found = ids.find((id) => new RegExp(source).test(id));
     if (found) return found;
@@ -372,6 +380,8 @@ export async function detect({ profiles = loadProfiles(), root, tools, run, home
       tool,
       name: profiles.tools[tool].name,
       ...detection,
+      // Los que la skill no debe enseñar al preguntar por un modelo.
+      outsideRegion: detection.models.map((m) => m.id).filter((id) => isOutsideRegion(profiles, id)),
       proposal: proposeAll(profiles, tool, detection.proposalModels ?? detection.models),
     });
   }
@@ -602,6 +612,12 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
     if (model !== null && known && !ids.has(model)) {
       notes.push(`«${model}» (${agent}) no está en la lista de ${profiles.tools[tool].name}: si no lo reconoce, usará el modelo del chat sin avisar o fallará al llamar al agente.`);
     }
+  }
+  // Lo escrito a mano o guardado no se bloquea: quien ya eligió «Global» en opencode puede seguir usándolo.
+  for (const [agent, model] of Object.entries(choices)) {
+    if (!isOutsideRegion(profiles, model)) continue;
+    const fix = tool === "opencode" ? " opencode pide elegir «Global» en su configuración de privacidad." : "";
+    notes.push(`«${model}» (${agent}) puede estar alojado fuera de la UE/EEE y de EE. UU. y la herramienta puede no arrancarlo.${fix} Si no, elige otro modelo.`);
   }
   // La propuesta de quien tiene que diferir se calcula contra lo elegido, que puede no ser lo propuesto.
   for (const [agent, { tier, differsFrom }] of Object.entries(profiles.agents)) {
