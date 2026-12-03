@@ -6,16 +6,14 @@
     "light": "Ligero: el más rápido y barato.",
     "second": "Segunda opinión: uno capaz y distinto del primer revisor."
   },
-  "region": {
-    "why": "Zona permitida: UE/EEE y EE. UU. Un modelo alojado fuera la bloquea la privacidad por región de opencode («Global»).",
-    "outside": [
-      "(^|[/_.-])kimi",
-      "(^|[/_.-])glm",
-      "(^|[/_.-])qwen",
-      "(^|[/_.-])deepseek",
-      "(^|[/_.-])minimax",
-      "(^|[/_.-])mimo"
-    ]
+  "transfers": {
+    "why": "RGPD cap. V (art. 44 a 49): los datos personales solo salen de la UE/EEE con una base. La declara cada proveedor, que es quien recibe el texto, no cada modelo.",
+    "bases": {
+      "eee": "El proveedor procesa los datos en la UE/EEE: no hay transferencia (art. 44).",
+      "adecuacion": "País con decisión de adecuación de la Comisión (art. 45). En EE. UU., solo organizaciones de la lista del Marco de Privacidad de Datos.",
+      "clausulas": "Cláusulas contractuales tipo, Decisión de Ejecución 2021/914 (art. 46).",
+      "ninguna": "Sin base: no se aplica ningún modelo de este proveedor."
+    }
   },
   "agents": {
     "concept-developer": {
@@ -88,6 +86,7 @@
     },
     "cursor": {
       "name": "Cursor",
+      "vendor": "Anysphere (Cursor)",
       "agentsDir": ".cursor/agents",
       "extension": "md",
       "patterns": {
@@ -117,6 +116,7 @@
     },
     "claude": {
       "name": "Claude Code",
+      "vendor": "Anthropic",
       "agentsDir": ".claude/agents",
       "extension": "md",
       "aliases": [
@@ -154,6 +154,7 @@
     },
     "codex": {
       "name": "Codex",
+      "vendor": "OpenAI",
       "agentsDir": ".codex/agents",
       "extension": "toml",
       "patterns": {

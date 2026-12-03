@@ -368,7 +368,7 @@ test("status pide configure-models mientras un agente de opencode lleve skills",
   const p = project();
   assert.match(statusLine({ profiles, root: p.base }), /sin configurar \(ejecuta \/configure-models: los agentes de opencode/);
   await cli(p, ["apply"]);
-  assert.equal(statusLine({ profiles, root: p.base }), "configurado (opencode 8/8)");
+  assert.match(statusLine({ profiles, root: p.base }), /^configurado \(opencode 8\/8[;)]/);
   const file = join(p.base, ".opencode/agents/concept-tester.md");
   writeFileSync(file, readFileSync(file, "utf8").replace("---\n", "---\nskills:\n  - x\n"));
   assert.match(statusLine({ profiles, root: p.base }), /^desincronizado .*skills.*\/configure-models/);

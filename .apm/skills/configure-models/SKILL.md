@@ -22,31 +22,29 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 4. **`--target opencode|cursor|claude|codex`** _(Opcional)_: una sola herramienta. Por defecto, todas las que tengan carpeta de agentes.
 5. **`--models id1,id2,...`** _(Opcional)_: la lista de modelos de la herramienta, para cuando el script no puede leerla (por ejemplo, `cursor-agent` no está instalado). Sustituye a la detección y el script propone por nivel igual que si la hubiera leído. Exige `--target` si hay más de una herramienta. Úsala en `detect` y repítela en `apply`. En opencode los ids van como `proveedor/modelo`.
 6. **`--provider nombre`** _(Opcional, solo opencode)_: el proveedor del que salen las propuestas. Se guarda con las elecciones, también cuando ningún agente lleva modelo. Un proveedor que no está en la lista es un error que nombra los disponibles.
-7. **`--allow-outside-region`** _(Opcional)_: deja que `--set` asigne un modelo de fuera de la zona (UE/EEE y EE. UU.). Sin él, `apply` sale con error y no escribe nada. No lo uses por tu cuenta: solo si la persona, ya avisada, insiste.
+7. **`--basis BASE --source URL`** _(Opcional, solo `apply`)_: declara la base de transferencia del proveedor (RGPD cap. V) y la fuente que lo dice. Las bases son las claves de `transfer.bases` que devuelve `detect`. Exige `--target` si hay más de una herramienta y, en opencode, `--provider`. Se guarda con la fecha, junto a las elecciones, y `reset` no la borra. Con `ninguna` no se aplica ningún modelo de ese proveedor.
 
-#### Modelos fuera de la zona
+#### Base de transferencia del proveedor
 
-La zona permitida es Europa (UE/EEE) y EE. UU. `region.outside`, en `agent-profiles.json`, lista las familias de modelos alojadas fuera. Ningún agente recibe uno como propuesta, y `detect` los devuelve en `outsideRegion`: no los enseñes como opción. Un modelo de fuera corta el flujo al arrancar el agente, así que el script lo frena:
+Cada agente manda texto del proyecto, que puede llevar datos personales, al **proveedor** del modelo: la empresa en cuyos servidores se ejecuta, no quien lo fabricó. El RGPD (cap. V) dice a dónde pueden ir esos datos. La base se declara por proveedor: en opencode es el prefijo del modelo (`proveedor/modelo`); en Claude Code, Codex y Cursor, la empresa de la herramienta. `detect` devuelve `transfer`: el `provider`, su `record` (`null` si no está declarada), las `bases` posibles y las `declared`.
 
-- `apply --set agente=modelo` con uno de fuera sale con error y no escribe. Dile a la persona por qué (en opencode, el subagente no arranca hasta elegir «Global» en su configuración de privacidad, y «Global» manda los datos a cualquier región) y ofrécele uno de dentro. Solo si insiste, repite con `--allow-outside-region`.
-- Un modelo de fuera ya guardado sin haberlo escrito a mano se sustituye por la propuesta. Uno escrito a mano se mantiene y `notes` avisa.
-- `check-status` avisa de los agentes cuyo fichero lleva hoy un modelo de fuera. Si lo ves, ejecuta `/configure-models`.
+Si `transfer.record` es `null`, o la persona cambia de proveedor, antes de aplicar:
 
-**Antes de proponer, comprueba la zona con EUR-Lex.** Lo haces tú, no el script, con el MCP `eur-lex` si está disponible:
+1. **Averigua dónde procesa los datos.** Usa solo documentación oficial del proveedor: su contrato de tratamiento de datos, su política de privacidad o su lista de subencargados. En opencode Zen, también el ajuste de región de opencode. Apunta la URL.
+2. **Lee la regla con el MCP `eur-lex`:** el capítulo V del RGPD (`32016R0679`, artículos 44 a 49) con `eurlex_get_document` y `select`. Las decisiones de adecuación se leen en el momento, no de memoria: `eurlex_get_relations` sobre `32016R0679` con `relation_types: ["basis_for"]` y `related_sectors: ["3"]`, y te quedas con las que hablan de «adequate protection». Haz lo mismo con la Directiva 95/46 (`31995L0046`): sus decisiones siguen valiendo (art. 45.9). Comprueba `in_force`, no `is_superseded`. Las cláusulas contractuales tipo son la Decisión 2021/914 (`32021D0914`).
+3. **EE. UU.:** la decisión de adecuación (`32023D1795`) cubre solo a las organizaciones de la lista del Marco de Privacidad de Datos. Esa lista no está en EUR-Lex: pídele a la persona que busque al proveedor en dataprivacyframework.gov/list, o dile que no pudiste leerla.
+4. **Propón una base** de `transfer.bases` con su fuente y deja que la persona confirme. Guárdala con `apply --basis BASE --source URL` (en opencode, con `--provider`).
+5. **`ninguna`:** el script no aplica modelos de ese proveedor. Propón otro proveedor; decide la persona.
 
-1. Lee en el RGPD (CELEX `32016R0679`) el capítulo V, artículos 44 a 49, con `eurlex_get_document` y `select`: fuera del EEE solo se transfieren datos con una decisión de adecuación o con garantías.
-2. Comprueba que la decisión de adecuación UE–EE. UU. (CELEX `32023D1795`, Marco de Privacidad de Datos) sigue en vigor: mira `in_force`, no `is_superseded`, que EUR-Lex marca en actos vigentes.
-3. Si algo no cuadra, por ejemplo la decisión ya no está en vigor, no la des por buena: díselo a la persona con el CELEX y pregunta si los modelos de EE. UU. se siguen proponiendo.
-4. Si todo cuadra, di en una línea que la zona se ha comprobado, con los CELEX y la fecha de la consulta.
+No dejes pasar un proveedor sin base: `notes` dice «Falta la base de transferencia» y `check-status` lo lista. No inventes la base si no la encuentras: déjala sin declarar y dilo.
 
-Límites que debes decir, porque EUR-Lex no los cubre:
+Límites que debes decir:
 
-- Solo tiene derecho de la UE. No dice dónde se aloja un modelo ni si su proveedor está certificado en el Marco UE–EE. UU.; eso sale de `region.outside`, que es una lista por familia y puede dejar pasar un modelo nuevo de otra región o excluir uno que un proveedor de EE. UU. sí aloja.
-- La decisión de adecuación cubre solo a las organizaciones de EE. UU. certificadas en el Marco.
-- El resultado es orientativo y no certifica cumplimiento.
-- Sin el MCP (necesita Node 24 o superior), sigue solo con `region.outside` y di que no usaste EUR-Lex.
-
-No añadas a la zona ningún país más, aunque EUR-Lex lo declare adecuado: hoy no se proponen modelos fuera de Europa y EE. UU.
+- EUR-Lex solo tiene derecho de la UE. No dice dónde procesa un proveedor ni si está en la lista del Marco.
+- La base la declara la persona con su fuente; el script no la verifica.
+- El resultado es orientativo y no certifica cumplimiento. El rol en el tratamiento y la evaluación de impacto los decide la persona responsable.
+- Sin el MCP (necesita Node 24 o superior), di que no pudiste leer la regla y no propongas base.
+- Esta base es la de la ley. opencode aplica su propia regla de región y puede rechazar un modelo que la ley permite: el error de opencode es el que manda al arrancar el agente.
 
 #### Revisión de pull requests
 
@@ -61,12 +59,12 @@ No añadas a la zona ningún país más, aunque EUR-Lex lo declare adecuado: hoy
 #### Reglas de Invocación Críticas
 
 - **Tú hablas, el script no**: El script nunca pregunta. Las preguntas las haces tú y le pasas la respuesta con `--set`.
-- **Con `--yes`**: Lanza `detect` y después `apply --yes` sin `--set`, sin preguntar nada. Muestra la tabla final. Si opencode tiene varios proveedores y ninguno guardado, sus agentes heredan el modelo del chat: dilo con las `notes`.
+- **Con `--yes`**: Lanza `detect` y después `apply --yes` sin `--set`, sin preguntar nada. Muestra la tabla final. Si opencode tiene varios proveedores y ninguno guardado, sus agentes heredan el modelo del chat: dilo con las `notes`. Si falta la base de transferencia del proveedor, dilo también y no la inventes.
 - **Sin `--yes`**:
-  1. Lanza `detect`. Si falla porque no hay carpeta de agentes, dile a la persona que ejecute `apm install`. Si opencode trae varios `providers` y `provider` es `null`, pregunta cuál usa y repite `detect` con `--provider`.
+  1. Lanza `detect`. Si falla porque no hay carpeta de agentes, dile a la persona que ejecute `apm install`. Si opencode trae varios `providers` y `provider` es `null`, pregunta cuál usa y repite `detect` con `--provider`. Si `transfer.record` es `null`, resuelve antes la base del proveedor (sección «Base de transferencia del proveedor»).
   2. Muestra una tabla por herramienta con las columnas agente, modelo (`heredar` si es `null`) y motivo. Debajo, las `notes`. Si la detección es `unknown`, di el motivo, que ningún agente tiene modelo propuesto y que la persona puede escribir uno a mano.
   3. Pregunta **una vez**: «¿Los aceptas? [Enter = sí | nombre del agente para cambiarlo]». Si hay `saved`, di que son los modelos guardados.
-  4. Si responde con el nombre de un agente, pregunta su modelo. Enséñale los de la lista detectada sin los de `outsideRegion` y acepta cualquier otro escrito a mano; Enter = `inherit`. Repite la pregunta hasta que acepte.
+  4. Si responde con el nombre de un agente, pregunta su modelo. Enséñale los de la lista detectada y acepta cualquier otro escrito a mano; Enter = `inherit`. Repite la pregunta hasta que acepte.
   5. Lanza `apply` con un `--set` por cada cambio. Si hay varias herramientas, un `apply --target T` por cada una, con solo sus cambios, y las que no cambian con un `apply` sin `--set`. Muestra la tabla final con lo que devuelve el script.
 - **Si la detección es `unknown`** (por ejemplo, falta `cursor-agent`): no dejes todos los agentes en «heredar» ni calcules la propuesta a mano. Si tu propia sesión conoce los modelos que admite la herramienta para subagentes, pásalos con `--target T --models id1,id2,...` en `detect` y repite la misma lista en `apply`; la propuesta y las `notes` salen igual que con una lista leída. Usa solo ids que tu sesión liste de verdad; si no tienes una lista fiable, pídesela a la persona o déjalos heredar. Los modelos salen de una lista real.
 - **Un modelo escrito a mano**: Avisa de que si la herramienta no lo reconoce, Cursor usará el modelo del chat sin decir nada, y Claude Code y opencode darán un error al llamar al agente. El script ya añade este aviso en `notes` si el modelo no está en la lista.

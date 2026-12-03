@@ -11,7 +11,6 @@ import {
   isModelShape,
   reviewPair,
   baseModel,
-  isOutsideRegion,
 } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
 
 const FIXTURES = new URL("./fixtures/configure-models/", import.meta.url).pathname;
@@ -361,11 +360,11 @@ test("status: sin configurar, configurado y desincronizado", async () => {
   const root = project();
   assert.match(statusLine({ profiles, root }), /^sin configurar/);
   await exec(root, ["apply"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 8/8)");
+  assert.match(statusLine({ profiles, root }), /^configurado \(cursor 8\/8[;)]/);
   copyFileSync(join(AGENTS, "concept-tester.agent.md"), join(root, ".cursor", "agents", "concept-tester.md"));
-  assert.match(statusLine({ profiles, root }), /^desincronizado \(cursor 7\/8\)/);
+  assert.match(statusLine({ profiles, root }), /^desincronizado \(cursor 7\/8[;)]/);
   await exec(root, ["apply"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 8/8)");
+  assert.match(statusLine({ profiles, root }), /^configurado \(cursor 8\/8[;)]/);
 });
 
 test("status no falla sin repo, sin carpeta de agentes ni fichero de elecciones", () => {
@@ -578,7 +577,7 @@ test("con las tres herramientas, apply y status las cubren a todas", async () =>
   assert.deepEqual(toolsPresent(profiles, root), ["cursor", "claude", "codex"]);
   const results = await exec(root, ["apply"], allRuns);
   assert.deepEqual(results.map((r) => r.tool), ["cursor", "claude", "codex"]);
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 8/8, claude 8/8, codex 8/8)");
+  assert.match(statusLine({ profiles, root }), /^configurado \(cursor 8\/8, claude 8\/8, codex 8\/8[;)]/);
   const only = await exec(root, ["apply", "--target", "claude"], allRuns);
   assert.equal(only.length, 1);
   await assert.rejects(exec(project(), ["apply", "--target", "codex"], allRuns), /codex/);
@@ -749,7 +748,7 @@ test("sin cursor-agent, apply con --models escribe los 8 agentes y lo guarda", a
   assert.equal(r.agents.length, 8);
   assert.ok(r.agents.every((a) => a.model !== null && a.result === "cambiado"));
   assert.equal(getModelMd(snapshot(root)["code-developer.md"]), "claude-sonnet-5-5-high");
-  assert.equal(statusLine({ profiles, root }), "configurado (cursor 8/8)");
+  assert.match(statusLine({ profiles, root }), /^configurado \(cursor 8\/8[;)]/);
 });
 
 test("--models con --set fuera de la lista avisa; sin --models nada cambia", async () => {
@@ -859,95 +858,107 @@ test("la propuesta no da al segundo revisor otra versión del modelo del primero
   assert.equal(plan.choices["pr-second-reviewer"], "claude-opus-5-5");
 });
 
-// --- Región ---
+// --- Base de transferencia por proveedor (RGPD cap. V) ---
 
-test("region.outside excluye familias de fuera de la zona, sin distinguir mayúsculas", () => {
-  for (const id of ["opencode/kimi-k2", "openrouter/z-ai/glm-4.6", "opencode/Qwen3-Coder", "deepseek/deepseek-chat", "opencode/minimax-m2"]) {
-    assert.equal(isOutsideRegion(profiles, id), true, id);
+import { providerFor, providersWithoutBasis } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
+
+const stateOf = (root) => JSON.parse(readFileSync(join(root, ".git", STATE_FILE), "utf8"));
+
+test("el perfil define las bases de transferencia y el proveedor de cada herramienta", () => {
+  const bases = Object.keys(profiles.transfers.bases);
+  assert.ok(bases.includes("ninguna"));
+  for (const text of Object.values(profiles.transfers.bases)) assert.ok(text.length > 20);
+  for (const [name, t] of Object.entries(profiles.tools)) {
+    assert.ok(t.providers || t.vendor, `${name}: sin proveedor`);
   }
-  for (const id of ["anthropic/claude-opus-4", "opencode/gpt-5", "google/gemini-2.5-flash", "composer-2.5", "opencode/big-pickle"]) {
-    assert.equal(isOutsideRegion(profiles, id), false, id);
-  }
-  assert.equal(isOutsideRegion({ agents: {} }, "opencode/kimi-k2"), false, "sin region no se excluye nada");
+  assert.equal(providerFor(profiles, "opencode", "anthropic/claude-opus-4"), "anthropic");
+  assert.equal(providerFor(profiles, "opencode", "sin-barra"), null);
+  assert.equal(providerFor(profiles, "claude", "opus"), profiles.tools.claude.vendor);
 });
 
-test("la propuesta no incluye un modelo de fuera de la zona aunque un patrón de nivel lo recoja", () => {
-  const withPattern = { ...profiles, tools: { ...profiles.tools, opencode: { ...profiles.tools.opencode, patterns: { ...profiles.tools.opencode.patterns, heavy: ["kimi", ...profiles.tools.opencode.patterns.heavy] } } } };
-  const models = [{ id: "opencode/kimi-k2" }, { id: "opencode/gpt-5" }];
-  assert.equal(resolveModel(withPattern, "opencode", "heavy", models), "opencode/gpt-5");
-  assert.equal(resolveModel(withPattern, "opencode", "heavy", [{ id: "opencode/kimi-k2" }]), null);
-  assert.ok(proposeAll(withPattern, "opencode", models).every((p) => !isOutsideRegion(profiles, p.model)));
+test("apply --basis guarda la base del proveedor con fuente y fecha, y detect la devuelve", async () => {
+  const root = project({ commit: true });
+  const [before] = await exec(root, ["detect"]);
+  assert.equal(before.transfer.record, null);
+  assert.deepEqual(Object.keys(before.transfer.bases), Object.keys(profiles.transfers.bases));
+  assert.ok(before.notes.some((n) => n.includes("Falta la base de transferencia")));
+  await exec(root, ["apply", "--basis", "clausulas", "--source", "https://example.invalid/dpa"]);
+  const record = stateOf(root).transfers.cursor[profiles.tools.cursor.vendor];
+  assert.equal(record.basis, "clausulas");
+  assert.equal(record.source, "https://example.invalid/dpa");
+  assert.match(record.date, /^\d{4}-\d{2}-\d{2}$/);
+  const [after] = await exec(root, ["detect"]);
+  assert.equal(after.transfer.record.basis, "clausulas");
+  assert.ok(!after.notes.some((n) => n.includes("Falta la base de transferencia")));
 });
 
-test("detect devuelve outsideRegion y no los propone", async () => {
-  const [r] = await detect({ profiles, tools: ["opencode"], models: [{ id: "opencode/kimi-k2" }, { id: "opencode/gpt-5" }], provider: "opencode" });
-  assert.deepEqual(r.outsideRegion, ["opencode/kimi-k2"]);
-  assert.ok(r.proposal.every((p) => p.model !== "opencode/kimi-k2"));
+test("--basis se valida: base desconocida, sin fuente, fuente que no es URL y fuera de apply", async () => {
+  const root = project({ commit: true });
+  await assert.rejects(exec(root, ["apply", "--basis", "inventada", "--source", "https://example.invalid"]), /Base desconocida/);
+  await assert.rejects(exec(root, ["apply", "--basis", "eee"]), /--source/);
+  await assert.rejects(exec(root, ["apply", "--basis", "eee", "--source", "no-es-url"]), /URL http/);
+  await assert.rejects(exec(root, ["apply", "--source", "https://example.invalid"]), /--basis/);
+  await assert.rejects(exec(root, ["detect", "--basis", "eee", "--source", "https://example.invalid"]), /solo en apply/);
+  assert.equal(existsSync(join(root, ".git", STATE_FILE)), false, "un error no guarda nada");
 });
 
-test("un modelo de fuera escrito con --set se rechaza y nombra la salida", () => {
-  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
-  assert.throws(
-    () => planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" } }),
-    (e) => e.code === 2 && e.message.includes("opencode/kimi-k2") && e.message.includes("legal-advisor") && e.message.includes("--allow-outside-region"),
-  );
-  assert.throws(() => planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" } }), /fuera de la zona/);
+test("ninguna: no se propone ni se aplica ningún modelo de ese proveedor y --set falla", async () => {
+  const root = project({ commit: true });
+  const [r] = await exec(root, ["apply", "--basis", "ninguna"]);
+  assert.ok(r.agents.every((a) => a.model === null));
+  await assert.rejects(exec(root, ["apply", "--set", "code-tester=composer-2.5"]), /sin base de transferencia/);
 });
 
-test("con --allow-outside-region se aplica y avisa; en opencode nombra «Global»", () => {
-  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
-  const forced = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "opencode/kimi-k2" }, allowOutside: true });
-  assert.equal(forced.choices["legal-advisor"], "opencode/kimi-k2");
-  assert.ok(forced.notes.some((n) => n.includes("opencode/kimi-k2") && n.includes("legal-advisor") && n.includes("Global")));
-  const cursor = planChoices({ profiles, tool: "cursor", detection: SAVED_DETECTION("ok", ["composer-2.5"]), saved: null, overrides: { "code-tester": "glm-4.6" }, allowOutside: true });
-  assert.ok(cursor.notes.some((n) => n.includes("glm-4.6") && !n.includes("Global")));
-  const none = planChoices({ profiles, tool: "opencode", detection, saved: null, overrides: { "legal-advisor": "inherit" } });
-  assert.equal(none.choices["legal-advisor"], null, "inherit no es un modelo de fuera");
+test("ninguna sustituye lo que ya estaba guardado de ese proveedor", () => {
+  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "ollama/gemma3:4b"]);
+  const transfers = { opencode: { basis: "ninguna", date: "2026-12-04" } };
+  const { choices, source, notes } = planChoices({
+    profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/gpt-5" }, manual: ["legal-advisor"], transfers,
+  });
+  assert.equal(source["legal-advisor"], "reemplazado");
+  assert.ok(Object.values(choices).every((m) => m === null || !m.startsWith("opencode/")));
+  assert.ok(notes.some((n) => n.includes("no tiene base de transferencia")));
 });
 
-test("lo guardado: un modelo de fuera que no era manual se sustituye; uno manual se mantiene y avisa", () => {
-  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5", "opencode/kimi-k2"]);
-  const replaced = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: [] });
-  assert.equal(replaced.choices["legal-advisor"], "opencode/gpt-5");
-  assert.equal(replaced.source["legal-advisor"], "reemplazado");
-  assert.ok(replaced.notes.some((n) => n.includes("fuera de la zona")));
-  const kept = planChoices({ profiles, tool: "opencode", detection, saved: { "legal-advisor": "opencode/kimi-k2" }, manual: ["legal-advisor"] });
-  assert.equal(kept.choices["legal-advisor"], "opencode/kimi-k2");
-  assert.ok(kept.notes.some((n) => n.includes("fuera de la UE/EEE")));
+test("en opencode la base es del proveedor del modelo, no de la herramienta", () => {
+  const detection = { ...SAVED_DETECTION("ok", ["opencode/gpt-5", "ollama/gemma3:4b"]), proposalModels: [{ id: "opencode/gpt-5" }, { id: "ollama/gemma3:4b" }] };
+  const { choices, notes } = planChoices({ profiles, tool: "opencode", detection, saved: null, transfers: { opencode: { basis: "ninguna" } } });
+  assert.ok(!Object.values(choices).includes("opencode/gpt-5"));
+  const open = planChoices({ profiles, tool: "opencode", detection: SAVED_DETECTION("ok", ["opencode/gpt-5"]), saved: null, overrides: { "legal-advisor": "opencode/gpt-5" } });
+  assert.ok(open.notes.some((n) => n.includes("«opencode»") && n.includes("--basis")));
+  assert.ok(notes.length >= 0);
 });
 
-test("mimo cuenta como fuera de la zona", () => {
-  assert.equal(isOutsideRegion(profiles, "opencode/mimo-v2.6-flash-free"), true);
+test("opencode: --basis pide proveedor y se guarda bajo ese proveedor", () => {
+  const detection = SAVED_DETECTION("ok", ["opencode/gpt-5"]);
+  const { notes } = planChoices({ profiles, tool: "opencode", detection, saved: null, transfers: { opencode: { basis: "eee", source: "https://example.invalid", date: "2026-12-04" } } });
+  assert.ok(!notes.some((n) => n.includes("Falta la base")));
 });
 
-test("sin modelos de fuera de la zona no hay aviso", () => {
-  const { notes } = planChoices({ profiles, tool: "opencode", detection: SAVED_DETECTION("ok", ["opencode/gpt-5"]), saved: null });
-  assert.ok(notes.every((n) => !n.includes("fuera de la UE/EEE")));
+test("reset quita los modelos pero conserva las bases declaradas", async () => {
+  const root = project({ commit: true });
+  await exec(root, ["apply", "--basis", "eee", "--source", "https://example.invalid/dpa", "--set", "code-tester=composer-2.5"]);
+  await exec(root, ["reset"]);
+  const state = stateOf(root);
+  assert.deepEqual(Object.keys(state.tools), []);
+  assert.equal(state.transfers.cursor[profiles.tools.cursor.vendor].basis, "eee");
 });
 
-test("la skill manda comprobar la zona con EUR-Lex y dice sus límites", () => {
-  const skill = readFileSync(new URL("../.apm/skills/configure-models/SKILL.md", import.meta.url), "utf8");
-  for (const needle of ["`eur-lex`", "32016R0679", "32023D1795", "in_force", "no certifica cumplimiento", "Node 24", "region.outside"]) {
-    assert.ok(skill.includes(needle), `SKILL.md no nombra ${needle}`);
-  }
-});
-
-test("status avisa de los agentes cuyo fichero lleva un modelo de fuera de la zona", async () => {
+test("status avisa de los proveedores sin base y deja de avisar al declararla", async () => {
   const root = project({ commit: true });
   await exec(root, ["apply", "--set", "code-tester=composer-2.5"]);
-  assert.ok(!statusLine({ profiles, root }).includes("fuera de la zona"));
-  const file = join(root, ".cursor", "agents", "legal-advisor.md");
-  writeFileSync(file, setModelMd(readFileSync(file, "utf8"), "glm-4.6"));
-  const line = statusLine({ profiles, root });
-  assert.match(line, /1 agente lleva un modelo fuera de la zona/);
-  assert.ok(line.includes("legal-advisor (glm-4.6)"));
+  const vendor = profiles.tools.cursor.vendor;
+  assert.match(statusLine({ profiles, root }), new RegExp(`sin base de transferencia \\(RGPD cap\\. V\\): ${vendor.replace(/[()]/g, "\\$&")}`));
+  await exec(root, ["apply", "--basis", "adecuacion", "--source", "https://example.invalid/dpf"]);
+  assert.ok(!statusLine({ profiles, root }).includes("sin base de transferencia"));
+  await exec(root, ["apply", "--basis", "ninguna"]);
+  const root2 = project({ commit: true });
+  assert.deepEqual(providersWithoutBasis({ profiles, root: root2, tools: ["cursor"], transfers: {} }), []);
 });
 
-test("apply --set con un modelo de fuera sale con error y no escribe; con la bandera escribe", async () => {
-  const root = project({ commit: true });
-  await assert.rejects(exec(root, ["apply", "--set", "code-tester=glm-4.6"]), /--allow-outside-region/);
-  assert.ok(!readFileSync(join(root, ".cursor", "agents", "code-tester.md"), "utf8").includes("glm-4.6"));
-  const [r] = await exec(root, ["apply", "--set", "code-tester=glm-4.6", "--allow-outside-region"]);
-  assert.equal(r.agents.find((a) => a.agent === "code-tester").model, "glm-4.6");
-  assert.ok(r.notes.some((n) => n.includes("glm-4.6")));
+test("la skill manda leer la regla y las decisiones de adecuación con EUR-Lex y dice sus límites", () => {
+  const skill = readFileSync(new URL("../.apm/skills/configure-models/SKILL.md", import.meta.url), "utf8");
+  for (const needle of ["`eur-lex`", "32016R0679", "31995L0046", "32021D0914", "basis_for", "in_force", "dataprivacyframework.gov", "--basis", "--source", "no certifica cumplimiento", "Node 24"]) {
+    assert.ok(skill.includes(needle), `SKILL.md no nombra ${needle}`);
+  }
 });

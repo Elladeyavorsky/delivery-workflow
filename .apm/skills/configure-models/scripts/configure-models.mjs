@@ -49,20 +49,12 @@ export function baseModel(id) {
   return id?.replace(/\[.*\]$/, "").replace(/(-(low|medium|high|xhigh|max|fast|thinking|\d{8}))+$/, "") ?? null;
 }
 
-// Un modelo de una familia alojada fuera de la UE/EEE y de EE. UU. (`region.outside` del perfil). Sin esa lista
-// no se excluye nada.
-export function isOutsideRegion(profiles, model) {
-  return typeof model === "string" && (profiles.region?.outside ?? []).some((source) => new RegExp(source, "i").test(model));
-}
-
 // Primera coincidencia gana. Los modelos se prueban en el orden de la lista del nivel, sin los de exclude ni
-// sus otras versiones, y nunca uno de fuera de la zona.
+// sus otras versiones.
 export function resolveModel(profiles, tool, tier, models, exclude = []) {
   const patterns = profiles.tools?.[tool]?.patterns?.[tier] ?? [];
   const excluded = new Set(exclude.filter(Boolean).map(baseModel));
-  const ids = models
-    .map((m) => (typeof m === "string" ? m : m.id))
-    .filter((id) => !excluded.has(baseModel(id)) && !isOutsideRegion(profiles, id));
+  const ids = models.map((m) => (typeof m === "string" ? m : m.id)).filter((id) => !excluded.has(baseModel(id)));
   for (const source of patterns) {
     const found = ids.find((id) => new RegExp(source).test(id));
     if (found) return found;
@@ -326,6 +318,14 @@ export async function detectOpencode({ run = runCommand, root, home, platform } 
 
 export const providerOf = (model) => model.slice(0, model.indexOf("/"));
 
+// Quien recibe el texto. En opencode es el prefijo del modelo; en las demás herramientas, la empresa de la
+// herramienta (`vendor` del perfil). La base legal de la transferencia se declara por proveedor, no por modelo.
+export function providerFor(profiles, tool, model) {
+  const t = profiles.tools[tool];
+  if (t.providers) return typeof model === "string" && model.includes("/") ? providerOf(model) : null;
+  return t.vendor ?? null;
+}
+
 // Con varios proveedores no se propone nada hasta que la persona elige uno. La lista completa se conserva:
 // un modelo guardado o escrito a mano puede ser de cualquiera de ellos.
 export function chooseProvider(detection, { provider = null, saved = null } = {}) {
@@ -380,8 +380,6 @@ export async function detect({ profiles = loadProfiles(), root, tools, run, home
       tool,
       name: profiles.tools[tool].name,
       ...detection,
-      // Los que la skill no debe enseñar al preguntar por un modelo.
-      outsideRegion: detection.models.map((m) => m.id).filter((id) => isOutsideRegion(profiles, id)),
       proposal: proposeAll(profiles, tool, detection.proposalModels ?? detection.models),
     });
   }
@@ -553,7 +551,9 @@ export async function gitDir(root) {
 export function readState(dir) {
   try {
     const state = JSON.parse(readFileSync(join(dir, STATE_FILE), "utf8"));
-    return state && typeof state === "object" && state.tools ? state : { version: 1, tools: {} };
+    if (!(state && typeof state === "object" && state.tools)) return { version: 1, tools: {} };
+    state.transfers ??= {};
+    return state;
   } catch {
     return { version: 1, tools: {} };
   }
@@ -561,7 +561,8 @@ export function readState(dir) {
 
 export function writeState(dir, state) {
   const path = join(dir, STATE_FILE);
-  if (Object.keys(state.tools).length === 0) {
+  if (Object.keys(state.transfers ?? {}).length === 0) delete state.transfers;
+  if (Object.keys(state.tools).length === 0 && !state.transfers) {
     rmSync(path, { force: true });
     return;
   }
@@ -573,7 +574,7 @@ export function writeState(dir, state) {
 // --- Qué se aplica ---
 
 // Guardado válido: sigue en la lista actual. Si no se pudo detectar, se confía: pudo escribirse a mano.
-export function planChoices({ profiles, tool, detection, saved: stored, manual = [], overrides = {}, provider = null, allowOutside = false }) {
+export function planChoices({ profiles, tool, detection, saved: stored, manual = [], overrides = {}, provider = null, transfers = {} }) {
   // Al elegir otro proveedor, lo guardado de los demás deja de valer; lo escrito a mano se mantiene.
   const saved = stored && provider
     ? Object.fromEntries(Object.entries(stored).filter(([agent, model]) => model === null || manual.includes(agent) || providerOf(model) === provider))
@@ -581,20 +582,23 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   const ids = new Set(detection.models.map((m) => m.id));
   const known = detection.status === "ok";
   const notes = [];
-  const proposal = Object.fromEntries(proposeAll(profiles, tool, detection.proposalModels ?? detection.models).map((p) => [p.agent, p.model]));
+  // Un proveedor declarado «ninguna» no recibe texto: ni se propone ni se aplica ninguno de sus modelos.
+  const blocked = (model) => transfers[providerFor(profiles, tool, model)]?.basis === "ninguna";
+  const pool = (detection.proposalModels ?? detection.models).filter((m) => !blocked(m.id));
+  const proposal = Object.fromEntries(proposeAll(profiles, tool, pool).map((p) => [p.agent, p.model]));
   const choices = {};
   const source = {};
   for (const agent of Object.keys(profiles.agents)) {
     if (saved && agent in saved) {
       const keep = saved[agent];
-      if (keep !== null && known && !ids.has(keep) && manual.includes(agent)) {
+      if (keep !== null && blocked(keep)) {
+        choices[agent] = proposal[agent];
+        source[agent] = "reemplazado";
+        notes.push(`«${keep}» (${agent}) está guardado, pero su proveedor no tiene base de transferencia: se usa ${proposal[agent] ?? "el del chat"}.`);
+      } else if (keep !== null && known && !ids.has(keep) && manual.includes(agent)) {
         choices[agent] = keep;
         source[agent] = "guardado";
         notes.push(`«${keep}» (${agent}) está escrito a mano y no sale en la lista de ${profiles.tools[tool].name}: se mantiene. Si no lo reconoce, se usará el modelo del chat.`);
-      } else if (keep !== null && !manual.includes(agent) && isOutsideRegion(profiles, keep)) {
-        choices[agent] = proposal[agent];
-        source[agent] = "reemplazado";
-        notes.push(`«${keep}» (${agent}) está guardado, pero está fuera de la zona (UE/EEE y EE. UU.): se usa ${proposal[agent] ?? "el del chat"}.`);
       } else if (keep !== null && known && !ids.has(keep)) {
         choices[agent] = proposal[agent];
         source[agent] = "reemplazado";
@@ -611,8 +615,8 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
   for (const [agent, raw] of Object.entries(overrides)) {
     if (!(agent in profiles.agents)) throw new ConfigureModelsError(`Agente desconocido: «${agent}».`, 2);
     const model = normalizeChoice(raw, tool);
-    if (model !== null && isOutsideRegion(profiles, model) && !allowOutside) {
-      throw new ConfigureModelsError(`«${model}» (${agent}) está fuera de la zona (UE/EEE y EE. UU.): el flujo se cortaría al arrancar el agente. Elige otro modelo o repite con --allow-outside-region.`, 2);
+    if (model !== null && blocked(model)) {
+      throw new ConfigureModelsError(`«${model}» (${agent}): su proveedor «${providerFor(profiles, tool, model)}» está declarado sin base de transferencia. Elige un modelo de otro proveedor.`, 2);
     }
     choices[agent] = model;
     source[agent] = "manual";
@@ -620,16 +624,15 @@ export function planChoices({ profiles, tool, detection, saved: stored, manual =
       notes.push(`«${model}» (${agent}) no está en la lista de ${profiles.tools[tool].name}: si no lo reconoce, usará el modelo del chat sin avisar o fallará al llamar al agente.`);
     }
   }
-  // Lo escrito a mano o guardado no se bloquea: quien ya eligió «Global» en opencode puede seguir usándolo.
-  for (const [agent, model] of Object.entries(choices)) {
-    if (!isOutsideRegion(profiles, model)) continue;
-    const fix = tool === "opencode" ? " opencode pide elegir «Global» en su configuración de privacidad." : "";
-    notes.push(`«${model}» (${agent}) puede estar alojado fuera de la UE/EEE y de EE. UU. y la herramienta puede no arrancarlo.${fix} Si no, elige otro modelo.`);
-  }
   // La propuesta de quien tiene que diferir se calcula contra lo elegido, que puede no ser lo propuesto.
   for (const [agent, { tier, differsFrom }] of Object.entries(profiles.agents)) {
     if (!differsFrom || !["propuesta", "reemplazado"].includes(source[agent]) || baseModel(choices[agent]) !== baseModel(choices[differsFrom])) continue;
-    choices[agent] = resolveModel(profiles, tool, tier, detection.proposalModels ?? detection.models, [choices[differsFrom]]);
+    choices[agent] = resolveModel(profiles, tool, tier, pool, [choices[differsFrom]]);
+  }
+  // Se aplica igual, pero se dice: la base la declara la persona, con su fuente (RGPD cap. V).
+  const undeclared = [...new Set(Object.values(choices).filter(Boolean).map((m) => providerFor(profiles, tool, m)).filter((p) => p && !transfers[p]))];
+  for (const p of undeclared) {
+    notes.push(`Falta la base de transferencia de «${p}» (RGPD cap. V): declárala con --basis y --source antes de usar sus modelos.`);
   }
   const pair = reviewPair(profiles, choices);
   if (pair && !pair.distinct) {
@@ -669,11 +672,17 @@ export function applyToFiles({ profiles, root, tool, choices, strip = false }) {
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const opts = { command, yes: false, allowOutside: false, target: null, root: null, provider: null, set: {}, models: [] };
+  const opts = { command, yes: false, basis: null, source: null, target: null, root: null, provider: null, set: {}, models: [] };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--yes" || a === "-y") opts.yes = true;
-    else if (a === "--allow-outside-region") opts.allowOutside = true;
+    else if (a === "--basis") {
+      opts.basis = rest[++i];
+      if (!opts.basis) throw new ConfigureModelsError("--basis espera una base de transferencia.", 2);
+    } else if (a === "--source") {
+      opts.source = rest[++i];
+      if (!opts.source) throw new ConfigureModelsError("--source espera la URL de la fuente.", 2);
+    }
     else if (a === "--models") {
       for (const raw of String(rest[++i] ?? "").split(",")) {
         const id = raw.trim();
@@ -706,7 +715,7 @@ export const USAGE = [
   "  reset                  Quita la línea model de los agentes y borra lo guardado.",
   "  review-models          Dice los modelos de los agentes de la revisión y si son distintos. Pide --target.",
   "  status                 Una línea para check-status.",
-  "Opciones: --yes|-y  --target opencode|cursor|claude|codex  --provider nombre (solo opencode)  --set agente=modelo (inherit = sin modelo)  --allow-outside-region (acepta con --set un modelo de fuera de la zona)  --models id1,id2,... (lista de modelos si la herramienta no la da)  --root RUTA",
+  "Opciones: --yes|-y  --target opencode|cursor|claude|codex  --provider nombre (solo opencode)  --set agente=modelo (inherit = sin modelo)  --basis BASE --source URL (declara la base de transferencia del proveedor, solo en apply)  --models id1,id2,... (lista de modelos si la herramienta no la da)  --root RUTA",
 ].join("\n");
 
 async function resolveRoot(opts) {
@@ -748,6 +757,15 @@ export async function run(argv, { run: runner, profiles = loadProfiles() } = {})
     const hint = tools[0] === "opencode" ? " En opencode va como proveedor/modelo." : "";
     throw new ConfigureModelsError(`Modelo no válido en --models: «${bad.id}».${hint}`, 2);
   }
+  if (opts.basis || opts.source) {
+    const bases = Object.keys(profiles.transfers?.bases ?? {});
+    if (opts.command !== "apply") throw new ConfigureModelsError("--basis y --source valen solo en apply.", 2);
+    if (!opts.basis) throw new ConfigureModelsError("--source va con --basis.", 2);
+    if (!bases.includes(opts.basis)) throw new ConfigureModelsError(`Base desconocida: «${opts.basis}». Disponibles: ${bases.join(", ")}.`, 2);
+    if (opts.basis !== "ninguna" && !opts.source) throw new ConfigureModelsError("--basis pide --source: la URL del documento del proveedor que dice dónde procesa los datos.", 2);
+    if (opts.source && !/^https?:\/\/\S+$/.test(opts.source)) throw new ConfigureModelsError(`--source espera una URL http(s): «${opts.source}».`, 2);
+    if (tools.length > 1) throw new ConfigureModelsError("--basis vale para una sola herramienta: cada una tiene su proveedor. Añade --target opencode|cursor|claude|codex.", 2);
+  }
   if (opts.provider && !tools.some((t) => profiles.tools[t].providers)) {
     throw new ConfigureModelsError("--provider solo vale para opencode.", 2);
   }
@@ -779,9 +797,13 @@ export async function detectWithSaved({ profiles, root, tools, runner, models, p
   return detections.map(({ proposalModels, ask, ...d }) => {
     const saved = state.tools[d.tool]?.agents ?? null;
     const manual = state.tools[d.tool]?.manual ?? [];
-    const { choices, source, notes } = planChoices({ profiles, tool: d.tool, detection: { ...d, proposalModels, ask }, saved, manual, provider: provider && profiles.tools[d.tool].providers ? provider : null });
+    const records = state.transfers?.[d.tool] ?? {};
+    const { choices, source, notes } = planChoices({ profiles, tool: d.tool, detection: { ...d, proposalModels, ask }, saved, manual, provider: provider && profiles.tools[d.tool].providers ? provider : null, transfers: records });
+    const who = profiles.tools[d.tool].providers ? (d.provider ?? null) : (profiles.tools[d.tool].vendor ?? null);
     return {
       ...d,
+      // La base de transferencia del proveedor (null si no está declarada) y las que hay declaradas.
+      transfer: { provider: who, record: who ? records[who] ?? null : null, declared: records, bases: profiles.transfers?.bases ?? {} },
       saved: saved !== null && Object.keys(saved).length > 0,
       notes,
       proposal: d.proposal.map((p) => ({ ...p, model: choices[p.agent], source: source[p.agent] })),
@@ -794,7 +816,13 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
   const [detection] = await detect({ profiles, root, tools: [tool], run: runner, models: opts.models, provider, savedProvider: state.tools[tool]?.provider });
   const saved = state.tools[tool]?.agents ?? null;
   const wasManual = state.tools[tool]?.manual ?? [];
-  const { choices, source, notes } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, allowOutside: opts.allowOutside });
+  const records = { ...(state.transfers?.[tool] ?? {}) };
+  if (opts.basis) {
+    const who = profiles.tools[tool].providers ? (opts.provider ?? detection.provider ?? state.tools[tool]?.provider ?? null) : (profiles.tools[tool].vendor ?? null);
+    if (!who) throw new ConfigureModelsError("--basis pide saber de qué proveedor: añade --provider nombre.", 2);
+    records[who] = { basis: opts.basis, ...(opts.source ? { source: opts.source } : {}), date: new Date().toISOString().slice(0, 10) };
+  }
+  const { choices, source, notes } = planChoices({ profiles, tool, detection, saved, manual: wasManual, overrides: opts.set, provider, transfers: records });
   const stripped = agentsWithSkills({ profiles, root, tool });
   const files = applyToFiles({ profiles, root, tool, choices, strip: true });
   if (stripped.length) notes.push(`Se ha quitado «skills:» de ${stripped.length} agentes de ${profiles.tools[tool].name}: cada uno carga sus skills al usarlas.`);
@@ -813,10 +841,15 @@ async function applyOne({ profiles, root, tool, state, opts, runner }) {
     };
   }
   for (const f of files) if (f.result === "ausente") notes.push(`Falta el archivo de ${f.agent}: ejecuta apm install.`);
+  if (Object.keys(records).length) {
+    state.transfers ??= {};
+    state.transfers[tool] = records;
+  } else if (state.transfers) delete state.transfers[tool];
   return {
     tool,
     name: profiles.tools[tool].name,
     detection: { status: detection.status, reason: detection.reason },
+    transfer: { declared: records },
     agents: files.map((f) => ({
       agent: f.agent,
       model: f.model,
@@ -857,20 +890,22 @@ export function reviewModels({ profiles, root, tool }) {
 }
 
 // Una línea para check-status: sin configurar, configurado o desincronizado.
-// Los agentes cuyo fichero lleva hoy un modelo de fuera de la zona: son los que cortan el flujo al arrancar.
-export function outsideAgents({ profiles, root, tools }) {
-  const found = [];
+// Los proveedores de los modelos que llevan hoy los agentes y no tienen base declarada, o la tienen «ninguna».
+export function providersWithoutBasis({ profiles, root, tools, transfers }) {
+  const found = new Set();
   for (const tool of tools) {
     for (const agent of Object.keys(profiles.agents)) {
       try {
         const model = getModel(readFileSync(agentPath(profiles, root, tool, agent), "utf8"), profiles.tools[tool].extension);
-        if (isOutsideRegion(profiles, model)) found.push(`${agent} (${model})`);
+        const who = model ? providerFor(profiles, tool, model) : null;
+        const record = who ? transfers[tool]?.[who] : null;
+        if (who && (!record || record.basis === "ninguna")) found.add(who);
       } catch {
         /* archivo ausente o ilegible: no cuenta */
       }
     }
   }
-  return found;
+  return [...found].sort();
 }
 
 export function statusLine({ profiles, root }) {
@@ -912,12 +947,12 @@ export function statusLine({ profiles, root }) {
   }
   if (!any) return pendingNote ? `sin configurar (ejecuta /configure-models: ${pendingNote})` : "sin configurar (ejecuta /configure-models)";
   const list = parts.join(", ");
-  const outside = outsideAgents({ profiles, root, tools });
-  const outsideNote = outside.length ? `; ${outside.length} ${outside.length === 1 ? "agente lleva" : "agentes llevan"} un modelo fuera de la zona (UE/EEE y EE. UU.): ${outside.join(", ")}` : "";
+  const missing = providersWithoutBasis({ profiles, root, tools, transfers: state.transfers ?? {} });
+  const outsideNote = missing.length ? `; sin base de transferencia (RGPD cap. V): ${missing.join(", ")}` : "";
   if (pendingNote) return `desincronizado (${list}; ${pendingNote}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;
   if (allOk && !withModel) return `configurado, pero ningún agente lleva modelo (${list}): heredan el del chat`;
   return allOk && parts.every((p) => /\d+\/\d+$/.test(p))
-    ? `configurado (${list}${outsideNote})${outsideNote ? ": ejecuta /configure-models para cambiarlo" : ""}`
+    ? `configurado (${list}${outsideNote})${outsideNote ? ": ejecuta /configure-models para declararla" : ""}`
     : `desincronizado (${list}${outsideNote}): ejecuta /configure-models para volver a aplicarlo`;
 }
 

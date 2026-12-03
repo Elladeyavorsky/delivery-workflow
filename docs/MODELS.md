@@ -31,27 +31,38 @@ Cada agente tiene asignado un nivel y cada herramienta selecciona, entre los mod
 
 Los agentes `manage-issue`, `manage-pr`, `manage-branch` y `manage-commit` ya no existen: el orquestador lanza esas skills directamente, sin subagente. Si tu `configure-models` guardó modelos para ellos, se ignoran.
 
-## Modelos fuera de la zona permitida
+## A dónde van los datos: la base de transferencia
 
-La zona permitida es Europa (UE/EEE) y EE. UU. Algunos modelos se alojan fuera. opencode los bloquea hasta que eliges «Global» en su configuración de privacidad, y el subagente que los usa no arranca. `region.outside` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json) lista esas familias con patrones, sin distinguir mayúsculas. Es la única fuente: para añadir una familia, añade un patrón.
+Cuando un agente trabaja, manda texto de tu proyecto (código, issues, a veces nombres o correos) a los servidores de una empresa, que lo procesa y devuelve la respuesta. Ese texto puede llevar datos personales, y el RGPD dice a dónde pueden viajar ([capítulo V](https://eur-lex.europa.eu/eli/reg/2016/679/oj), artículos 44 a 49; CELEX `32016R0679`).
 
-- La propuesta no incluye un modelo de esa lista, para ningún agente ni herramienta.
-- `detect` los devuelve en `outsideRegion` y `/configure-models` no los enseña al preguntar por un modelo.
-- Un modelo de fuera de la zona corta el flujo al arrancar el agente, así que `apply --set agente=modelo` con uno de la lista sale con error y no escribe nada. Quien ya eligió «Global» en opencode, y asume que sus datos salgan de la zona, repite con `--allow-outside-region`: entonces se aplica y `notes` avisa.
-- Lo guardado: un modelo de fuera que no se escribió a mano se sustituye por la propuesta. Uno escrito a mano se mantiene, con aviso.
-- `check-status` muestra `N agentes llevan un modelo fuera de la zona` con los nombres, para verlo antes de lanzar el flujo.
+Lo que importa es el **proveedor**, no el modelo: la empresa en cuyos servidores se ejecuta y que recibe el texto. La misma familia de modelos se puede usar a través de proveedores distintos, con bases distintas. En opencode el proveedor es el prefijo del modelo (`proveedor/modelo`). En Claude Code, Codex y Cursor es la empresa de la herramienta: los fabricantes de los modelos son sus subencargados, que ella publica.
 
-### Comprobación con EUR-Lex
+### La regla
 
-Antes de proponer, `/configure-models` consulta el MCP `eur-lex` ([Consultas legales](LEGAL-CONSULTATIONS.md#el-mcp-de-eur-lex)): el capítulo V del RGPD (`32016R0679`, artículos 44 a 49) y que la decisión de adecuación UE–EE. UU. (`32023D1795`) siga en vigor. La hace el agente que ejecuta la skill, no el script, y deja una línea con los CELEX y la fecha. Si algo no cuadra, lo dice y pregunta antes de seguir proponiendo modelos de EE. UU.
+Los datos personales pueden ir:
 
-Lo que EUR-Lex no resuelve:
+1. a la UE/EEE, sin transferencia (art. 44);
+2. a un país con decisión de adecuación de la Comisión (art. 45). En EE. UU., solo a organizaciones de la lista del Marco de Privacidad de Datos, que es la que nombra la decisión;
+3. a otro sitio con cláusulas contractuales tipo (art. 46, Decisión de Ejecución 2021/914, CELEX `32021D0914`).
 
-- Solo tiene derecho de la UE: no dice dónde se aloja un modelo ni si su proveedor está certificado en el Marco UE–EE. UU. Eso lo decide `region.outside`, por familia: puede dejar pasar un modelo nuevo de otra región, o excluir uno que un proveedor de EE. UU. sí aloja.
-- La decisión cubre solo a las organizaciones de EE. UU. certificadas en el Marco.
-- Es orientativo: no certifica cumplimiento.
-- Necesita Node 24 o superior. Sin el MCP, solo cuenta `region.outside` y la skill dice que no usó EUR-Lex.
-- No amplía la zona: aunque EUR-Lex declare adecuado otro país, hoy no se proponen modelos fuera de Europa y EE. UU.
+La lista de países con decisión no se copia aquí: la mantiene la Comisión y `/configure-models` la lee en EUR-Lex cuando hace falta (las relaciones `basis_for` del RGPD y las de la Directiva 95/46, CELEX `31995L0046`, cuyas decisiones siguen valiendo por el art. 45.9). El criterio no nombra países ni modelos.
+
+### Cómo se aplica al elegir modelos
+
+- La base se declara por proveedor, con `apply --basis BASE --source URL` (en opencode, con `--provider`). Las bases son `eee`, `adecuacion`, `clausulas` y `ninguna`: salen de los artículos de arriba y están en `transfers.bases` de [agent-profiles.json](../.apm/skills/configure-models/assets/agent-profiles.json), la única fuente. `--source` es la URL del documento del proveedor que dice dónde procesa los datos: su contrato de tratamiento, su política o su lista de subencargados.
+- Se guarda con la fecha en `.git/delivery-workflow-models.json`, junto al proveedor. Si alguien pregunta «¿por qué usáis este modelo?», se enseña la ley, la fuente del proveedor y la fecha. `reset` quita los modelos y conserva las bases.
+- `detect` devuelve `transfer`: el proveedor, su base (o `null`) y las bases posibles. Sin base, `notes` dice «Falta la base de transferencia» y `check-status` lo lista. Se aplica igual, pero se avisa.
+- Con `ninguna`, el script no propone ni aplica ningún modelo de ese proveedor, y `--set` con uno de ellos falla. La skill propone otro proveedor y decide la persona.
+
+Cuando el proveedor es nuevo o cambia, la skill busca dónde procesa los datos, lo cruza con la regla leída en EUR-Lex, propone la base y la persona confirma.
+
+### Lo que EUR-Lex no resuelve
+
+- Solo tiene derecho de la UE: no dice dónde procesa un proveedor ni si una empresa de EE. UU. está en la lista del Marco. Eso sale de la documentación del proveedor y de [dataprivacyframework.gov/list](https://www.dataprivacyframework.gov/list).
+- El script no verifica la base: la declara la persona, con su fuente.
+- Es orientativo y no certifica cumplimiento. El rol en el tratamiento y la evaluación de impacto los decide la persona responsable ([DATA-PROTECTION.md](DATA-PROTECTION.md)).
+- Necesita Node 24 o superior. Sin el MCP, la skill dice que no pudo leer la regla y no propone base.
+- opencode aplica su propia regla de región: por defecto solo la UE y EE. UU., y exige elegir «Global» para modelos alojados fuera. Puede rechazar un modelo que la ley permite. Si eso corta un agente, el mensaje de opencode es el que manda.
 
 ## El modelo del orquestador
 
