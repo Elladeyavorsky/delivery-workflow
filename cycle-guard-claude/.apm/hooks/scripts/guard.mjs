@@ -7,7 +7,7 @@
 // Reglas, en este orden, solo para llamadas del orquestador:
 //   1. issue distinta de la de la sesión → rechazo (una sesión = una issue);
 //   2. subagente pendiente → rechazo; el segundo intento corta el turno;
-//   3. contexto por encima del umbral (Claude) → rechazo;
+//   3. contexto por encima del umbral → rechazo; el umbral es max(mínimo, contexto del primer mensaje del asistente + 50.000);
 //   4. espera vacía (`true`, `sleep N`, `echo …`) → rechazo; el segundo intento corta el turno.
 // Un fallo interno deja pasar la llamada y escribe un diagnóstico por stderr.
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, fstatSync, renameSync, writeFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const TOOLS = ["claude", "cursor", "codex", "opencode"];
 export const STATE_DIR = ".cycle-guard/sessions";
 export const CONTEXT_LIMIT = 80000;
+export const CONTEXT_MARGIN = 50000;
 export const PENDING_TTL_MS = 30 * 60 * 1000;
 const SEEN_MAX = 50;
 const TAIL_BYTES = 64 * 1024;
@@ -166,7 +167,7 @@ export function issueOf(norm) {
     .join("\n");
   const assignment = /(?:^|\\n|\n)Issue:\s+([1-9][0-9]*)\s*(?:$|\\n|\n)/m.exec(text);
   if (assignment) return assignment[1];
-  const spec = /issue-spec(?:\.mjs)?["']?\s+(?:read|top-hash|write|tick|state|comment|rounds|trace|reviews|revision|can-edit)\s+([1-9][0-9]*)\b/.exec(text);
+  const spec = /issue-spec(?:\.mjs)?["']?\s+(?:read|status|top-hash|write|tick|close-round|state|comment|rounds|trace|reviews|revision|can-edit)\s+([1-9][0-9]*)\b/.exec(text);
   return spec ? spec[1] : null;
 }
 
@@ -176,7 +177,7 @@ export function createsIssue(norm) {
 }
 
 export function emptyState() {
-  return { pending: [], strikes: 0, waitStrikes: 0, issue: null, seen: {}, subagents: [] };
+  return { pending: [], strikes: 0, waitStrikes: 0, issue: null, seen: {}, subagents: [], contextBaseline: null };
 }
 
 function prunePending(state, now) {
@@ -191,11 +192,15 @@ function remember(state, norm, result) {
   if (keys.length > SEEN_MAX) for (const key of keys.slice(0, keys.length - SEEN_MAX)) delete state.seen[key];
 }
 
+function isPositive(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 /**
  * Decide sobre un evento normalizado. Devuelve `{ decision, reason, state }`.
  * `decision` es `allow`, `deny` o `stop` (rechaza y corta el turno).
  */
-export function decide(norm, inputState, { now = Date.now(), contextTokens = null, contextLimit = CONTEXT_LIMIT } = {}) {
+export function decide(norm, inputState, { now = Date.now(), contextTokens = null, contextLimit = CONTEXT_LIMIT, contextBaseline = null } = {}) {
   const state = { ...emptyState(), ...(inputState ?? {}) };
   state.pending = [...(state.pending ?? [])];
   state.subagents = [...(state.subagents ?? [])];
@@ -239,6 +244,7 @@ export function decide(norm, inputState, { now = Date.now(), contextTokens = nul
 
   const caller = callerOf(norm, state);
   if (caller !== "orchestrator") return allow;
+  if (!isPositive(state.contextBaseline) && isPositive(contextBaseline)) state.contextBaseline = contextBaseline;
   if (norm.callId && state.seen[norm.callId]) return { ...state.seen[norm.callId], state };
 
   const finish = (decision, reason) => {
@@ -256,8 +262,9 @@ export function decide(norm, inputState, { now = Date.now(), contextTokens = nul
     return state.strikes >= 2 ? finish("stop", MESSAGES.pendingStop) : finish("deny", MESSAGES.pending);
   }
 
-  if (typeof contextTokens === "number" && contextTokens > contextLimit) {
-    return finish("deny", MESSAGES.context(contextTokens, contextLimit, state.issue));
+  if (typeof contextTokens === "number") {
+    const threshold = contextThreshold(state.contextBaseline, contextLimit);
+    if (contextTokens > threshold) return finish("deny", MESSAGES.context(contextTokens, threshold, state.issue));
   }
 
   if (isEmptyWait(norm.command)) {
@@ -271,6 +278,23 @@ export function decide(norm, inputState, { now = Date.now(), contextTokens = nul
 
 // ── Contexto (Claude) ────────────────────────────────────────────────────────
 
+function usageTotal(entry) {
+  const usage = entry?.message?.usage ?? entry?.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const total =
+    Number(usage.input_tokens ?? 0) + Number(usage.cache_read_input_tokens ?? 0) + Number(usage.cache_creation_input_tokens ?? 0);
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
+function totalOfLine(line) {
+  if (!line.includes('"usage"')) return null;
+  try {
+    return usageTotal(JSON.parse(line));
+  } catch {
+    return null;
+  }
+}
+
 /** Tokens de entrada del último mensaje del asistente, leyendo solo el final del transcript. */
 export function lastInputTokens(transcriptPath) {
   if (!transcriptPath || !existsSync(transcriptPath)) return null;
@@ -283,18 +307,8 @@ export function lastInputTokens(transcriptPath) {
     readSync(fd, buffer, 0, length, size - length);
     const lines = buffer.toString("utf8").split("\n").reverse();
     for (const line of lines) {
-      if (!line.includes('"usage"')) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const usage = entry?.message?.usage ?? entry?.usage;
-      if (!usage || typeof usage !== "object") continue;
-      const total =
-        Number(usage.input_tokens ?? 0) + Number(usage.cache_read_input_tokens ?? 0) + Number(usage.cache_creation_input_tokens ?? 0);
-      if (Number.isFinite(total) && total > 0) return total;
+      const total = totalOfLine(line);
+      if (total !== null) return total;
     }
     return null;
   } catch {
@@ -302,6 +316,42 @@ export function lastInputTokens(transcriptPath) {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+/** Tokens de entrada del primer mensaje del asistente con tokens: el punto de partida de la sesión. */
+export function firstInputTokens(transcriptPath) {
+  if (!transcriptPath || !existsSync(transcriptPath)) return null;
+  let fd;
+  try {
+    fd = openSync(transcriptPath, "r");
+    const size = fstatSync(fd).size;
+    const buffer = Buffer.alloc(TAIL_BYTES);
+    let position = 0;
+    let rest = Buffer.alloc(0);
+    while (position < size) {
+      const read = readSync(fd, buffer, 0, TAIL_BYTES, position);
+      if (read <= 0) break;
+      position += read;
+      let chunk = Buffer.concat([rest, buffer.subarray(0, read)]);
+      let newline;
+      while ((newline = chunk.indexOf(10)) >= 0) {
+        const total = totalOfLine(chunk.subarray(0, newline).toString("utf8"));
+        if (total !== null) return total;
+        chunk = chunk.subarray(newline + 1);
+      }
+      rest = chunk;
+    }
+    return totalOfLine(rest.toString("utf8"));
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Umbral de contexto: el mínimo, o el punto de partida + el margen si eso es más. */
+export function contextThreshold(baseline, minimum = CONTEXT_LIMIT) {
+  return isPositive(baseline) ? Math.max(minimum, baseline + CONTEXT_MARGIN) : minimum;
 }
 
 export function contextLimitFrom(env = process.env) {
@@ -373,8 +423,10 @@ export function runHook(payload, { tool, env = process.env, now = Date.now(), ro
   const root = rootOverride ?? projectRoot(norm, env);
   const state = loadState(root, norm.session);
   const isOrchestratorCall = norm.kind === "pre_tool" && callerOf(norm, state) === "orchestrator";
-  const contextTokens = tool === "claude" && isOrchestratorCall ? lastInputTokens(norm.transcriptPath) : null;
-  const result = decide(norm, state, { now, contextTokens, contextLimit: contextLimitFrom(env) });
+  const forClaude = tool === "claude" && isOrchestratorCall;
+  const contextTokens = forClaude ? lastInputTokens(norm.transcriptPath) : null;
+  const contextBaseline = forClaude ? (isPositive(state.contextBaseline) ? state.contextBaseline : firstInputTokens(norm.transcriptPath)) : null;
+  const result = decide(norm, state, { now, contextTokens, contextLimit: contextLimitFrom(env), contextBaseline });
   saveState(root, norm.session, result.state);
   return { output: formatOutput(tool, norm, result), decision: result.decision, reason: result.reason };
 }

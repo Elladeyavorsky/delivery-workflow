@@ -6,7 +6,7 @@ set -uo pipefail
 
 package=$(cd "$(dirname "$0")/.." && pwd)
 skills="${package}/.apm/skills"
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/scripts-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 failures=0
 
@@ -35,7 +35,7 @@ case "$1 $2" in
   "issue create") echo "https://github.com/owner/repo/issues/7"; exit 0 ;;
   "issue view") echo '{"body":"hola"}'; exit 0 ;;
   "pr create") echo "https://github.com/owner/repo/pull/9"; exit 0 ;;
-  "api user") [[ "$*" == *--include* ]] && printf 'HTTP/2.0 200 OK\netag: "u"\n\n{"login":"ada"}\n' || echo ada; exit 0 ;;
+  "api user") [[ -n "${FAKE_GH_USER_ERROR:-}" ]] && { echo "$FAKE_GH_USER_ERROR" >&2; exit 1; }; [[ "$*" == *--include* ]] && printf 'HTTP/2.0 200 OK\netag: "u"\n\n{"login":"ada"}\n' || echo ada; exit 0 ;;
   "api repos/owner/repo/collaborators?per_page=100&page=1") printf 'HTTP/2.0 200 OK\netag: "c"\n\n[{"login":"ada"}]\n'; exit 0 ;;
 esac
 exit 0
@@ -212,6 +212,45 @@ check "check-status dice la cuenta del token" grep -q "^GitHub CLI: cuenta ada" 
 check "check-status informa de Node" grep -q "^Node:" <<<"$status"
 check "check-status informa de la pull request" grep -q "^Pull request: #9 CHANGES_REQUESTED issue #1" <<<"$status"
 
+# check-status: distingue la red bloqueada del token rechazado.
+for rejected in 'gh: Bad credentials (HTTP 401)' 'HTTP 401: Bad credentials (https://api.github.com/user)'; do
+  status=$(FAKE_GH_USER_ERROR="$rejected" "${skills}/check-status/scripts/check-status.sh")
+  check "check-status con Bad credentials dice que GitHub rechaza el token del .env (${rejected:0:12})" grep -q "^GitHub CLI: GitHub rechaza el token del .env (GITHUB_TOKEN" <<<"$status"
+done
+# Requires authentication no es un rechazo del token: se repite el error sin inventar la causa.
+status=$(FAKE_GH_USER_ERROR='HTTP 401: Requires authentication' "${skills}/check-status/scripts/check-status.sh")
+check "check-status con Requires authentication repite el error" grep -qx "GitHub CLI: no se pudo comprobar la cuenta: HTTP 401: Requires authentication" <<<"$status"
+check "check-status con Requires authentication no culpa al token del .env" bash -c '! grep -q "rechaza el token" <<<"$1"' _ "$status"
+check "check-status con Requires authentication no pide otro token" bash -c '! grep -q "Crea otro" <<<"$1"' _ "$status"
+for network_error in 'error connecting to api.github.com' 'Post "https://api.github.com/graphql": proxyconnect tcp: dial tcp 127.0.0.1:9: connect: connection refused'; do
+  status=$(FAKE_GH_USER_ERROR="$network_error" "${skills}/check-status/scripts/check-status.sh")
+  check "check-status sin red dice que la red está bloqueada (${network_error:0:20})" grep -q "^GitHub CLI: la red está bloqueada" <<<"$status"
+  check "check-status sin red no pide otro token (${network_error:0:20})" bash -c '! grep -q "Crea otro" <<<"$1"' _ "$status"
+done
+status=$(FAKE_GH_USER_ERROR='algo inesperado' "${skills}/check-status/scripts/check-status.sh")
+check "check-status con otro error lo repite" grep -qx "GitHub CLI: no se pudo comprobar la cuenta: algo inesperado" <<<"$status"
+
+# mktemp: los tres scripts crean sus temporales bajo TMPDIR, con su nombre.
+mkdir -p "${work}/mktemp-shim" "${work}/tmpdir"
+cat >"${work}/mktemp-shim/mktemp" <<MKTEMP
+#!/usr/bin/env bash
+echo "\$*" >>"${work}/mktemp.log"
+exec $(command -v mktemp) "\$@"
+MKTEMP
+chmod +x "${work}/mktemp-shim/mktemp"
+: >"${work}/mktemp.log"
+PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/check-status/scripts/check-status.sh" >/dev/null 2>&1
+git switch -q -c 8-feat-temp-files 2>/dev/null
+PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/manage-empty-commit/scripts/manage-empty-commit.sh" 8 >/dev/null 2>&1
+echo temporal >temporal.txt
+PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" bash "${skills}/commit-changes/scripts/commit-changes.sh" 'test: add a temporal file' temporal.txt >/dev/null 2>&1
+for script in check-status manage-empty-commit commit-changes; do
+  check "${script} usa mktemp con plantilla bajo TMPDIR" grep -qx "${work}/tmpdir/${script}.XXXXXX" "${work}/mktemp.log"
+done
+check "mktemp siempre recibe una plantilla" bash -c '! grep -qvE "/(check-status|manage-empty-commit|commit-changes)\.XXXXXX$" "$1"' _ "${work}/mktemp.log"
+check "los temporales se borran al terminar" test -z "$(ls -A "${work}/tmpdir")"
+git switch -q 5-knowledge-add-notes
+
 # check-status: pide Node 24. El node falso solo responde la versión.
 mkdir -p "${work}/fake-node"
 cat >"${work}/fake-node/node" <<'NODE'
@@ -281,12 +320,12 @@ cat >"${work}/bin/cursor-agent" <<CA
 cat "${package}/tests/fixtures/configure-models/cursor-agent-models.txt"
 CA
 chmod +x "${work}/bin/cursor-agent"
-check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set code-tester=composer-2.5
+check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --basis eee --source https://example.invalid/dpa --set code-tester=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8)" <<<"$status"
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8" <<<"$status"
 cp "${package}/.apm/agents/concept-tester.agent.md" .cursor/agents/concept-tester.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8)" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
@@ -600,6 +639,15 @@ for agent in concept-developer concept-tester; do
   check "${agent} recibe el primer id CL-NN libre sin valor por defecto" bash -c "grep -qF 'primer id \`CL-NN\` libre' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'desde el primer id libre del encargo' '${package}/.apm/agents/${agent}.agent.md' && ! grep -qiE 'por defecto|CL-01 si|empieza en .?CL-01' '${package}/.apm/agents/${agent}.agent.md'"
 done
 check "delivery-workflow cierra el bloque sin gastar ronda" bash -c "grep -qF '**Cierre del bloque:** No gasta ronda.' '$dw'"
+check "delivery-workflow abre el encargo de cierre de documentación en sesión nueva" grep -qF 'El encargo de documentación final del cierre (paso 3.1) es la excepción: se abre siempre en sesión nueva' "$dw"
+check "delivery-workflow pide concept-developer en sesión nueva para el cierre" grep -qF '`concept-developer` **en sesión nueva**, una sola vez, con el encargo de cierre' "$dw"
+check "delivery-workflow pide cruzar la tabla de documentos antes de cerrar" grep -qF 'Antes de cerrar su task de documentación, cruza la tabla `## Documentos` de `AGENTS.md`' "$dw"
+check "delivery-workflow no olvida security.md y system-card.md" grep -qF 'también `docs/security.md` y `docs/system-card.md` si figuran' "$dw"
+check "delivery-workflow pide el reporte de comprobados, cambiados y sin cambios" grep -qF 'dice en el reporte qué ficheros comprobó, cuáles cambió y cuáles dejó igual con su motivo' "$dw"
+check "concept-developer recibe el encargo de cierre en sesión nueva" grep -qF 'este encargo llega siempre en sesión nueva, aunque el orquestador pueda continuarte' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer cruza la tabla de documentos antes de cerrar" grep -qF 'Antes de cerrar tu task de documentación, cruza la tabla `## Documentos` de `AGENTS.md`' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer no deja sin revisar security.md y system-card.md" grep -qF 'No dejes sin revisar `docs/security.md` ni `docs/system-card.md` cuando figuren en la tabla' "${package}/.apm/agents/concept-developer.agent.md"
+check "concept-developer reporta comprobados, cambiados y sin cambios con motivo" grep -qF 'los ficheros de documentación comprobados, los que has cambiado y los que has dejado igual con su motivo' "${package}/.apm/agents/concept-developer.agent.md"
 check "delivery-workflow comprueba el rastro antes de dar por pasada la spec" grep -qF '`issue-spec trace N` confirma que cada task marcada tiene rastro' "$dw"
 check "delivery-workflow corrige las observaciones sin gastar ronda" grep -qF 'Si pasa con observaciones, de documentación o de redacción, se corrigen una sola vez, sin gastar ronda' "$dw"
 check "delivery-workflow publica las dos listas de observaciones" grep -qF 'sus observaciones de documentación y de redacción en dos listas' "$dw"

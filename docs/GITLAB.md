@@ -19,7 +19,7 @@ La sesión de `glab` y los tokens en variables de la terminal no cuentan.
 
 El flujo usa GitLab cuando `origin` está en `gitlab.com`. En una instancia propia, declara `GIT_WORKFLOW_FORGE=gitlab`. Si la web no está en el host de `origin`, añade `GIT_WORKFLOW_FORGE_URL` con su dirección `https://`. Las dos valen en el entorno o en el `.env`.
 
-Si tu sandbox limita los dominios, permite `gitlab.com` o el host de tu instancia.
+`/setup-sandbox` escribe en la copia el preset de red en Claude Code, Cursor y Codex: allowlist con el host de `origin` y, si `GIT_WORKFLOW_FORGE_URL` apunta a otro host, también ese; no usa `github.com` ni `api.github.com`. Además añade los registros de paquetes (`registry.npmjs.org`, `nodejs.org`, `pypi.org` y `files.pythonhosted.org`) en esas tres herramientas. opencode, si hay local, recibe reglas `shell` de permiso, no dominios. Ver [Sandbox](SANDBOX.md).
 
 ## Diferencias con GitHub
 

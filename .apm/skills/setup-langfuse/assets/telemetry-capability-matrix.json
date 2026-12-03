@@ -271,6 +271,7 @@
         "userPrompt": "session.inbox.enqueued",
         "step": ["session.step.started", "session.step.ended", "session.step.failed"],
         "usage": ["session.usage.updated", "session.usage.recorded"],
+        "usageRole": "Uso acumulado de la sesión como metadata.cumulativeUsage, no como fuente de tokens ni de coste",
         "toolHookPre": "tool.hook(\"execute.before\")",
         "toolHookPost": "tool.hook(\"execute.after\")",
         "toolEvents": ["session.tool.called", "session.tool.success", "session.tool.failed"]
@@ -287,11 +288,12 @@
       "tokens": {
         "inHookPayload": "yes",
         "sources": [
-          "session.step.ended.tokens / cost",
-          "session.usage.updated y session.usage.recorded",
+          "session.step.ended.tokens / cost (única fuente de consumo por paso)",
           "session.step.failed.tokens opcional"
         ],
-        "absentOn": []
+        "absentOn": [
+          "session.usage.updated y session.usage.recorded: el plugin deja los campos planos de tokens y coste en null y guarda el acumulado solo en metadata.cumulativeUsage"
+        ]
       },
       "model": {
         "inHookPayload": "yes",

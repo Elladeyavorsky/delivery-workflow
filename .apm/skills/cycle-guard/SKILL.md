@@ -1,6 +1,6 @@
 ---
 name: cycle-guard
-description: "Guardia obligatoria del ciclo de delivery-workflow: un hook que impide al orquestador esperar a un subagente con llamadas vacías, llevar dos issues en una sesión y seguir con el contexto por encima de 80.000 tokens. apm install la registra en Claude Code, Cursor y Codex; en OpenCode, y si falta en cualquiera, se instala con /cycle-guard --tool. Úsala cuando check-status diga «Guardia: falta» o «desincronizada»."
+description: "Guardia obligatoria del ciclo de delivery-workflow: un hook que impide al orquestador esperar a un subagente con llamadas vacías, llevar dos issues en una sesión y seguir con el contexto por encima del umbral de la sesión (su arranque más 50.000 tokens, con 80.000 como mínimo). apm install la registra en Claude Code, Cursor y Codex; en OpenCode, y si falta en cualquiera, se instala con /cycle-guard --tool. Úsala cuando check-status diga «Guardia: falta» o «desincronizada»."
 ---
 
 ### Herramienta: SETUP_CYCLE_GUARD
@@ -8,7 +8,7 @@ description: "Guardia obligatoria del ciclo de delivery-workflow: un hook que im
 - **Descripción**: Comprueba, instala o quita la guardia del ciclo en una herramienta. La guardia es un hook (un plugin en OpenCode) que se ejecuta antes de cada herramienta del orquestador y aplica estas reglas, en este orden:
   1. **Una sesión, una issue.** La primera issue que nombra la sesión (un encargo `Issue: N` o `issue-spec ORDEN N`) queda fijada. Otra issue, o crear una issue nueva con `manage-issue.sh`, se rechaza: la siguiente va en un chat nuevo con «continúa #N».
   2. **Subagente en marcha.** Mientras haya un subagente pendiente, el orquestador no puede usar ninguna herramienta, salvo lanzar otro subagente. El primer intento se rechaza; el segundo corta el turno en Claude Code y OpenCode, y en Cursor y Codex se sigue rechazando cada intento. Un pendiente caduca a los 30 minutos.
-  3. **Contexto.** En Claude Code, si el último mensaje del orquestador pasó de 80.000 tokens de entrada, la llamada se rechaza y pide `/compact` o un chat nuevo. En Codex, `apply` fija `model_auto_compact_token_limit = 80000`. En OpenCode, el plugin pide la compactación de la sesión. Cursor no da ni tokens ni compactación: ahí manda la regla 1.
+  3. **Contexto.** En Claude Code y OpenCode, el umbral de la sesión es max(80.000, punto de partida + 50.000) tokens. El punto de partida es el contexto del primer mensaje del asistente (en OpenCode, del primer paso de la sesión raíz) y queda guardado en el estado de la sesión. `CYCLE_GUARD_CONTEXT_LIMIT` cambia el mínimo de 80.000. En Claude Code, si el último mensaje del orquestador pasa del umbral, la llamada se rechaza y pide `/compact` o un chat nuevo. En OpenCode, el plugin pide la compactación de la sesión. En Codex, `apply` fija `model_auto_compact_token_limit = 80000`, sin punto de partida. Cursor no da ni tokens ni compactación: ahí manda la regla 1.
   4. **Esperas vacías.** `true`, `:`, `wait`, `sleep N`, `echo …` y `printf …`, solos o encadenados, se rechazan; la segunda vez, igual que en la regla 2.
 
   Las llamadas de los subagentes pasan siempre. Un fallo interno de la guardia (JSON roto, estado ilegible) deja pasar la llamada y escribe el motivo por stderr. El estado vive en `.cycle-guard/`, que lleva su propio `.gitignore`.

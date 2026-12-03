@@ -4,9 +4,10 @@ import { writeFile, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  parseBody, hashTop, replaceSections, tickTask, setState, findSecret, run, MAX_BODY,
+  parseBody, hashTop, preserveCheckedTasks, replaceSections, tickTasks, tickTask, setState, findSecret, run, MAX_BODY,
   isRevisionComment, latestRevision, nextRevisionNumber, ensureRevisionHeader, formatReviewNotes,
   isTrusted, TRUSTED_ROLES, roundMark, sinceLastClose, untracedTasks, NOTHING_PENDING, isBot,
+  filterPlanByRound, taskRound, formatStatus,
 } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
 
 const TOP = "## Qué hay que hacer\n\nAlgo.\n\n## Cómo probarlo\n\n1. Mirar.\n\nRevisan: Ada";
@@ -26,6 +27,28 @@ test("escribir el plan conserva la spec, las tasks y la parte de arriba", () => 
   assert.equal(parsed.sections.plan, "### Diseño técnico\n\nX");
   assert.ok(parsed.sections.tasks.includes("TASK-10"));
   assert.ok(next.indexOf("## Spec") < next.indexOf("## Plan") && next.indexOf("## Plan") < next.indexOf("## Tasks"));
+});
+
+test("preserveCheckedTasks conserva las [x] de los ids presentes y no reañade los eliminados", () => {
+  const original = "- [x] **TASK-01:** Uno\n- [ ] **TASK-10:** Diez\n- [x] **TASK-20:** Veinte\n";
+  const incoming = "- [ ] **TASK-01:** Uno editado\n- [ ] **TASK-02:** Nueva\n";
+  const next = preserveCheckedTasks(original, incoming);
+  assert.match(next, /^- \[x\] \*\*TASK-01:\*\*/m);
+  assert.match(next, /^- \[ \] \*\*TASK-02:\*\*/m);
+  assert.doesNotMatch(next, /TASK-20/);
+});
+
+test("write con --tasks conserva las [x] salvo con --reset-tasks", () => {
+  const checked = tickTask(BODY, "TASK-01", hashTop(TOP));
+  const incoming = "## Tasks\n\n- [ ] **TASK-01:** Uno\n- [ ] **TASK-10:** Diez";
+
+  const kept = replaceSections(checked, { tasks: incoming }, hashTop(TOP), MAX_BODY, { resetTasks: false });
+  assert.match(kept, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(kept, /- \[ \] \*\*TASK-10:\*\*/);
+
+  const reset = replaceSections(checked, { tasks: incoming }, hashTop(TOP), MAX_BODY, { resetTasks: true });
+  assert.match(reset, /- \[ \] \*\*TASK-01:\*\*/);
+  assert.match(reset, /- \[ \] \*\*TASK-10:\*\*/);
 });
 
 test("si la parte de arriba cambió, no se escribe y sale con 3", () => {
@@ -53,6 +76,44 @@ test("tick marca solo la task pedida, no la que empieza igual", () => {
   assert.ok(next.includes("- [ ] **TASK-10:**"));
   assert.equal(tickTask(next, "TASK-01", hashTop(TOP)), null);
   assert.throws(() => tickTask(BODY, "TASK-02", hashTop(TOP)), { code: 1 });
+});
+
+test("tickTasks marca un lote en una sola escritura e informa los ya marcados", () => {
+  const checked = tickTask(BODY, "TASK-01", hashTop(TOP));
+  const all = tickTasks(BODY, ["TASK-01", "TASK-10"], hashTop(TOP));
+  assert.deepEqual(all.marked, ["TASK-01", "TASK-10"]);
+  assert.deepEqual(all.already, []);
+  assert.match(all.body, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(all.body, /- \[x\] \*\*TASK-10:\*\*/);
+
+  const mixed = tickTasks(checked, ["TASK-01", "TASK-10"], hashTop(TOP));
+  assert.deepEqual(mixed.marked, ["TASK-10"]);
+  assert.deepEqual(mixed.already, ["TASK-01"]);
+  assert.match(mixed.body, /- \[x\] \*\*TASK-01:\*\*/);
+  assert.match(mixed.body, /- \[x\] \*\*TASK-10:\*\*/);
+});
+
+test("tickTasks omite ids repetidos y falla con un id ausente", () => {
+  const repeated = tickTasks(BODY, ["TASK-01", "TASK-01"], hashTop(TOP));
+  assert.deepEqual(repeated.marked, ["TASK-01"]);
+  assert.deepEqual(repeated.already, []);
+  assert.throws(() => tickTasks(BODY, ["TASK-02"], hashTop(TOP)), { code: 1 });
+});
+
+test("run tick con varios ids escribe una sola vez y mantiene el mensaje de un id", async () => {
+  const calls = [];
+  const call = async (args) => {
+    calls.push(args);
+    if (args[0] === "issue" && args[1] === "view") return JSON.stringify({ body: BODY });
+    return "";
+  };
+
+  const many = await run(["tick", "7", "TASK-01", "TASK-10", "--expect-top", hashTop(TOP)], { run: call });
+  assert.match(many, /TASK-01, TASK-10 marcadas/);
+  assert.equal(calls.filter((a) => a[1] === "edit").length, 1);
+
+  const single = await run(["tick", "7", "TASK-01", "--expect-top", hashTop(TOP)], { run: call });
+  assert.match(single, /^Issue #7: TASK-01 marcada\.$/m);
 });
 
 test("state cambia la línea Estado con la fecha", () => {
@@ -685,4 +746,96 @@ test("trace ignora tasks del orquestador", () => {
   ].join("\n");
   assert.deepEqual(untracedTasks(tasks, ["Tasks: TASK-02"]), []);
   assert.deepEqual(untracedTasks(tasks, []), ["TASK-02"]);
+});
+
+const ROUNDED = [
+  TOP,
+  "## Spec",
+  "> Estado: **Borrador** · Creada: 2026-12-03 · Aprobada: —",
+  "### Requisitos",
+  "- R1",
+  "## Plan",
+  "### Análisis de impacto",
+  "- `a.mjs`",
+  "### Diseño técnico",
+  "Común.",
+  "### Ronda 1",
+  "Detalle de la ronda 1.",
+  "### Ronda 2: Orquestador",
+  "Detalle de la ronda 2.",
+  "### Ronda 3",
+  "Detalle de la ronda 3.",
+  "### Comprobación de concepto",
+  "- C1",
+  "## Tasks",
+  "### Fase 1: Preparación\n\n- [x] **TASK-01:** Suite inicial\n  - **Agente:** `code-tester`\n  - **Ronda:** 0",
+  "### Fase 2: Implementación\n\n- [ ] **TASK-02:** Primera capa\n  - **Agente:** `code-developer`\n  - **Ronda:** 1\n- [ ] **TASK-03:** Segunda capa\n  - **Agente:** `code-developer`\n  - **Ronda:** 2",
+].join("\n\n");
+
+test("read --round y --task con Ronda filtran Plan dejando las secciones compartidas y la ronda pedida", async () => {
+  const call = async () => JSON.stringify({ body: ROUNDED });
+  const r2 = await run(["read", "7", "--section", "spec,plan", "--round", "2"], { run: call });
+  assert.match(r2, /### Análisis de impacto/);
+  assert.match(r2, /### Diseño técnico/);
+  assert.match(r2, /### Ronda 2: Orquestador\n\nDetalle de la ronda 2\./);
+  assert.match(r2, /### Comprobación de concepto/);
+  assert.doesNotMatch(r2, /Ronda 1|Detalle de la ronda 1|Ronda 3|Detalle de la ronda 3/);
+
+  const viaTask = await run(["read", "7", "--section", "spec,plan", "--task", "TASK-03"], { run: call });
+  assert.match(viaTask, /### Ronda 2: Orquestador/);
+  assert.doesNotMatch(viaTask, /Ronda 1|Ronda 3/);
+  assert.match(viaTask, /\*\*TASK-03:\*\* Segunda capa/);
+
+  const noRoundHeaders = await run(["read", "7", "--section", "plan", "--round", "2"], {
+    run: async () => JSON.stringify({ body: FULL }),
+  });
+  assert.equal(noRoundHeaders, "P");
+  assert.equal(taskRound("- [ ] **TASK-03:** X\n  - **Agente:** `code-developer`\n  - **Ronda:** 2"), "2");
+  assert.equal(filterPlanByRound("### Diseño técnico\n\nComún", "2"), "### Diseño técnico\n\nComún");
+});
+
+test("status devuelve Estado, Huella, recuento de tasks y siguiente task sin marcar", async () => {
+  const call = async () => JSON.stringify({ body: ROUNDED });
+  const out = await run(["status", "7"], { run: call });
+  assert.equal(
+    out,
+    [
+      "Estado: Borrador",
+      `Huella: ${hashTop(TOP)}`,
+      "Tasks: 1/3 marcadas",
+      "Siguiente: TASK-02 (code-developer, ronda 1): Primera capa",
+    ].join("\n"),
+  );
+  assert.match(formatStatus(TOP), /Estado: sin spec[\s\S]*Tasks: 0\/0 marcadas\nSiguiente: ninguna/);
+});
+
+test("close-round publica el comentario y marca las tasks en una sola orden o aborta si algo es inválido", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "issue-spec-close-round-"));
+  const file = join(dir, "ronda.md");
+  await writeFile(file, "<!-- Ronda 1 -->\nTasks: TASK-02\nTodo en verde.\n");
+  const expected = hashTop(TOP);
+  const calls = [];
+  let persisted = null;
+  const call = async (args) => {
+    calls.push(args);
+    if (args[0] === "issue" && args[1] === "view") return JSON.stringify({ body: ROUNDED });
+    if (args[0] === "issue" && args[1] === "edit") {
+      persisted = args[args.indexOf("--body-file") + 1];
+      return "";
+    }
+    return "";
+  };
+  const out = await run(["close-round", "7", file, "TASK-02", "--expect-top", expected], { run: call });
+  assert.equal(out, "Issue #7: comentario publicado.\nIssue #7: TASK-02 marcada.");
+  assert.ok(calls.some((args) => args[0] === "issue" && args[1] === "comment"));
+  assert.ok(calls.some((args) => args[0] === "issue" && args[1] === "edit"));
+  assert.ok(persisted);
+
+  const badCalls = [];
+  const badCall = async (args) => (badCalls.push(args), JSON.stringify({ body: ROUNDED }));
+  await assert.rejects(
+    run(["close-round", "7", file, "TASK-99", "--expect-top", expected], { run: badCall }),
+    /TASK-99/,
+  );
+  assert.ok(!badCalls.some((args) => args[1] === "comment" || args[1] === "edit"));
 });
