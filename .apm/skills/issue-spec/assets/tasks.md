@@ -31,6 +31,6 @@
 ### Fase 4: Pull request
 
 - [ ] **TASK-07:** Generar el mensaje de commit y guardar el trozo
-  - **Agente:** `manage-commit`
+  - **Agente:** `orquestador`
 - [ ] **TASK-08:** Pedir la revisión si la issue nombra revisores
-  - **Agente:** `manage-pr`
+  - **Agente:** `orquestador`

@@ -61,11 +61,12 @@ export const SANDBOX_ENTRIES = {
 };
 
 export const USAGE = [
-  "Uso: setup-langfuse.mjs <detect|apply|reset> [opciones]",
+  "Uso: setup-langfuse.mjs <detect|apply|reset> --tool opencode|claude|cursor|codex [opciones]",
   "  detect       Estado de Docker, contenedores, hooks, sandbox y variables LANGFUSE_* (sin secretos). No escribe.",
   "  apply        Comprueba Docker; escribe .langfuse/, LANGFUSE_* en .env, sandbox localhost, hooks/plugin de telemetría; arranca compose.",
-  "  reset        Quita hooks/plugin y revierte sandbox/registro. Con --drop-data borra también .langfuse/ de inmediato.",
-  "Opciones: --drop-data  --root RUTA  --skip-docker",
+  "  reset        Quita hooks/plugin y revierte sandbox/registro. Con --tool, solo los de esa herramienta. Con --drop-data borra también .langfuse/ de inmediato.",
+  "--tool es obligatorio en detect y apply: la misma herramienta que en apm install --target. Solo se registra su adaptador.",
+  "Opciones: --tool HERRAMIENTA  --drop-data  --root RUTA  --skip-docker",
 ].join("\n");
 
 const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
@@ -91,7 +92,7 @@ export async function tryRun(cmd, args, opts = {}) {
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const opts = { command, root: null, dropData: false, skipDocker: false };
+  const opts = { command, root: null, tool: null, dropData: false, skipDocker: false };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--root") {
@@ -100,6 +101,12 @@ export function parseArgs(argv) {
         throw new SetupLangfuseError("--root necesita una ruta.", 2);
       }
       opts.root = value;
+    } else if (a === "--tool") {
+      const value = rest[++i];
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        throw new SetupLangfuseError("--tool necesita una herramienta: opencode, claude, cursor o codex.", 2);
+      }
+      opts.tool = value;
     } else if (a === "--drop-data") opts.dropData = true;
     else if (a === "--skip-docker") opts.skipDocker = true;
     else throw new SetupLangfuseError(`Argumento desconocido: ${a}\n${USAGE}`, 2);
@@ -835,16 +842,34 @@ export async function composeDown(root, run = tryRun, { volumes = false } = {}) 
   return { result: r.ok ? "stopped" : "failed", detail: r.out };
 }
 
+export const LANGFUSE_TOOLS = ["opencode", "claude", "cursor", "codex"];
+
+export function requireTool(tool, command = "apply") {
+  if (!tool) {
+    throw new SetupLangfuseError(
+      `${command} necesita --tool ${LANGFUSE_TOOLS.join("|")}: la misma herramienta que en apm install --target. Solo se registra su adaptador.`,
+      2,
+    );
+  }
+  if (!LANGFUSE_TOOLS.includes(tool)) throw new SetupLangfuseError(`Herramienta desconocida: ${tool}. Usa ${LANGFUSE_TOOLS.join("|")}.`, 2);
+  return tool;
+}
+
 // --- Órdenes ---
 
-export async function detect({ root, run = tryRun, hooks = {} }) {
+export async function detect({ root, tool, run = tryRun, hooks = {} }) {
+  requireTool(tool, "detect");
   const docker = await checkDocker(run);
   const containers = docker.ok ? await composeStatus(root, run) : { exists: false, running: false, detail: "Docker no disponible" };
   const envText = readText(join(root, ".env"));
+  const presence = await hooksPresence(root, hooks);
+  const others = LANGFUSE_TOOLS.filter((t) => t !== tool && presence[t]?.registered);
   return {
+    tool,
     docker,
     containers,
-    hooks: await hooksPresence(root, hooks),
+    hooks: presence,
+    otherToolsRegistered: others,
     sandbox: sandboxPresence(root),
     env: { exists: envText !== null, keysPresent: langfuseEnvPresence(envText) },
     langfuseDir: { exists: existsSync(join(root, LANGFUSE_DIR)) },
@@ -852,11 +877,106 @@ export async function detect({ root, run = tryRun, hooks = {} }) {
   };
 }
 
-export async function apply({ root, run = tryRun, random = randomBytes, skipDocker = false }) {
+const SANDBOX_FILES = { claude: ".claude/settings.json", cursor: ".cursor/sandbox.json", codex: ".codex/config.toml" };
+const HOOK_FILES = { cursor: ".cursor/hooks.json", codex: ".codex/hooks.json" };
+
+// Registra el adaptador y el sandbox de una herramienta. Devuelve los resultados y los hashes que guardar.
+function registerTool(root, tool, existingState, warnings) {
+  const files = {};
+  if (tool === "opencode") {
+    const pluginDest = join(root, OPENCODE_PLUGIN_DIR);
+    const pluginPath = join(root, OPENCODE_PLUGIN_FILE);
+    const pluginSrcText = readText(join(OPENCODE_PLUGIN_SRC, "index.ts")) ?? "";
+    const pluginBefore = readText(pluginPath);
+    const pluginEdited = wasEditedByHand(pluginBefore, existingState?.files?.[OPENCODE_PLUGIN_FILE]);
+    let result;
+    if (pluginEdited) {
+      warnings.push(conservedWarning(OPENCODE_PLUGIN_FILE));
+      result = "conserved";
+    } else if (pluginBefore === pluginSrcText) {
+      result = "unchanged";
+    } else {
+      mkdirSync(pluginDest, { recursive: true });
+      writeAtomic(pluginPath, pluginSrcText);
+      result = pluginBefore === null ? "created" : "updated";
+    }
+    files[OPENCODE_PLUGIN_FILE] = pluginEdited ? existingState?.files?.[OPENCODE_PLUGIN_FILE] ?? null : sha256(readText(pluginPath) ?? pluginSrcText);
+    return { hooks: { path: OPENCODE_PLUGIN_DIR, result }, sandbox: null, files };
+  }
+
+  const sandboxRel = SANDBOX_FILES[tool];
+  const sandboxPath = join(root, sandboxRel);
+  const before = readText(sandboxPath);
+  const edited = wasEditedByHand(before, existingState?.files?.[sandboxRel]);
+  let sandbox;
+  let hooks;
+  if (tool === "claude") {
+    // Los hooks y el sandbox de Claude comparten .claude/settings.json y un solo hash.
+    const mergedHooks = mergeClaudeHooks(before);
+    const merged = mergeClaudeSandbox(mergedHooks.text);
+    if (edited) warnings.push(conservedWarning(sandboxRel));
+    else writeAtomic(sandboxPath, merged.text);
+    sandbox = edited ? { ...merged, added: [], result: "conserved" } : merged;
+    hooks = { path: sandboxRel, result: edited ? "conserved" : mergedHooks.result };
+    files[sandboxRel] = edited ? existingState?.files?.[sandboxRel] ?? null : sha256(merged.text);
+  } else {
+    const merged = tool === "cursor" ? mergeCursorSandbox(before) : mergeCodexSandbox(before);
+    if (edited) warnings.push(conservedWarning(sandboxRel));
+    else writeAtomic(sandboxPath, merged.text);
+    sandbox = edited ? { ...merged, added: [], result: "conserved" } : merged;
+    files[sandboxRel] = edited ? existingState?.files?.[sandboxRel] ?? null : sha256(merged.text);
+    const hookRel = HOOK_FILES[tool];
+    hooks = writeManagedJson(join(root, hookRel), tool === "cursor" ? buildCursorHooks() : buildCodexHooks(), existingState?.files?.[hookRel]);
+    if (hooks.warning) warnings.push(hooks.warning);
+    files[hookRel] = hooks.hash ?? existingState?.files?.[hookRel] ?? null;
+  }
+  return { hooks, sandbox: { path: sandboxRel, result: sandbox.result, added: sandbox.added }, files };
+}
+
+// Quita el adaptador de una herramienta y lo que esta skill añadió a su sandbox. Conserva lo editado a mano.
+function unregisterTool(root, tool, state, warnings, { sandboxEntries } = {}) {
+  if (tool === "opencode") {
+    const pluginPath = join(root, OPENCODE_PLUGIN_DIR);
+    if (!existsSync(pluginPath)) return { hooks: { path: OPENCODE_PLUGIN_DIR, result: "missing" }, sandbox: null };
+    rmSync(pluginPath, { recursive: true, force: true });
+    return { hooks: { path: OPENCODE_PLUGIN_DIR, result: "removed" }, sandbox: null };
+  }
+  const sandboxRel = SANDBOX_FILES[tool];
+  const sandboxPath = join(root, sandboxRel);
+  const text = readText(sandboxPath);
+  const edited = wasEditedByHand(text, state?.files?.[sandboxRel]);
+  const entries = sandboxEntries ?? state?.sandbox?.[tool] ?? SANDBOX_ENTRIES[tool];
+  if (tool === "claude") {
+    if (edited) {
+      warnings.push(conservedWarning(sandboxRel));
+      return { hooks: { result: "conserved" }, sandbox: { path: sandboxRel, result: "conserved" } };
+    }
+    const removed = removeClaudeHooks(text);
+    if (removed.text === null) return { hooks: removed, sandbox: { result: "missing" } };
+    const reverted = revertClaudeSandbox(removed.text, entries);
+    writeAtomic(sandboxPath, reverted.text);
+    return { hooks: removed, sandbox: reverted };
+  }
+  let sandbox;
+  if (edited) {
+    sandbox = { path: sandboxRel, result: "conserved", warning: conservedWarning(sandboxRel) };
+    warnings.push(sandbox.warning);
+  } else {
+    sandbox = tool === "cursor" ? revertCursorSandbox(text, entries) : revertCodexSandbox(text, entries);
+    if (sandbox.text !== null && sandbox.text !== undefined) writeAtomic(sandboxPath, sandbox.text);
+  }
+  const hooks = removeManagedFile(join(root, HOOK_FILES[tool]), state?.files?.[HOOK_FILES[tool]]);
+  if (hooks.warning) warnings.push(hooks.warning);
+  return { hooks, sandbox };
+}
+
+export async function apply({ root, tool, run = tryRun, random = randomBytes, skipDocker = false }) {
+  requireTool(tool, "apply");
   const warnings = [];
   const notes = [
     `Retención documentada de trazas locales: ${RETENTION_DAYS} días. reset --drop-data borra los datos de inmediato.`,
     "El envío de telemetría queda condicionado a LANGFUSE_HOST en el .env; sin ella los hooks no envían.",
+    `Solo se registra el adaptador de ${tool}; los de otras herramientas que esta skill dejó antes se quitan.`,
     ...executablesApproveNotes(readText(join(root, "apm.yml"))),
   ];
 
@@ -914,98 +1034,44 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
   const example = ensureEnvExample(readText(examplePath));
   writeAtomic(examplePath, example.text);
 
-  // Sandbox
-  const claudeSettingsPath = join(root, ".claude", "settings.json");
-  const cursorSandboxPath = join(root, ".cursor", "sandbox.json");
-  const codexConfigPath = join(root, ".codex", "config.toml");
-
-  const claudeBefore = readText(claudeSettingsPath);
-  const cursorBefore = readText(cursorSandboxPath);
-  const codexBefore = readText(codexConfigPath);
-
-  // Los hooks y el sandbox de Claude comparten .claude/settings.json y un solo hash.
-  const claudeEdited = wasEditedByHand(claudeBefore, existingState?.files?.[".claude/settings.json"]);
-  const cursorEdited = wasEditedByHand(cursorBefore, existingState?.files?.[".cursor/sandbox.json"]);
-  const codexEdited = wasEditedByHand(codexBefore, existingState?.files?.[".codex/config.toml"]);
-
-  const claudeMergedHooks = mergeClaudeHooks(claudeBefore);
-  const claudeSandbox = mergeClaudeSandbox(claudeMergedHooks.text);
-  if (claudeEdited) warnings.push(conservedWarning(".claude/settings.json"));
-  else writeAtomic(claudeSettingsPath, claudeSandbox.text);
-
-  const cursorSandbox = mergeCursorSandbox(cursorBefore);
-  if (cursorEdited) warnings.push(conservedWarning(".cursor/sandbox.json"));
-  else writeAtomic(cursorSandboxPath, cursorSandbox.text);
-
-  const codexSandbox = mergeCodexSandbox(codexBefore);
-  if (codexEdited) warnings.push(conservedWarning(".codex/config.toml"));
-  else writeAtomic(codexConfigPath, codexSandbox.text);
-
-  const claudeHooksResult = claudeEdited ? { ...claudeMergedHooks, result: "conserved" } : claudeMergedHooks;
-  const claudeSandboxResult = claudeEdited ? { ...claudeSandbox, added: [], result: "conserved" } : claudeSandbox;
-  const cursorSandboxResult = cursorEdited ? { ...cursorSandbox, added: [], result: "conserved" } : cursorSandbox;
-  const codexSandboxResult = codexEdited ? { ...codexSandbox, added: [], result: "conserved" } : codexSandbox;
-
-  // Hooks Cursor / Codex (ficheros propios)
-  const cursorHooks = writeManagedJson(
-    join(root, ".cursor", "hooks.json"),
-    buildCursorHooks(),
-    existingState?.files?.[".cursor/hooks.json"],
-  );
-  if (cursorHooks.warning) warnings.push(cursorHooks.warning);
-
-  const codexHooks = writeManagedJson(
-    join(root, ".codex", "hooks.json"),
-    buildCodexHooks(),
-    existingState?.files?.[".codex/hooks.json"],
-  );
-  if (codexHooks.warning) warnings.push(codexHooks.warning);
-
-  // OpenCode plugin. No se pisa una edición a mano; la plantilla corregida no borra el arreglo.
-  const pluginDest = join(root, OPENCODE_PLUGIN_DIR);
-  const pluginPath = join(root, OPENCODE_PLUGIN_FILE);
-  const pluginSrcText = readText(join(OPENCODE_PLUGIN_SRC, "index.ts")) ?? "";
-  const pluginBefore = readText(pluginPath);
-  const pluginEdited = wasEditedByHand(pluginBefore, existingState?.files?.[OPENCODE_PLUGIN_FILE]);
-  let pluginResult;
-  if (pluginEdited) {
-    warnings.push(conservedWarning(OPENCODE_PLUGIN_FILE));
-    pluginResult = "conserved";
-  } else if (pluginBefore === null) {
-    mkdirSync(pluginDest, { recursive: true });
-    writeAtomic(pluginPath, pluginSrcText);
-    pluginResult = "created";
-  } else if (pluginBefore === pluginSrcText) {
-    pluginResult = "unchanged";
-  } else {
-    mkdirSync(pluginDest, { recursive: true });
-    writeAtomic(pluginPath, pluginSrcText);
-    pluginResult = "updated";
+  // Un solo adaptador: el de la herramienta pedida. Los de las otras que registró esta skill se quitan,
+  // para que una herramienta que importa hooks de otra (Cursor lee .claude/) no duplique eventos.
+  const hooks = {};
+  const sandbox = {};
+  const files = { ...(existingState?.files ?? {}) };
+  const sandboxState = { ...(existingState?.sandbox ?? {}) };
+  const presence = await hooksPresence(root, { opencode: { testSend: false } });
+  for (const other of LANGFUSE_TOOLS.filter((t) => t !== tool)) {
+    if (!presence[other]?.registered) {
+      hooks[other] = { result: "missing" };
+      continue;
+    }
+    const removed = unregisterTool(root, other, existingState, warnings, { sandboxEntries: existingState?.sandbox?.[other] ?? [] });
+    hooks[other] = removed.hooks;
+    if (removed.sandbox) sandbox[other] = removed.sandbox;
+    delete sandboxState[other];
+    for (const rel of [SANDBOX_FILES[other], HOOK_FILES[other], other === "opencode" ? OPENCODE_PLUGIN_FILE : null].filter(Boolean)) {
+      if (removed.hooks?.result !== "conserved") delete files[rel];
+    }
   }
+  const registered = registerTool(root, tool, existingState, warnings);
+  hooks[tool] = registered.hooks;
+  if (registered.sandbox) {
+    sandbox[tool] = registered.sandbox;
+    sandboxState[tool] = registered.sandbox.added.length ? registered.sandbox.added : existingState?.sandbox?.[tool] ?? SANDBOX_ENTRIES[tool];
+  }
+  Object.assign(files, registered.files);
 
-  const state = {
-    version: 1,
+  saveState(root, {
+    version: 2,
+    tool,
     retentionDays: RETENTION_DAYS,
     publicKey,
     secretKey,
     secretsPreserved: true,
-    sandbox: {
-      claude: claudeSandboxResult.added.length ? claudeSandboxResult.added : existingState?.sandbox?.claude ?? SANDBOX_ENTRIES.claude,
-      cursor: cursorSandboxResult.added.length ? cursorSandboxResult.added : existingState?.sandbox?.cursor ?? SANDBOX_ENTRIES.cursor,
-      codex: codexSandboxResult.added.length ? codexSandboxResult.added : existingState?.sandbox?.codex ?? SANDBOX_ENTRIES.codex,
-    },
-    files: {
-      ".claude/settings.json": claudeEdited ? existingState?.files?.[".claude/settings.json"] ?? null : sha256(claudeSandbox.text),
-      ".cursor/sandbox.json": cursorEdited ? existingState?.files?.[".cursor/sandbox.json"] ?? null : sha256(cursorSandbox.text),
-      ".codex/config.toml": codexEdited ? existingState?.files?.[".codex/config.toml"] ?? null : sha256(codexSandbox.text),
-      ".cursor/hooks.json": cursorHooks.hash ?? existingState?.files?.[".cursor/hooks.json"] ?? null,
-      ".codex/hooks.json": codexHooks.hash ?? existingState?.files?.[".codex/hooks.json"] ?? null,
-      [OPENCODE_PLUGIN_FILE]: pluginEdited
-        ? existingState?.files?.[OPENCODE_PLUGIN_FILE] ?? null
-        : sha256(readText(pluginPath) ?? pluginSrcText),
-    },
-  };
-  saveState(root, state);
+    sandbox: sandboxState,
+    files,
+  });
 
   let compose = { result: "skipped", detail: "Docker omitido" };
   if (!skipDocker) {
@@ -1013,78 +1079,41 @@ export async function apply({ root, run = tryRun, random = randomBytes, skipDock
   }
 
   return {
+    tool,
     docker,
     compose,
     langfuseDir: LANGFUSE_DIR,
     env: { path: ".env", result: envResult, keysPresent: langfuseEnvPresence(envNext) },
     envExample: { path: ".env.example", result: example.result },
-    sandbox: {
-      claude: { path: ".claude/settings.json", result: claudeSandboxResult.result, added: claudeSandboxResult.added },
-      cursor: { path: ".cursor/sandbox.json", result: cursorSandboxResult.result, added: cursorSandboxResult.added },
-      codex: { path: ".codex/config.toml", result: codexSandboxResult.result, added: codexSandboxResult.added },
-    },
-    hooks: {
-      claude: { path: ".claude/settings.json", result: claudeHooksResult.result },
-      cursor: cursorHooks,
-      codex: codexHooks,
-      opencode: { path: OPENCODE_PLUGIN_DIR, result: pluginResult },
-    },
+    sandbox,
+    hooks,
     retentionDays: RETENTION_DAYS,
     warnings,
     notes,
   };
 }
 
-export async function reset({ root, dropData = false, run = tryRun, skipDocker = false }) {
+export async function reset({ root, tool = null, dropData = false, run = tryRun, skipDocker = false }) {
+  if (tool) requireTool(tool, "reset");
   const warnings = [];
   const state = loadState(root);
-
-  const claudePath = join(root, ".claude", "settings.json");
-  const claudeText = readText(claudePath);
-  const claudeEdited = wasEditedByHand(claudeText, state?.files?.[".claude/settings.json"]);
-  let claudeHooks = removeClaudeHooks(claudeText);
-  if (claudeEdited) {
-    warnings.push(conservedWarning(".claude/settings.json"));
-    claudeHooks = {
-      ...claudeHooks,
-      result: "conserved",
-      sandbox: { path: ".claude/settings.json", result: "conserved" },
-    };
-  } else if (claudeHooks.text !== null) {
-    const sandboxEntries = state?.sandbox?.claude ?? SANDBOX_ENTRIES.claude;
-    const reverted = revertClaudeSandbox(claudeHooks.text, sandboxEntries);
-    writeAtomic(claudePath, reverted.text);
-    claudeHooks = { ...claudeHooks, sandbox: reverted };
+  const tools = tool ? [tool] : LANGFUSE_TOOLS;
+  const hooks = {};
+  const sandbox = {};
+  for (const t of tools) {
+    const removed = unregisterTool(root, t, state, warnings);
+    hooks[t] = removed.hooks;
+    if (removed.sandbox) sandbox[t] = removed.sandbox;
   }
 
-  const cursorSandboxPath = join(root, ".cursor", "sandbox.json");
-  const cursorBefore = readText(cursorSandboxPath);
-  const cursorEdited = wasEditedByHand(cursorBefore, state?.files?.[".cursor/sandbox.json"]);
-  const cursorSandbox = cursorEdited
-    ? { path: ".cursor/sandbox.json", result: "conserved", warning: conservedWarning(".cursor/sandbox.json") }
-    : revertCursorSandbox(cursorBefore, state?.sandbox?.cursor ?? SANDBOX_ENTRIES.cursor);
-  if (cursorSandbox.warning) warnings.push(cursorSandbox.warning);
-  else if (cursorSandbox.text !== null) writeAtomic(cursorSandboxPath, cursorSandbox.text);
-
-  const codexConfigPath = join(root, ".codex", "config.toml");
-  const codexBefore = readText(codexConfigPath);
-  const codexEdited = wasEditedByHand(codexBefore, state?.files?.[".codex/config.toml"]);
-  const codexSandbox = codexEdited
-    ? { path: ".codex/config.toml", result: "conserved", warning: conservedWarning(".codex/config.toml") }
-    : revertCodexSandbox(codexBefore, state?.sandbox?.codex ?? SANDBOX_ENTRIES.codex);
-  if (codexSandbox.warning) warnings.push(codexSandbox.warning);
-  else if (codexSandbox.text !== null) writeAtomic(codexConfigPath, codexSandbox.text);
-
-  const cursorHooks = removeManagedFile(join(root, ".cursor", "hooks.json"), state?.files?.[".cursor/hooks.json"]);
-  if (cursorHooks.warning) warnings.push(cursorHooks.warning);
-  const codexHooks = removeManagedFile(join(root, ".codex", "hooks.json"), state?.files?.[".codex/hooks.json"]);
-  if (codexHooks.warning) warnings.push(codexHooks.warning);
-
-  const pluginPath = join(root, OPENCODE_PLUGIN_DIR);
-  let opencode = { path: OPENCODE_PLUGIN_DIR, result: "missing" };
-  if (existsSync(pluginPath)) {
-    rmSync(pluginPath, { recursive: true, force: true });
-    opencode = { path: OPENCODE_PLUGIN_DIR, result: "removed" };
+  // Con --tool solo se quita ese adaptador: las claves, el compose y los datos siguen.
+  if (tool) {
+    if (state) {
+      const next = { ...state, sandbox: { ...(state.sandbox ?? {}) }, files: { ...(state.files ?? {}) } };
+      delete next.sandbox[tool];
+      saveState(root, next);
+    }
+    return { tool, hooks, sandbox, env: { removed: [] }, compose: { result: "skipped" }, data: { dropped: false }, warnings };
   }
 
   const envPath = join(root, ".env");
@@ -1110,16 +1139,11 @@ export async function reset({ root, dropData = false, run = tryRun, skipDocker =
   }
 
   return {
-    hooks: {
-      claude: claudeHooks,
-      cursor: cursorHooks,
-      codex: codexHooks,
-      opencode,
-    },
+    hooks,
     sandbox: {
-      claude: claudeHooks.sandbox ?? { result: "missing" },
-      cursor: cursorSandbox,
-      codex: codexSandbox,
+      claude: sandbox.claude ?? { result: "missing" },
+      cursor: sandbox.cursor ?? { result: "missing" },
+      codex: sandbox.codex ?? { result: "missing" },
     },
     env: { removed: envRemoved.removed },
     compose,
@@ -1134,12 +1158,13 @@ export async function run(argv) {
   if (opts.dropData && opts.command !== "reset") {
     throw new SetupLangfuseError("--drop-data solo aplica con reset.", 2);
   }
+  if (opts.command !== "reset") requireTool(opts.tool, opts.command);
   const root = await resolveRoot(opts);
-  if (opts.command === "detect") return JSON.stringify(await detect({ root }), null, 2);
+  if (opts.command === "detect") return JSON.stringify(await detect({ root, tool: opts.tool }), null, 2);
   if (opts.command === "reset") {
-    return JSON.stringify(await reset({ root, dropData: opts.dropData, skipDocker: opts.skipDocker }), null, 2);
+    return JSON.stringify(await reset({ root, tool: opts.tool, dropData: opts.dropData, skipDocker: opts.skipDocker }), null, 2);
   }
-  return JSON.stringify(await apply({ root, skipDocker: opts.skipDocker }), null, 2);
+  return JSON.stringify(await apply({ root, tool: opts.tool, skipDocker: opts.skipDocker }), null, 2);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

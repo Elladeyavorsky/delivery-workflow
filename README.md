@@ -7,11 +7,13 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 1. **Piensa la tarea contigo** con preguntas, cada una con su respuesta recomendada.
 2. **La deja escrita en el forge:** issue con etiqueta, rama, commit `chore: open #N` y pull request en draft.
 3. **Escribe la spec, el plan y las tasks** en la propia issue.
-4. **La implementa en hasta nueve rondas** de código y tests, y comprueba la documentación al cerrar el bloque. Cada ronda y cada cierre dejan un comentario en la issue.
+4. **La implementa en hasta nueve rondas** de código y tests, y comprueba la documentación al cerrar el bloque. Cada ronda y cada cierre dejan un comentario en la issue. Un `chore` o `docs` que toca uno o dos ficheros va por el ciclo lite: una ronda y un test.
 5. **La cierra** con el commit final, el push y la petición de revisión.
 6. **Si la revisión pide cambios**, escribe spec, plan y tasks en un comentario de la misma issue y repite el ciclo.
 
-Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
+Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto, si falla la novena ronda o su cierre, o si la [guardia del ciclo](docs/CYCLE-GUARD.md) no está activa.
+
+**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». Así el contexto del orquestador no crece de una issue a otra. La [guardia del ciclo](docs/CYCLE-GUARD.md), que `apm install` deja activa, lo hace cumplir, impide que el orquestador espere a un subagente con órdenes vacías y controla su contexto.
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
@@ -67,6 +69,8 @@ Haz commit de `apm.yml` y `apm.lock.yaml`. Las skills quedan en la carpeta que A
 
 Tras instalar, `/setup-sandbox` activa el sandbox preestablecido en la copia de cada herramienta con local (Claude Code, Cursor, Codex y opencode), sin asumir que lo tienes global; `/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando. Ver [docs/SANDBOX.md](docs/SANDBOX.md). opencode no tiene sandbox de sistema: su preset son reglas de permiso para `shell`.
 
+**Guardia del ciclo:** en Claude Code, Cursor y Codex, `apm install` la registra sola. En opencode, ejecuta `/cycle-guard --tool opencode` una vez; en Codex, `/cycle-guard --tool codex` para fijar el umbral de compactación. `/check-status` dice si falta. Ver [docs/CYCLE-GUARD.md](docs/CYCLE-GUARD.md).
+
 **Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
 
 ### El fichero `.env`
@@ -109,7 +113,7 @@ Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setu
 
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
+Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env`, la guardia del ciclo y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
 Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode, cada skill del paquete es también un comando: escribe `/` y elige la que quieras, por ejemplo `/check-status`. Claude Code y Cursor ya listan las skills con `/`. En Codex, llámalas con `$` en vez de `/`.
 
@@ -117,6 +121,7 @@ Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y
 |---|---|
 | «Ayúdame a pensar cómo contar usuarios por género» | Una entrevista y un resumen. |
 | «Crea la issue y hazla: …» | Todo el flujo, de la issue al commit final. |
+| «continúa #42» (en un chat nuevo) | Retoma la issue desde su estado: tasks marcadas y último comentario de ronda o de cierre. |
 | «Crea la issue, solo git: …» | Hasta la pull request en draft. El código lo escribes tú. |
 | «Guarda `src/users.js` con feat: count users by gender» | Commit de esos ficheros y push. |
 | «Que la revisen Ana y Luis» | Pide la revisión y saca la pull request de draft. |
@@ -143,7 +148,7 @@ La prosa de issues, spec, pull requests y documentación del ciclo sigue la skil
 
 Tras instalar, estos pasos mejoran el resultado.
 
-- **Modelos de los agentes:** `/configure-models` elige el modelo de cada agente según tu suscripción, para no usar uno que no te conviene. `apm install` y `apm update` borran la línea `model` de los agentes: repítelo o activa `/setup-auto-configure-models` y `apm lifecycle trust` para que se restaure solo. Ver [docs/MODELS.md](docs/MODELS.md).
+- **Modelos de los agentes:** `/configure-models` elige el modelo de cada agente según tu suscripción, para no usar uno que no te conviene. Para la sesión del orquestador (el chat donde llamas a `/delivery-workflow`), elige un modelo rápido: no escribe código y cada paso relee el chat. `apm install` y `apm update` borran la línea `model` de los agentes: repítelo o activa `/setup-auto-configure-models` y `apm lifecycle trust` para que se restaure solo. Ver [docs/MODELS.md](docs/MODELS.md).
 - **Documentación de las dependencias:** para que los agentes lean la documentación de la versión que usas y no escriban código para versiones antiguas. Elige uno de estos dos canales, porque solo puede haber uno activo ([comparación de los canales](docs/DEPENDENCY-DOCS.md#canales-de-documentación)):
   - **RAG local (recomendado):** `/setup-docs-rag`. Tus consultas no salen de tu ordenador. Necesita Docker, Ollama y `uv` (en Windows con opencode, también `bash`: WSL o Git Bash). Ver [docs/RAG-LOCAL.md](docs/RAG-LOCAL.md).
   - **Context7:** `/setup-context7`. No pide instalar nada, pero envía el nombre de la librería y tu pregunta a un servicio externo, Upstash. Ver [docs/CONTEXT7.md](docs/CONTEXT7.md).
@@ -154,7 +159,7 @@ Tras instalar, estos pasos mejoran el resultado.
 
 En opencode 2.x, reinicia opencode después de `/setup-docs-rag` o `/setup-context7` para que cargue el MCP.
 
-**Opcional:** `/setup-langfuse` muestra en local las trazas del ciclo y necesita Docker; desde esas trazas, `/report-feedback` abre un borrador de issue de feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
+**Opcional:** `/setup-langfuse --tool <herramienta>` muestra en local las trazas del ciclo, una por sesión del orquestador, y necesita Docker; desde esas trazas, `/report-feedback` abre un borrador de issue de feedback. Ver [docs/LANGFUSE.md](docs/LANGFUSE.md).
 
 Los avisos de PR en Discord solo funcionan en GitHub y están apagados por defecto. `/setup-discord-notifications` los activa y necesita un token con permiso de administración sobre el repositorio. Ver [docs/DISCORD-PR-NOTIFICATIONS.md](docs/DISCORD-PR-NOTIFICATIONS.md).
 

@@ -320,12 +320,12 @@ cat >"${work}/bin/cursor-agent" <<CA
 cat "${package}/tests/fixtures/configure-models/cursor-agent-models.txt"
 CA
 chmod +x "${work}/bin/cursor-agent"
-check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set manage-branch=composer-2.5
+check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set code-tester=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 12/12)" <<<"$status"
-cp "${package}/.apm/agents/manage-pr.agent.md" .cursor/agents/manage-pr.md
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8)" <<<"$status"
+cp "${package}/.apm/agents/concept-tester.agent.md" .cursor/agents/concept-tester.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 11/12)" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8)" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
@@ -519,7 +519,7 @@ check "release-version falla sin X.Y.Z" bash -c "! bash '$release' 2>/dev/null"
 check "say-it-straight existe" test -f "${skills}/say-it-straight/SKILL.md"
 check "say-it-straight declara su name" grep -q "^name: say-it-straight" "${skills}/say-it-straight/SKILL.md"
 check "say-it-straight deja los commits en inglés fuera de alcance" grep -q "commit-changes" "${skills}/say-it-straight/SKILL.md"
-for agent in concept-developer concept-tester code-tester manage-issue manage-pr; do
+for agent in concept-developer concept-tester code-tester; do
   check "${agent} precarga say-it-straight" grep -q -- "- say-it-straight" "${package}/.apm/agents/${agent}.agent.md"
 done
 
@@ -611,7 +611,7 @@ check "legal-advisor está en agent-profiles con nivel pesado" node -e '
   const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   process.exit(p.agents?.["legal-advisor"]?.tier === "heavy" ? 0 : 1);
 ' "${skills}/configure-models/assets/agent-profiles.json"
-check "el paquete tiene 12 agentes" test "$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')" = 12
+check "el paquete tiene 8 agentes" test "$(ls "${package}"/.apm/agents/*.agent.md | wc -l | tr -d ' ')" = 8
 for agent in concept-developer concept-tester; do
   check "${agent} no usa el MCP eur-lex" grep -qF 'No usa el MCP `eur-lex`' "${package}/.apm/agents/${agent}.agent.md"
   check "${agent} devuelve «Consultas legales»" grep -qF "Consultas legales" "${package}/.apm/agents/${agent}.agent.md"

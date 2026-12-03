@@ -277,7 +277,38 @@ export function sinceLastClose(notes) {
   return notes.slice(notes.findLastIndex((note) => note.mark === "Cierre") + 1);
 }
 
-// Tasks marcadas que no figuran en ninguna línea «Tasks:». Las de manage-* son de la pull request, no del ciclo.
+// El bloque de una task de «## Tasks»: su línea y sus subviñetas. Vacío si no está.
+export function taskBlock(tasks, id) {
+  return (
+    normalize(tasks ?? "")
+      .split(/^(?=\s*- \[)/m)
+      .find((block) => new RegExp(`^\\s*- \\[[ xX]\\] \\*\\*${id}:\\*\\*`).test(block))
+      ?.replace(/\n+(?=###|$)[\s\S]*$/, "")
+      .trim() ?? ""
+  );
+}
+
+// Lo que pide `read`: el cuerpo entero, una sección, varias (con su encabezado) o el bloque de una task.
+export function readParts(body, { section, task } = {}) {
+  if (!section && !task) return normalize(body);
+  const parsed = parseBody(body);
+  const names = section ? section.split(",").map((name) => name.trim()).filter(Boolean) : [];
+  for (const name of names) {
+    if (name !== "top" && !SECTIONS.includes(name)) throw new IssueSpecError("La sección tiene que ser top, spec, plan o tasks.", 1);
+  }
+  if (task !== undefined && !/^TASK-\d+$/.test(task ?? "")) throw new IssueSpecError("--task tiene que ser un id TASK-NN.", 1);
+  const contentOf = (name) => (name === "top" ? parsed.top : parsed.sections[name] ?? "");
+  const block = task ? taskBlock(parsed.sections.tasks, task) : null;
+  if (task && !block) throw new IssueSpecError(`La issue no tiene la task ${task}.`, 1);
+  if (names.length === 1 && !task) return contentOf(names[0]);
+  if (names.length === 0) return block;
+  const parts = names.filter((name) => !(task && name === "tasks")).map((name) => (name === "top" ? parsed.top : `${HEADINGS[name]}\n\n${contentOf(name)}`));
+  if (block) parts.push(`${HEADINGS.tasks}\n\n${block}`);
+  return parts.join("\n\n");
+}
+
+// Tasks marcadas que no figuran en ninguna línea «Tasks:». Las de la fase Pull request (agente `orquestador`,
+// o `manage-*` en issues anteriores a quitar esos agentes) no son del ciclo.
 export function untracedTasks(tasks, notes) {
   const traced = new Set(
     notes
@@ -289,7 +320,7 @@ export function untracedTasks(tasks, notes) {
     .split(/^(?=\s*- \[)/m)
     .flatMap((block) => {
       const id = block.match(/^\s*- \[[xX]\] \*\*(TASK-\d+):\*\*/)?.[1];
-      const fromPullRequest = /\*\*Agente:\*\*\s*`manage-/.test(block);
+      const fromPullRequest = /\*\*Agente:\*\*\s*`(?:manage-|orquestador`)/.test(block);
       return id && !fromPullRequest && !traced.has(id) ? [id] : [];
     });
 }
@@ -429,7 +460,7 @@ function parseArgs(args) {
   const [command, number, ...rest] = args;
   if (!command || !/^\d+$/.test(number ?? "")) {
     throw new IssueSpecError(
-      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] | tick N TASK-NN --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] | revision N F",
+      "Uso: can-edit N | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] | tick N TASK-NN --expect-top H [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] | revision N F",
       1,
     );
   }
@@ -606,11 +637,7 @@ async function execute(
 
   if (command === "read") {
     const { body } = await source();
-    if (!options.section) return normalize(body);
-    const parsed = parseBody(body);
-    if (options.section === "top") return parsed.top;
-    if (!SECTIONS.includes(options.section)) throw new IssueSpecError("La sección tiene que ser top, spec, plan o tasks.", 1);
-    return parsed.sections[options.section] ?? "";
+    return readParts(body, { section: options.section, task: options.task });
   }
   if (command === "can-edit") {
     if (api) return (await canEditIssue(api, number)) ? "yes" : "no";

@@ -1,6 +1,6 @@
 ---
 name: setup-langfuse
-description: "Activa de forma opcional el monitoreo local con Langfuse en este proyecto: levanta Langfuse v4 en Docker solo en localhost, registra hooks o plugins de telemetría en opencode, Claude Code, Cursor y Codex, y deja las claves LANGFUSE_* en el .env. Úsala cuando la persona quiera trazas privadas del ciclo de agentes; sin ella, apm install no añade nada de Langfuse."
+description: "Activa de forma opcional el monitoreo local con Langfuse en este proyecto: levanta Langfuse v4 en Docker solo en localhost, registra el hook o el plugin de telemetría de la herramienta que se le indica con --tool (opencode, Claude Code, Cursor o Codex), y deja las claves LANGFUSE_* en el .env. Úsala cuando la persona quiera trazas privadas del ciclo de agentes; sin ella, apm install no añade nada de Langfuse."
 ---
 
 ### Herramienta: SETUP_LANGFUSE
@@ -12,7 +12,7 @@ description: "Activa de forma opcional el monitoreo local con Langfuse en este p
   - **Retención:** las trazas locales se documentan con política de **30 días**. `reset --drop-data` las borra de inmediato (pide confirmación a la persona antes).
 
   Sin lanzar esta skill, el paquete no cambia de comportamiento. Activar el monitoreo implica Docker. La matriz de capacidades por herramienta está en `assets/telemetry-capability-matrix.json`.
-- **Comando de Terminal**: `node "<carpeta de esta skill>/scripts/setup-langfuse.mjs" ORDEN [OPCIONES]`, desde la raíz del repositorio.
+- **Comando de Terminal**: `node "<carpeta de esta skill>/scripts/setup-langfuse.mjs" ORDEN --tool HERRAMIENTA [OPCIONES]`, desde la raíz del repositorio.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/setup-langfuse`; en Claude Code, `${CLAUDE_SKILL_DIR}`. Requiere Node 24+ y Docker para `apply` (salvo pruebas con `--skip-docker`).
 
@@ -20,11 +20,12 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 1. **Orden** _(Obligatorio)_:
    - `detect`: no escribe nada. Devuelve el estado de Docker, contenedores, hooks/plugins, sandbox y si existen variables `LANGFUSE_*` (sin valores). En OpenCode, `hooks.opencode` verifica que el plugin carga, `ctx.event.subscribe` existe y un envío de prueba real funciona, no solo que `index.ts` existe.
-   - `apply`: comprueba requisitos; si faltan, para sin dejar el monitoreo a medias. Levanta o reutiliza Langfuse en `.langfuse/`, escribe claves en el `.env`, documenta en `.env.example`, actualiza el sandbox del proyecto y registra telemetría condicionada a `LANGFUSE_HOST`.
-   - `reset`: desactiva hooks/plugins y revierte lo que `apply` escribió en sandbox y registro. Con `--drop-data` borra además los datos bajo `.langfuse/` de inmediato (la skill pide confirmación a la persona antes).
-2. **`--drop-data`** _(Opcional, solo con `reset`)_.
-3. **`--root RUTA`** _(Opcional)_: raíz del proyecto; por defecto la del repositorio git.
-4. **`--skip-docker`** _(Opcional)_: no llama a Docker (solo para pruebas o cuando ya gestionas el compose a mano). Con `apply` escribe ficheros pero no arranca contenedores.
+   - `apply`: comprueba requisitos; si faltan, para sin dejar el monitoreo a medias. Levanta o reutiliza Langfuse en `.langfuse/`, escribe claves en el `.env`, documenta en `.env.example`, actualiza el sandbox de la herramienta y registra solo su adaptador, condicionado a `LANGFUSE_HOST`. Quita los adaptadores de otras herramientas que esta skill registró antes: Cursor importa los hooks de `.claude/` y duplicaría los eventos.
+   - `reset`: desactiva hooks/plugins y revierte lo que `apply` escribió en sandbox y registro. Con `--tool`, solo los de esa herramienta, y conserva claves, compose y datos. Con `--drop-data` borra además los datos bajo `.langfuse/` de inmediato (la skill pide confirmación a la persona antes).
+2. **`--tool`** _(Obligatorio en `detect` y `apply`)_: `opencode`, `claude`, `cursor` o `codex`, la misma que en `apm install --target`. Sin él, el script para con código 2. Si la persona no la dijo, pregúntala.
+3. **`--drop-data`** _(Opcional, solo con `reset`)_.
+4. **`--root RUTA`** _(Opcional)_: raíz del proyecto; por defecto la del repositorio git.
+5. **`--skip-docker`** _(Opcional)_: no llama a Docker (solo para pruebas o cuando ya gestionas el compose a mano). Con `apply` escribe ficheros pero no arranca contenedores.
 
 #### Variables
 
@@ -47,6 +48,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
   2. Muestra el estado (sin secretos) y pregunta si aplica el monitoreo.
   3. Lanza `apply`. Avisa del consumo de Docker y de la retención de **30 días**.
   4. Recuerda recargar la herramienta. Si el `apm.yml` del proyecto (o del paquete) declara `executables` y APM tiene el gate activo, pide `apm approve venturars/delivery-workflow` (o `apm approve --pending`) para los hooks ejecutables.
+- **Trazas:** una traza por sesión del orquestador: el `traceId` sale de la sesión raíz (`scripts/telemetry/correlation.mjs`), y los subagentes, que en opencode y Cursor llegan con otra sesión, se resuelven hacia ella. Cada subagente es un span hijo con `spanId` estable; su parada lleva la hora de arranque y `duration_ms`.
 - **Telemetría:** el módulo `scripts/telemetry/send.mjs` enmascara secretos, encola bajo `.langfuse/telemetry-queue/` si el envío falla, siempre sale 0 y `main().finally(() => process.exit(0))`. El plugin OpenCode lanza `node send.mjs` (`spawn(process.env.NODE ?? "node", [script], …)`, no `process.execPath`, que en OpenCode Desktop no es Node); no traga errores: diagnóstico no-secret por stderr sin imprimir claves ni payload, sin romper el agente. Los adaptadores viven en `scripts/telemetry/adapters/` (Claude/Cursor/Codex) y el plugin OpenCode en `assets/opencode-plugin/`. Sin paridad inventada entre herramientas (p. ej. Cursor sin tokens oficiales).
 - **Evaluación local:** `node "<carpeta de esta skill>/scripts/eval.mjs" <upsert-dataset|add-item|run>`. Datasets en `.langfuse/datasets/` (manual o desde `--trace-id`). El juez usa una API compatible con OpenAI: exige `LANGFUSE_JUDGE_BASE_URL` y `LANGFUSE_JUDGE_MODEL` (o `--judge-base-url` y `--model`), con `LANGFUSE_JUDGE_API_KEY` opcional. No hay proveedor ni modelo por defecto; si falta configuración, falla con mensaje claro antes de puntuar. `--ollama-host URL` es un alias explícito que usa `${URL}/v1` para un Ollama local. `run` guarda el experimento en `.langfuse/datasets/experiments/` y, salvo `--no-langfuse-scores`, publica scores en Langfuse. Sin runner del ciclo completo.
 - **Qué sale del ordenador**: las trazas no salen; solo hablan con `LANGFUSE_HOST` en local. `TELEMETRY_ENABLED=false` apaga la telemetría anónima del producto Langfuse.

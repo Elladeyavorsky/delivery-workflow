@@ -1,0 +1,417 @@
+#!/usr/bin/env node
+// Guardia del ciclo de delivery-workflow. Un solo fichero, sin imports del paquete:
+// APM copia esta carpeta `scripts/` tal cual a `.claude/hooks/…`, `.cursor/hooks/…` y `.codex/hooks/…`.
+// La fuente es `.apm/skills/cycle-guard/scripts/guard.mjs`; las copias de `cycle-guard-*/` las genera
+// `.github/scripts/sync-cycle-guard.mjs` y un test comprueba que son iguales.
+//
+// Reglas, en este orden, solo para llamadas del orquestador:
+//   1. issue distinta de la de la sesión → rechazo (una sesión = una issue);
+//   2. subagente pendiente → rechazo; el segundo intento corta el turno;
+//   3. contexto por encima del umbral (Claude) → rechazo;
+//   4. espera vacía (`true`, `sleep N`, `echo …`) → rechazo; el segundo intento corta el turno.
+// Un fallo interno deja pasar la llamada y escribe un diagnóstico por stderr.
+import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, fstatSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const TOOLS = ["claude", "cursor", "codex", "opencode"];
+export const STATE_DIR = ".cycle-guard/sessions";
+export const CONTEXT_LIMIT = 80000;
+export const PENDING_TTL_MS = 30 * 60 * 1000;
+const SEEN_MAX = 50;
+const TAIL_BYTES = 64 * 1024;
+
+export const MESSAGES = {
+  pending: "Hay un subagente en marcha. Cierra el turno: el aviso llega solo.",
+  pendingStop: "Hay un subagente en marcha y ya se rechazó una llamada. El turno se corta: el aviso llega solo.",
+  wait: "Esperar con órdenes vacías gasta una llamada al modelo por espera. Cierra el turno: el aviso llega solo.",
+  waitStop: "Segunda espera vacía. El turno se corta: el aviso llega solo.",
+  issue: (current, next) =>
+    `Esta sesión ya lleva la issue #${current}. Una sesión lleva una sola issue: abre un chat nuevo y di «continúa #${next ?? "N"}».`,
+  context: (tokens, limit, issue) =>
+    `El contexto del orquestador va por ${tokens} tokens (límite ${limit}). Cierra el turno y pide a la persona /compact, o sigue en un chat nuevo con «continúa #${issue ?? "N"}».`,
+};
+
+// ── Herramienta ──────────────────────────────────────────────────────────────
+
+export function toolFromPath(path) {
+  const match = /[\\/]\.(claude|cursor|codex)[\\/]hooks[\\/]/.exec(String(path ?? ""));
+  return match ? match[1] : null;
+}
+
+export function parseArgs(argv = []) {
+  const out = { tool: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--tool") out.tool = argv[++i] ?? null;
+  }
+  return out;
+}
+
+/** `--tool` manda; si no, la carpeta donde APM dejó el hook. */
+export function detectTool({ argv = [], scriptPath = "" } = {}) {
+  const { tool } = parseArgs(argv);
+  if (tool && TOOLS.includes(tool)) return tool;
+  return toolFromPath(scriptPath);
+}
+
+// ── Lectura del evento ───────────────────────────────────────────────────────
+
+const KIND_BY_EVENT = {
+  PreToolUse: "pre_tool",
+  preToolUse: "pre_tool",
+  beforeShellExecution: "pre_tool",
+  beforeMCPExecution: "pre_tool",
+  SubagentStart: "subagent_start",
+  subagentStart: "subagent_start",
+  SubagentStop: "subagent_stop",
+  subagentStop: "subagent_stop",
+  UserPromptSubmit: "user_prompt",
+  beforeSubmitPrompt: "user_prompt",
+  SessionStart: "session_start",
+  sessionStart: "session_start",
+};
+
+function str(value) {
+  return value === undefined || value === null ? null : String(value);
+}
+
+function commandOf(toolInput, payload) {
+  const raw = toolInput?.command ?? toolInput?.cmd ?? payload?.command ?? null;
+  if (Array.isArray(raw)) return raw.map(String).join(" ");
+  return raw === null || raw === undefined ? null : String(raw);
+}
+
+export function normalize(tool, payload = {}) {
+  const event = String(payload.hook_event_name ?? payload.event ?? "");
+  const toolInput = payload.tool_input && typeof payload.tool_input === "object" ? payload.tool_input : {};
+  const base = {
+    tool,
+    event,
+    kind: KIND_BY_EVENT[event] ?? "other",
+    callId: str(payload.tool_use_id ?? payload.generation_id ?? payload.tool_call_id),
+    toolName: str(payload.tool_name ?? (event === "beforeShellExecution" ? "Shell" : null)),
+    toolInput,
+    command: commandOf(toolInput, payload),
+    transcriptPath: str(payload.transcript_path),
+    agentKey: str(payload.agent_id ?? payload.subagent_id),
+    prompt: str(payload.prompt ?? payload.task ?? toolInput.prompt),
+    cwd: str(payload.cwd ?? (Array.isArray(payload.workspace_roots) ? payload.workspace_roots[0] : null)),
+  };
+
+  if (tool === "cursor") {
+    const conversation = str(payload.conversation_id);
+    return {
+      ...base,
+      conversation,
+      session: str(payload.parent_conversation_id ?? conversation) ?? "cursor-default",
+      hasSubagentMark: Boolean(payload.subagent_id || payload.parent_conversation_id),
+    };
+  }
+  return {
+    ...base,
+    session: str(payload.session_id ?? payload.sessionId) ?? `${tool}-default`,
+    hasSubagentMark: Boolean(payload.agent_id),
+  };
+}
+
+/** Quién hace la llamada: el orquestador, un subagente o no se sabe. Lo que no se sabe pasa. */
+export function callerOf(norm, state) {
+  if (norm.tool === "claude") return norm.hasSubagentMark ? "subagent" : "orchestrator";
+  if (norm.tool === "codex") {
+    if (norm.hasSubagentMark) return "subagent";
+    if (!state.mainTranscript || !norm.transcriptPath) return "unknown";
+    return norm.transcriptPath === state.mainTranscript ? "orchestrator" : "subagent";
+  }
+  if (norm.tool === "cursor") {
+    if (norm.hasSubagentMark) return "subagent";
+    if (norm.conversation && (state.subagents ?? []).includes(norm.conversation)) return "subagent";
+    if (state.mainConversation && norm.conversation === state.mainConversation) return "orchestrator";
+    return "unknown";
+  }
+  if (norm.tool === "opencode") return norm.hasSubagentMark ? "subagent" : "orchestrator";
+  return "unknown";
+}
+
+// ── Reglas ───────────────────────────────────────────────────────────────────
+
+const EMPTY_PART = /^(?:true|:|wait|sleep\s+[\d.]+[smhd]?|echo(?:\s.*)?|printf(?:\s.*)?)$/;
+
+/** Una orden que solo espera o imprime: todos sus trozos (`;`, `&&`, `||`, saltos) son vacíos. */
+export function isEmptyWait(command) {
+  if (typeof command !== "string" || !command.trim()) return false;
+  const parts = command
+    .split(/;|&&|\|\||\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((part) => EMPTY_PART.test(part));
+}
+
+const LAUNCH_TOOLS = new Set(["Agent", "Task", "task", "spawn_agent", "Subagent"]);
+const RESULT_TOOLS = { codex: new Set(["wait", "wait_agent"]) };
+
+/** Lanzar un subagente no es esperar: se permite aunque haya otro pendiente. */
+export function isLaunch(norm) {
+  if (norm.toolName && LAUNCH_TOOLS.has(norm.toolName)) return true;
+  return typeof norm.toolInput?.subagent_type === "string";
+}
+
+function isResultTool(norm) {
+  return Boolean(norm.toolName && RESULT_TOOLS[norm.tool]?.has(norm.toolName));
+}
+
+/** El número de issue que nombra la llamada: un encargo `Issue: N` o `issue-spec ORDEN N`. */
+export function issueOf(norm) {
+  const text = [norm.prompt, norm.command, typeof norm.toolInput === "object" ? JSON.stringify(norm.toolInput) : null]
+    .filter(Boolean)
+    .join("\n");
+  const assignment = /(?:^|\\n|\n)Issue:\s+([1-9][0-9]*)\s*(?:$|\\n|\n)/m.exec(text);
+  if (assignment) return assignment[1];
+  const spec = /issue-spec(?:\.mjs)?["']?\s+(?:read|top-hash|write|tick|state|comment|rounds|trace|reviews|revision|can-edit)\s+([1-9][0-9]*)\b/.exec(text);
+  return spec ? spec[1] : null;
+}
+
+/** Crear otra issue: la llamada lanza `manage-issue.sh`. */
+export function createsIssue(norm) {
+  return /manage-issue\.sh\b/.test(norm.command ?? "");
+}
+
+export function emptyState() {
+  return { pending: [], strikes: 0, waitStrikes: 0, issue: null, seen: {}, subagents: [] };
+}
+
+function prunePending(state, now) {
+  state.pending = (state.pending ?? []).filter((p) => now - Number(p.startedAt ?? 0) < PENDING_TTL_MS);
+}
+
+function remember(state, norm, result) {
+  if (!norm.callId) return;
+  state.seen = state.seen ?? {};
+  state.seen[norm.callId] = result;
+  const keys = Object.keys(state.seen);
+  if (keys.length > SEEN_MAX) for (const key of keys.slice(0, keys.length - SEEN_MAX)) delete state.seen[key];
+}
+
+/**
+ * Decide sobre un evento normalizado. Devuelve `{ decision, reason, state }`.
+ * `decision` es `allow`, `deny` o `stop` (rechaza y corta el turno).
+ */
+export function decide(norm, inputState, { now = Date.now(), contextTokens = null, contextLimit = CONTEXT_LIMIT } = {}) {
+  const state = { ...emptyState(), ...(inputState ?? {}) };
+  state.pending = [...(state.pending ?? [])];
+  state.subagents = [...(state.subagents ?? [])];
+  state.seen = { ...(state.seen ?? {}) };
+  prunePending(state, now);
+  const allow = { decision: "allow", reason: null, state };
+
+  switch (norm.kind) {
+    case "session_start":
+      if (!norm.hasSubagentMark) {
+        if (norm.transcriptPath) state.mainTranscript = norm.transcriptPath;
+        if (norm.conversation) state.mainConversation = norm.conversation;
+      }
+      return allow;
+    case "user_prompt":
+      if (norm.transcriptPath && !state.mainTranscript) state.mainTranscript = norm.transcriptPath;
+      if (norm.conversation && !norm.hasSubagentMark) state.mainConversation = norm.conversation;
+      state.strikes = 0;
+      state.waitStrikes = 0;
+      return allow;
+    case "subagent_start": {
+      const id = norm.agentKey ?? norm.callId ?? `pending-${now}`;
+      state.pending = state.pending.filter((p) => p.id !== id);
+      state.pending.push({ id, startedAt: now });
+      if (norm.agentKey && !state.subagents.includes(norm.agentKey)) state.subagents.push(norm.agentKey);
+      return allow;
+    }
+    case "subagent_stop": {
+      const index = state.pending.findIndex((p) => p.id === norm.agentKey);
+      if (index >= 0) state.pending.splice(index, 1);
+      else state.pending.shift();
+      state.strikes = 0;
+      state.waitStrikes = 0;
+      return allow;
+    }
+    case "pre_tool":
+      break;
+    default:
+      return allow;
+  }
+
+  const caller = callerOf(norm, state);
+  if (caller !== "orchestrator") return allow;
+  if (norm.callId && state.seen[norm.callId]) return { ...state.seen[norm.callId], state };
+
+  const finish = (decision, reason) => {
+    const result = { decision, reason };
+    remember(state, norm, result);
+    return { ...result, state };
+  };
+
+  const issue = issueOf(norm);
+  if (issue && state.issue && issue !== state.issue) return finish("deny", MESSAGES.issue(state.issue, issue));
+  if (createsIssue(norm) && state.issue) return finish("deny", MESSAGES.issue(state.issue, null));
+
+  if (state.pending.length > 0 && !isLaunch(norm) && !isResultTool(norm)) {
+    state.strikes = (state.strikes ?? 0) + 1;
+    return state.strikes >= 2 ? finish("stop", MESSAGES.pendingStop) : finish("deny", MESSAGES.pending);
+  }
+
+  if (typeof contextTokens === "number" && contextTokens > contextLimit) {
+    return finish("deny", MESSAGES.context(contextTokens, contextLimit, state.issue));
+  }
+
+  if (isEmptyWait(norm.command)) {
+    state.waitStrikes = (state.waitStrikes ?? 0) + 1;
+    return state.waitStrikes >= 2 ? finish("stop", MESSAGES.waitStop) : finish("deny", MESSAGES.wait);
+  }
+
+  if (issue && !state.issue) state.issue = issue;
+  return finish("allow", null);
+}
+
+// ── Contexto (Claude) ────────────────────────────────────────────────────────
+
+/** Tokens de entrada del último mensaje del asistente, leyendo solo el final del transcript. */
+export function lastInputTokens(transcriptPath) {
+  if (!transcriptPath || !existsSync(transcriptPath)) return null;
+  let fd;
+  try {
+    fd = openSync(transcriptPath, "r");
+    const size = fstatSync(fd).size;
+    const length = Math.min(size, TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    const lines = buffer.toString("utf8").split("\n").reverse();
+    for (const line of lines) {
+      if (!line.includes('"usage"')) continue;
+      let entry;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const usage = entry?.message?.usage ?? entry?.usage;
+      if (!usage || typeof usage !== "object") continue;
+      const total =
+        Number(usage.input_tokens ?? 0) + Number(usage.cache_read_input_tokens ?? 0) + Number(usage.cache_creation_input_tokens ?? 0);
+      if (Number.isFinite(total) && total > 0) return total;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export function contextLimitFrom(env = process.env) {
+  const value = Number(env.CYCLE_GUARD_CONTEXT_LIMIT);
+  return Number.isFinite(value) && value > 0 ? value : CONTEXT_LIMIT;
+}
+
+// ── Estado ───────────────────────────────────────────────────────────────────
+
+function safeId(id) {
+  return String(id || "default").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
+}
+
+export function statePath(root, session) {
+  return join(root, STATE_DIR, `${safeId(session)}.json`);
+}
+
+export function loadState(root, session) {
+  const path = statePath(root, session);
+  if (!existsSync(path)) return emptyState();
+  try {
+    return { ...emptyState(), ...JSON.parse(readFileSync(path, "utf8")) };
+  } catch {
+    return emptyState();
+  }
+}
+
+export function saveState(root, session, state) {
+  const dir = join(root, STATE_DIR);
+  mkdirSync(dir, { recursive: true });
+  const ignore = join(root, ".cycle-guard", ".gitignore");
+  if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+  const path = statePath(root, session);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ ...state, updatedAt: Date.now() })}\n`);
+  renameSync(tmp, path);
+}
+
+// ── Salida por herramienta ───────────────────────────────────────────────────
+
+export function formatOutput(tool, norm, { decision, reason }) {
+  const blocked = decision === "deny" || decision === "stop";
+  if (tool === "cursor") {
+    if (norm.kind === "pre_tool") {
+      return blocked ? { permission: "deny", user_message: reason, agent_message: reason } : { permission: "allow" };
+    }
+    if (norm.kind === "subagent_start") return { permission: "allow" };
+    if (norm.kind === "user_prompt") return { continue: true };
+    return {};
+  }
+  if (norm.kind !== "pre_tool" || !blocked) return {};
+  const deny = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+  // Codex marca como fallido un PreToolUse con `continue` y deja pasar la llamada: ahí solo se rechaza.
+  if (tool === "claude" && decision === "stop") return { ...deny, continue: false, stopReason: reason };
+  return deny;
+}
+
+// ── Ejecución como hook ──────────────────────────────────────────────────────
+
+function projectRoot(norm, env) {
+  return env.CLAUDE_PROJECT_DIR || env.CURSOR_PROJECT_DIR || norm.cwd || process.cwd();
+}
+
+/** Procesa un payload ya leído. Devuelve el objeto que va por stdout. */
+export function runHook(payload, { tool, env = process.env, now = Date.now(), root: rootOverride } = {}) {
+  // Cursor importa los hooks de `.claude/`: la copia de Claude calla dentro de Cursor.
+  if (tool === "claude" && env.CURSOR_VERSION) return { output: {}, decision: "allow", skipped: "cursor" };
+  const norm = normalize(tool, payload);
+  const root = rootOverride ?? projectRoot(norm, env);
+  const state = loadState(root, norm.session);
+  const isOrchestratorCall = norm.kind === "pre_tool" && callerOf(norm, state) === "orchestrator";
+  const contextTokens = tool === "claude" && isOrchestratorCall ? lastInputTokens(norm.transcriptPath) : null;
+  const result = decide(norm, state, { now, contextTokens, contextLimit: contextLimitFrom(env) });
+  saveState(root, norm.session, result.state);
+  return { output: formatOutput(tool, norm, result), decision: result.decision, reason: result.reason };
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function fallbackOutput(tool) {
+  return tool === "cursor" ? { permission: "allow" } : {};
+}
+
+export async function main({ argv = process.argv.slice(2), scriptPath = process.argv[1] ?? "", env = process.env } = {}) {
+  const tool = detectTool({ argv, scriptPath });
+  let output = fallbackOutput(tool);
+  try {
+    if (!tool) throw new Error("no se sabe la herramienta: pasa --tool");
+    const raw = await readStdin();
+    const payload = raw.trim() ? JSON.parse(raw) : {};
+    output = runHook(payload, { tool, env }).output;
+  } catch (e) {
+    process.stderr.write(`[cycle-guard] fallo interno, la llamada pasa: ${e?.message ?? e}\n`);
+  }
+  process.stdout.write(`${JSON.stringify(output)}\n`);
+}
+
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  main({ scriptPath: fileURLToPath(import.meta.url) }).finally(() => process.exit(0));
+}

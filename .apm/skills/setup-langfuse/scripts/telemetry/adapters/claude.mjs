@@ -156,6 +156,9 @@ export function mapClaudePayload(payload = {}) {
 }
 
 export async function handleClaude(payload, opts = {}) {
+  // Cursor importa los hooks de `.claude/`: dentro de Cursor este adaptador calla para no duplicar eventos.
+  const env = opts.env ?? process.env;
+  if (env.CURSOR_VERSION || env.CURSOR_TRACE_ID) return { sent: false, queued: false, reason: "dentro de Cursor: el adaptador de Claude no envía" };
   const mapped = mapClaudePayload(payload);
   const cwd = opts.cwd ?? process.cwd();
   const key = mapped.sessionId || "claude-default";
