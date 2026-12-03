@@ -43,6 +43,9 @@ export function overallState(checks) {
   return first ?? "sin ejecutar";
 }
 
+// En GitHub, cuando el proyecto no tiene workflows activos: ningún check decide y la revisión sigue.
+export const NO_DECIDING = "sin checks que decidan";
+
 const firstLine = (body) => String(body ?? "").replace(/\r\n/g, "\n").trim().split("\n")[0].trim();
 const isRejection = (item) => firstLine(item.body) === REJECT_HEADING;
 const namesCommit = (item, sha) => String(item.body).split(/\r?\n/).some((line) => line.trim() === `Commit: ${sha}`);
@@ -99,6 +102,16 @@ export function githubForge(run = ghRunner()) {
     // Solo deciden los checks de GitHub Actions, que son los que tienen workflow.
     return { checks: all.filter((check) => check.workflow), others: all.filter((check) => !check.workflow) };
   };
+  // Sin checks de Actions, o el proyecto no tiene workflows activos, o los tiene y aún no han dado ningún check.
+  // Solo lo primero deja revisar. Si no se puede saber, cuenta como lo segundo.
+  const hasWorkflows = async () => {
+    try {
+      const { workflows = [] } = JSON.parse(await call(["api", "repos/{owner}/{repo}/actions/workflows?per_page=100"]));
+      return workflows.some((workflow) => workflow.state === "active" && workflow.path?.startsWith(".github/workflows/"));
+    } catch {
+      return true;
+    }
+  };
 
   return {
     name: "GitHub",
@@ -127,7 +140,7 @@ export function githubForge(run = ghRunner()) {
       return {
         number: pr.number, url: pr.url, title: pr.title, body: pr.body ?? "", author, own,
         open: pr.state === "OPEN", draft: pr.isDraft, base: pr.baseRefName, sha: pr.headRefOid,
-        checks, others, state: overallState(checks),
+        checks, others, state: checks.length || (await hasWorkflows()) ? overallState(checks) : NO_DECIDING,
         rejected: trusted.some((item) => namesCommit(item, pr.headRefOid)),
         active: [...active],
       };
