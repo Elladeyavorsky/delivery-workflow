@@ -60,3 +60,11 @@
 ### Estilo
 
 <!-- Las reglas de docs/STYLE.md que este cambio toca, y el linter o formateador del proyecto. Si no hay, «No aplica». -->
+
+### Ronda 1
+
+<!--
+  Si el cambio tiene más de una ronda de código, detalla cada ronda bajo «### Ronda N» (de 1 a 9).
+  issue-spec read --round N (o --task TASK-NN con «- **Ronda:** N») conserva las subsecciones
+  compartidas de arriba y entrega solo la «### Ronda N» de esa ronda.
+-->

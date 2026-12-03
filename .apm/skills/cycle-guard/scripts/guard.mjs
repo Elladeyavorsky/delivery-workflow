@@ -167,7 +167,7 @@ export function issueOf(norm) {
     .join("\n");
   const assignment = /(?:^|\\n|\n)Issue:\s+([1-9][0-9]*)\s*(?:$|\\n|\n)/m.exec(text);
   if (assignment) return assignment[1];
-  const spec = /issue-spec(?:\.mjs)?["']?\s+(?:read|top-hash|write|tick|state|comment|rounds|trace|reviews|revision|can-edit)\s+([1-9][0-9]*)\b/.exec(text);
+  const spec = /issue-spec(?:\.mjs)?["']?\s+(?:read|status|top-hash|write|tick|close-round|state|comment|rounds|trace|reviews|revision|can-edit)\s+([1-9][0-9]*)\b/.exec(text);
   return spec ? spec[1] : null;
 }
 

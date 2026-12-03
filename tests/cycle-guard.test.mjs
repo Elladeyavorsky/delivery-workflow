@@ -146,6 +146,10 @@ test("rechaza otra issue en la misma sesión", () => {
   assert.match(other.reason, /continúa #13/);
   const spec = decide(pre({ tool_use_id: "l3", tool_input: { command: 'node ".agents/skills/issue-spec/scripts/issue-spec.mjs" read 13' } }), state, { now: NOW });
   assert.equal(spec.decision, "deny");
+  const statusOther = decide(pre({ tool_use_id: "l3b", tool_input: { command: 'node ".agents/skills/issue-spec/scripts/issue-spec.mjs" status 13' } }), state, { now: NOW });
+  assert.equal(statusOther.decision, "deny");
+  const closeRoundOther = decide(pre({ tool_use_id: "l3c", tool_input: { command: 'node ".agents/skills/issue-spec/scripts/issue-spec.mjs" close-round 13 /tmp/r.md TASK-01' } }), state, { now: NOW });
+  assert.equal(closeRoundOther.decision, "deny");
   const create = decide(pre({ tool_use_id: "l4", tool_input: { command: 'bash ".agents/skills/manage-issue/scripts/manage-issue.sh" "Add x" /tmp/b feat' } }), state, { now: NOW });
   assert.equal(create.decision, "deny");
   assert.equal(decide(pre({ tool_use_id: "l5", tool_input: { command: "node issue-spec.mjs tick 12 TASK-02 --expect-top abc" } }), state, { now: NOW }).decision, "allow");
