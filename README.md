@@ -65,8 +65,6 @@ apm install venturars/delivery-workflow --target opencode
 
 Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin publicar. Para una versión publicada, añade `#` y la etiqueta de la [última release](https://github.com/venturars/delivery-workflow/releases/latest) al nombre del paquete.
 
-Tras instalar, `/setup-sandbox` activa el sandbox preestablecido en la copia de cada herramienta con local (Claude Code, Cursor, Codex y opencode), sin asumir que lo tienes global; `/expand-sandbox` añade un permiso cuando el sandbox bloquea un comando. Ver [docs/SANDBOX.md](docs/SANDBOX.md). opencode no tiene sandbox de sistema: su preset son reglas de permiso para `shell`.
-
 **Guardia del ciclo:** en Claude Code, Cursor y Codex, `apm install` la registra sola. En opencode, ejecuta `/cycle-guard --tool opencode` una vez; en Codex, `/cycle-guard --tool codex` para fijar el umbral de compactación. `/check-status` dice si falta. Ver [docs/CYCLE-GUARD.md](docs/CYCLE-GUARD.md).
 
 **Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
