@@ -32,6 +32,7 @@ La revisión empieza por los checks: los de GitHub Actions o los del pipeline de
 | GitLab está parado en un paso manual | No rechaza: nombra el paso, pide lanzarlo y para. |
 | Alguno cancelado y ninguno fallido | No rechaza: nombra los cancelados, pide relanzarlos y para. |
 | Ninguno ha terminado bien | Lo dice y para. En algunos proyectos los checks no corren en draft. |
+| En GitHub, el proyecto no tiene workflows activos | Lo dice y sigue con la revisión. Un workflow desactivado no cuenta como activo, ni uno dinámico de GitHub que no vive en `.github/workflows/`, como CodeQL o Dependabot. Los checks de otras apps, como los de seguridad, no deciden. |
 | En verde | Sigue con la revisión. |
 
 ## Los tres agentes

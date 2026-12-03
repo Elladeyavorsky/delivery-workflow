@@ -99,6 +99,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    | `/review-pr N` en la pull request de otra persona, con un test roto | El chat nombra el check y explica cómo repararlo, sin revisar el código. La pull request queda en «Changes requested» con un texto que empieza por `## Revisión rechazada: checks en rojo`. Repetirlo no publica nada. |
    | `/review-pr N` en tu pull request, con un test roto | Un comentario con el rechazo y la pull request en draft. Repetirlo no publica otro. |
    | `/review-pr N` mientras corre el workflow, y en una pull request sin checks | Dice el motivo y para. No publica nada. |
+   | `/review-pr N` en un repositorio sin workflows activos, con checks de otras apps en verde | Dice `sin checks que decidan` y sigue con la revisión. |
    | Cancela la ejecución del workflow en el forge y lanza `/review-pr N` | Nombra los checks cancelados, pide relanzarlos y para. No publica nada. |
    | `/review-pr N` con los checks en verde y dos fallos en el código | Se lanzan `pr-reviewer` y `pr-second-reviewer`, cada uno con su modelo, y después `pr-judge`. Un resumen con las columnas «Qué puede pasarte», «Cómo se arregla» e «Importancia», y debajo solo el primer problema, con ejemplo, «hoy / debería», ficheros, `fichero:línea` y arreglo. El segundo aparece después de tu decisión. |
    | Deja un punto sin cambiar | Sugiere la advertencia y no la publica sin tu sí. Publicada, «la PR pide cambios» no la incluye. |
