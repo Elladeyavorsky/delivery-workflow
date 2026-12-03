@@ -281,12 +281,12 @@ cat >"${work}/bin/cursor-agent" <<CA
 cat "${package}/tests/fixtures/configure-models/cursor-agent-models.txt"
 CA
 chmod +x "${work}/bin/cursor-agent"
-check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --set code-tester=composer-2.5
+check "apply funciona con un cursor-agent falso" node "${skills}/configure-models/scripts/configure-models.mjs" apply --basis eee --source https://example.invalid/dpa --set code-tester=composer-2.5
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8)" <<<"$status"
+check "check-status dice configurado" grep -q "^Modelos: configurado (cursor 8/8" <<<"$status"
 cp "${package}/.apm/agents/concept-tester.agent.md" .cursor/agents/concept-tester.md
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8)" <<<"$status"
+check "check-status dice desincronizado" grep -q "^Modelos: desincronizado (cursor 7/8" <<<"$status"
 check "check-status sigue entero tras la línea de modelos" grep -q "^Último commit:" <<<"$status"
 mkdir -p "${work}/solo/check-status/scripts"
 cp "${skills}/check-status/scripts/"*.sh "${work}/solo/check-status/scripts/"
