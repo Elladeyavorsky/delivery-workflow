@@ -9,11 +9,15 @@ import { fileURLToPath } from "node:url";
 
 import {
   CONTEXT_LIMIT,
+  CONTEXT_MARGIN,
   MESSAGES,
   PENDING_TTL_MS,
   decide,
   detectTool,
+  contextLimitFrom,
+  contextThreshold,
   emptyState,
+  firstInputTokens,
   formatOutput,
   isEmptyWait,
   issueOf,
@@ -178,7 +182,7 @@ test("rechaza por encima de 80000 tokens en Claude", () => {
 test("runHook lee el transcript, guarda el estado y calla la copia de Claude dentro de Cursor", () => {
   const dir = project();
   const transcript = join(dir, "t.jsonl");
-  writeFileSync(transcript, `${JSON.stringify({ message: { usage: { input_tokens: 90000 } } })}\n`);
+  writeFileSync(transcript, `${JSON.stringify({ message: { usage: { input_tokens: 10000 } } })}\n${JSON.stringify({ message: { usage: { input_tokens: 90000 } } })}\n`);
   const out = runHook({ hook_event_name: "PreToolUse", session_id: "s9", tool_name: "Bash", tool_use_id: "x", tool_input: { command: "ls" }, transcript_path: transcript }, { tool: "claude", env: {}, root: dir });
   assert.equal(out.decision, "deny");
   assert.ok(existsSync(join(dir, ".cycle-guard", ".gitignore")));
@@ -186,6 +190,130 @@ test("runHook lee el transcript, guarda el estado y calla la copia de Claude den
   const inCursor = runHook({ hook_event_name: "PreToolUse", session_id: "s9", tool_input: { command: "sleep 1" } }, { tool: "claude", env: { CURSOR_VERSION: "3.0" }, root: dir });
   assert.equal(inCursor.decision, "allow");
   assert.equal(inCursor.skipped, "cursor");
+});
+
+const usageLine = (total) => JSON.stringify({ type: "assistant", message: { usage: { input_tokens: total } } });
+const hookCall = (dir, transcript, extra = {}, opts = {}) =>
+  runHook({ hook_event_name: "PreToolUse", session_id: "sb", tool_name: "Bash", tool_use_id: `c${Math.random()}`, tool_input: { command: "ls" }, transcript_path: transcript, ...extra }, { tool: "claude", env: {}, root: dir, ...opts });
+const savedBaseline = (dir, session = "sb") => JSON.parse(readFileSync(join(dir, ".cycle-guard", "sessions", `${session}.json`), "utf8")).contextBaseline;
+
+test("contextThreshold toma el mayor entre el mínimo y el punto de partida + margen", () => {
+  assert.equal(CONTEXT_MARGIN, 50000);
+  assert.equal(contextThreshold(null), CONTEXT_LIMIT);
+  assert.equal(contextThreshold(0), CONTEXT_LIMIT);
+  assert.equal(contextThreshold(13000), 80000);
+  assert.equal(contextThreshold(48646), 98646);
+  assert.equal(contextThreshold(13000, 120000), 120000);
+});
+
+test("con arranque ligero corta a 80000", () => {
+  const state = { ...emptyState(), contextBaseline: 13000 };
+  assert.equal(decide(pre({ tool_use_id: "a" }), state, { now: NOW, contextTokens: 80000 }).decision, "allow");
+  assert.equal(decide(pre({ tool_use_id: "b" }), state, { now: NOW, contextTokens: 80001 }).decision, "deny");
+});
+
+test("con arranque pesado corta en el punto de partida + 50000", () => {
+  const state = { ...emptyState(), contextBaseline: 48646 };
+  assert.equal(decide(pre({ tool_use_id: "a" }), state, { now: NOW, contextTokens: 98646 }).decision, "allow");
+  const r = decide(pre({ tool_use_id: "b" }), state, { now: NOW, contextTokens: 98647 });
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason, /98647/);
+  assert.match(r.reason, /98646/);
+});
+
+test("CYCLE_GUARD_CONTEXT_LIMIT cambia el mínimo", () => {
+  const limit = contextLimitFrom({ CYCLE_GUARD_CONTEXT_LIMIT: "120000" });
+  assert.equal(limit, 120000);
+  const at = (baseline, tokens, id) => decide(pre({ tool_use_id: id }), { ...emptyState(), contextBaseline: baseline }, { now: NOW, contextTokens: tokens, contextLimit: limit }).decision;
+  assert.equal(at(13000, 100000, "a"), "allow");
+  assert.equal(at(13000, 120000, "b"), "allow");
+  assert.equal(at(13000, 120001, "c"), "deny");
+  assert.equal(at(90000, 140000, "d"), "allow");
+  assert.equal(at(90000, 140001, "e"), "deny");
+  for (const value of ["", "abc", "0", "-5", undefined]) assert.equal(contextLimitFrom({ CYCLE_GUARD_CONTEXT_LIMIT: value }), CONTEXT_LIMIT, String(value));
+});
+
+test("el punto de partida guardado manda sobre el transcript", () => {
+  const dir = project();
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, `${usageLine(60000)}\n${usageLine(85000)}\n`);
+  hookCall(dir, transcript, { session_id: "sb" }, {});
+  assert.equal(savedBaseline(dir), 60000);
+  writeFileSync(join(dir, ".cycle-guard", "sessions", "sb.json"), JSON.stringify({ ...emptyState(), contextBaseline: 30000 }));
+  const out = hookCall(dir, transcript);
+  assert.equal(out.decision, "deny");
+  assert.match(out.reason, /80000/);
+  assert.equal(savedBaseline(dir), 30000);
+});
+
+test("sin punto de partida guardado, runHook lo lee del transcript y lo guarda", () => {
+  const dir = project();
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, `${usageLine(48646)}\n${JSON.stringify({ type: "user" })}\n${usageLine(90464)}\n`);
+  assert.equal(hookCall(dir, transcript).decision, "allow");
+  assert.equal(savedBaseline(dir), 48646);
+
+  const single = project();
+  const one = join(single, "t.jsonl");
+  writeFileSync(one, `${usageLine(95000)}\n`);
+  assert.equal(hookCall(single, one).decision, "allow");
+  assert.equal(savedBaseline(single), 95000);
+
+  const old = project();
+  mkdirSync(join(old, ".cycle-guard", "sessions"), { recursive: true });
+  const { contextBaseline, ...legacy } = emptyState();
+  writeFileSync(join(old, ".cycle-guard", "sessions", "sb.json"), JSON.stringify(legacy));
+  writeFileSync(join(old, "t.jsonl"), `${usageLine(48646)}\n${usageLine(90464)}\n`);
+  assert.equal(hookCall(old, join(old, "t.jsonl")).decision, "allow");
+  assert.equal(savedBaseline(old), 48646);
+
+  const none = project();
+  assert.equal(hookCall(none, join(none, "no-existe.jsonl")).decision, "allow");
+  assert.equal(savedBaseline(none), null);
+});
+
+test("el punto de partida se guarda aunque otra regla rechace la llamada", () => {
+  const dir = project();
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, `${usageLine(40000)}\n${usageLine(60000)}\n`);
+  const sub = runHook({ hook_event_name: "SubagentStart", session_id: "sb", agent_id: "a1" }, { tool: "claude", env: {}, root: dir });
+  assert.equal(sub.decision, "allow");
+  assert.equal(hookCall(dir, transcript).decision, "deny");
+  assert.equal(savedBaseline(dir), 40000);
+});
+
+test("solo el orquestador de Claude lee y guarda el punto de partida", () => {
+  const dir = project();
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, `${usageLine(40000)}\n${usageLine(60000)}\n`);
+  hookCall(dir, transcript, { session_id: "sub", agent_id: "a1" });
+  assert.notEqual(savedBaseline(dir, "sub"), 40000);
+  const cursor = runHook({ hook_event_name: "beforeShellExecution", conversation_id: "c", command: "ls", transcript_path: transcript }, { tool: "cursor", env: {}, root: dir });
+  assert.ok(cursor);
+  const codex = runHook({ hook_event_name: "PreToolUse", session_id: "cx", tool_name: "Bash", tool_input: { command: "ls" }, transcript_path: transcript }, { tool: "codex", env: {}, root: dir });
+  assert.ok(codex);
+  for (const session of ["c", "cx"]) {
+    const file = join(dir, ".cycle-guard", "sessions", `${session}.json`);
+    if (existsSync(file)) assert.equal(JSON.parse(readFileSync(file, "utf8")).contextBaseline ?? null, null, session);
+  }
+});
+
+test("firstInputTokens salta líneas rotas, une líneas partidas y devuelve null sin usage", () => {
+  const dir = project();
+  const file = join(dir, "t.jsonl");
+  writeFileSync(file, `no es json "usage"\n${usageLine(0)}\n${JSON.stringify({ type: "user" })}\n${usageLine(1234)}\n${usageLine(9999)}\n`);
+  assert.equal(firstInputTokens(file), 1234);
+
+  const filler = JSON.stringify({ type: "user", text: "x".repeat(64 * 1024 - 20) });
+  writeFileSync(file, `${filler}\n${usageLine(4321)}\n${usageLine(9999)}`);
+  assert.equal(firstInputTokens(file), 4321);
+
+  writeFileSync(file, `${filler}\n${usageLine(777)}`);
+  assert.equal(firstInputTokens(file), 777);
+
+  writeFileSync(file, `${JSON.stringify({ type: "user" })}\n`);
+  assert.equal(firstInputTokens(file), null);
+  assert.equal(firstInputTokens(join(dir, "no-existe.jsonl")), null);
 });
 
 test("Cursor y Codex: solo cuenta como orquestador la conversación o el transcript principal", () => {
@@ -353,15 +481,27 @@ await send({ type: "session.created", data: { sessionID: "child", parentID: "roo
 const out = [await ask("root", "git status"), await ask("root", "ls"), await ask("child", "sleep 3")];
 await send({ type: "session.execution.succeeded", data: { sessionID: "child" } });
 out.push(await ask("root", "git status"));
-await send({ type: "session.step.ended", data: { sessionID: "root", tokens: { input: 1000, cache: { read: 90000 } } } });
-console.log(JSON.stringify({ out, calls }));
+const step = (sessionID, input) => send({ type: "session.step.ended", data: { sessionID, tokens: { input, cache: { read: 0 } } } });
+await send({ type: "session.created", data: { sessionID: "light" } });
+await step("root", 0);
+await step("root", 48646);
+await step("root", 90464);
+const afterHeavy = calls.length;
+await step("root", 98646);
+await step("root", 98647);
+await step("light", 13000);
+await step("light", 80000);
+await step("light", 81000);
+await step("child", 200000);
+console.log(JSON.stringify({ out, calls, afterHeavy }));
 dispose();
 push(null);
 `,
   );
   const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", harness], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const { out, calls } = JSON.parse(r.stdout.trim().split("\n").pop());
+  const { out, calls, afterHeavy } = JSON.parse(r.stdout.trim().split("\n").pop());
   assert.deepEqual(out, ["deny", "deny", "allow", "allow"]);
-  assert.deepEqual(calls, [["interrupt", "root"], ["compact", "root"]]);
+  assert.equal(afterHeavy, 1, "90464 con arranque de 48646 no compacta");
+  assert.deepEqual(calls, [["interrupt", "root"], ["compact", "root"], ["compact", "light"]]);
 });
