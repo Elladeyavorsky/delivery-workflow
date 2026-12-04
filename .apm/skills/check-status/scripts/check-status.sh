@@ -262,13 +262,13 @@ elif [[ "$forge" == github ]]; then
     else
       echo "GitHub CLI: $(github_user_failure "$user_error")"
     fi
-    # gh version < 2.82.1: aviso no bloqueante. `gh` sigue siendo obligatorio; no se obliga a actualizar.
-    # `gh version` no legible no avisa por versión. Salida sin cambios si no hay aviso. No aplica a GitLab.
+    # gh version < 2.82.1: aviso no bloqueante. Actualizar gh; no hay fallback REST.
+    # `gh version` no legible no avisa por versión. No aplica a GitLab.
     if gh_version_raw=$(gh version 2>/dev/null) &&
       [[ "$gh_version_raw" =~ gh\ version\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
       gh_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
       if ! opencode_at_least "$gh_version" 2.82.1; then
-        echo "gh ${gh_version}: hay una versión nueva de GitHub CLI, 2.82.1. Aviso no bloqueante: no es obligatorio actualizar gh; el paquete funciona con gh antiguo vía fallback REST (projectCards/Projects classic)."
+        echo "gh ${gh_version}: GitHub CLI está desactualizado. Actualiza gh a 2.82.1 o superior: gh pr edit falla en versiones antiguas. Aviso no bloqueante."
       fi
     fi
   fi

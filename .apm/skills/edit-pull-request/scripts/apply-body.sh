@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Aplica el cuerpo nuevo de una pull request en GitHub con fallback REST y verificación read-back.
+# Aplica el cuerpo nuevo de una pull request en GitHub y verifica read-back.
 # Uso: apply-body.sh PR_NUMBER BODY_FILE
 #   PR_NUMBER  número de la pull request ([1-9][0-9]*).
 #   BODY_FILE  fichero legible con el cuerpo nuevo completo. Se lee, no se ejecuta.
@@ -7,9 +7,7 @@
 # Validación de entrada sin llamar a gh antes. Luego lee el cuerpo remoto y la línea propia
 # `Closes #N` que hubiera (`^Closes #[1-9][0-9]*$` fuera de código/comentarios).
 #
-# Intento 1: `gh pr edit N --body-file F` (gh.sh, GITHUB_TOKEN del .env, no la sesión de gh).
-# Fallback REST si el intento 1 sale distinto de 0 y stderr contiene `projectCards` o `Projects (classic)`:
-#   `gh api -X PATCH repos/{owner}/{repo}/pulls/N -f body=<contenido de BODY_FILE>`
+# Guarda con `gh pr edit N --body-file F`. Si falla, propaga el error. Sin fallback REST.
 #
 # Read-back remoto con `gh pr view N --json body --jq .body` (no por `gh pr edit`).
 # No exige `Closes #N` para dar por aplicado; permite `Closes #` sin número.
@@ -62,10 +60,6 @@ stderr1="${tmpdir}/stderr-1"
 stderr2="${tmpdir}/stderr-2"
 original_remote_body="${tmpdir}/original-remote-body"
 remote_body="${tmpdir}/remote-body"
-
-classic_projects_failure() {
-  grep -Eq 'projectCards|Projects \(classic\)' "$1"
-}
 
 normalize_body() {
   local file=$1
@@ -218,7 +212,7 @@ if has_own_closes_line "$original_remote_body"; then
 fi
 
 # =========================================================================
-# 2. Intento 1 + fallback REST.
+# 2. gh pr edit. Sin fallback REST.
 # =========================================================================
 
 set +e
@@ -227,23 +221,8 @@ status=$?
 set -e
 
 if [[ $status -ne 0 ]]; then
-  if classic_projects_failure "$stderr1"; then
-    body_content=$(cat -- "$body_file"; printf '.')
-    body_content=${body_content%.}
-    set +e
-    gh api -X PATCH "repos/{owner}/{repo}/pulls/${pr_number}" -f body="$body_content" 2>"$stderr2"
-    status2=$?
-    set -e
-    if [[ $status2 -ne 0 ]]; then
-      echo "gh pr edit falló con Projects (classic)/projectCards y el fallback REST también falló." >&2
-      cat "$stderr1" >&2
-      cat "$stderr2" >&2
-      exit "$status2"
-    fi
-  else
-    cat "$stderr1" >&2
-    exit "$status"
-  fi
+  cat "$stderr1" >&2
+  exit "$status"
 fi
 
 # =========================================================================
