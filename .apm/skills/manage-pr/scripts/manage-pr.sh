@@ -74,6 +74,104 @@ else
   base=$(detect_base)
 fi
 
+# Quita comentarios HTML y código; deja el texto visible del cuerpo.
+
+pr_body_in_fence=0
+pr_body_in_comment=0
+pr_body_fence_char=''
+pr_body_visible=''
+
+pr_body_strip_html_comments() {
+  local s=$1
+  pr_body_visible=''
+  while true; do
+    if [[ $pr_body_in_comment -eq 1 ]]; then
+      if [[ "$s" == *'-->'* ]]; then
+        s=${s#*'-->'}
+        pr_body_in_comment=0
+      else
+        return 0
+      fi
+    elif [[ "$s" == *'<!--'* ]]; then
+      pr_body_visible+=${s%%'<!--'*}
+      s=${s#*'<!--'}
+      pr_body_in_comment=1
+    else
+      pr_body_visible+=$s
+      return 0
+    fi
+  done
+}
+
+pr_body_strip_inline_code() {
+  local s=$1 out='' rest=''
+  while [[ -n "$s" ]]; do
+    if [[ "$s" == *'`'* ]]; then
+      out+=${s%%'`'*}
+      rest=${s#*'`'}
+      if [[ "$rest" == *'`'* ]]; then
+        s=${rest#*'`'}
+      else
+        out+='`'$rest
+        s=''
+      fi
+    else
+      out+=$s
+      s=''
+    fi
+  done
+  printf '%s' "$out"
+}
+
+pr_body_ltrim() { local s=$1; printf '%s' "${s#"${s%%[![:space:]]*}"}"; }
+pr_body_rtrim() { local s=$1; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
+
+# github_issue_numbers_only_in_closes FILE
+# Falla si hay un `#N` visible fuera de una línea propia `Closes #N`.
+github_issue_numbers_only_in_closes() {
+  local file=$1
+  local section=''
+  local lineno=0 line trimmed vtrim scanned
+  pr_body_in_fence=0
+  pr_body_in_comment=0
+  pr_body_fence_char=''
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line=${line%$'\r'}
+    trimmed=$(pr_body_rtrim "$(pr_body_ltrim "$line")")
+    if [[ $pr_body_in_fence -eq 1 ]]; then
+      if [[ "${trimmed:0:3}" == "$pr_body_fence_char$pr_body_fence_char$pr_body_fence_char" ]]; then
+        pr_body_in_fence=0
+      fi
+      continue
+    fi
+    pr_body_strip_html_comments "$line"
+    vtrim=$(pr_body_rtrim "$(pr_body_ltrim "$pr_body_visible")")
+    if [[ "${vtrim:0:3}" == '```' || "${vtrim:0:3}" == '~~~' ]]; then
+      pr_body_fence_char=${vtrim:0:1}
+      pr_body_in_fence=1
+      continue
+    fi
+    if [[ "$vtrim" == '## Cómo probarlo' ]]; then
+      section=como_probarlo
+    elif [[ "$vtrim" =~ ^#{1,6}[[:space:]] ]]; then
+      section=''
+    fi
+    scanned=$(pr_body_rtrim "$(pr_body_ltrim "$(pr_body_strip_inline_code "$pr_body_visible")")")
+    if [[ "$section" == como_probarlo ]]; then
+      continue
+    fi
+    if [[ "$scanned" =~ ^Closes\ #[1-9][0-9]*$ ]]; then
+      continue
+    fi
+    if [[ "$scanned" =~ \#[0-9]+ ]]; then
+      echo "${file}:${lineno}: un #N solo puede ir en una línea Closes #/Closes #N; el cuerpo no nombra la issue de otra forma." >&2
+      return 1
+    fi
+  done <"$file"
+  return 0
+}
+
 # Sin Node: dice si el repositorio es de GitLab, por GIT_WORKFLOW_FORGE (entorno o .env) o por origin.
 looks_like_gitlab() {
   local declared=${GIT_WORKFLOW_FORGE:-} top common file line
@@ -124,12 +222,12 @@ fi
 # El título y el cuerpo se comprueban después de buscar la PR: una PR abierta antes de estas reglas se sigue encontrando.
 bash "${here}/check-title.sh" "$title" >/dev/null || exit 1
 
-if grep -Eq '#[0-9]' "$body"; then
-  echo "El cuerpo no nombra la issue: deja «Closes #» sin número, lo completa link-pr-to-issue." >&2
-  exit 1
-fi
-
 if [[ "$forge" == gitlab ]]; then
+  # GitLab: rechaza un `#N` en cualquier parte del cuerpo.
+  if grep -Eq '#[0-9]' "$body"; then
+    echo "El cuerpo no nombra la issue: deja «Closes #» sin número, lo completa link-pr-to-issue." >&2
+    exit 1
+  fi
   ready_args=()
   if [[ "$draft" == no ]]; then
     ready_args=(--simple-mode)
@@ -137,6 +235,11 @@ if [[ "$forge" == gitlab ]]; then
   node "${here}/gitlab.mjs" mr create "$branch" "$title" "$body" "$type" "$base" "${ready_args[@]+"${ready_args[@]}"}"
   echo "Base: ${base}"
   exit 0
+fi
+
+# GitHub: un `#N` visible solo en `Closes #N`. Cómo probarlo, comentarios y código quedan fuera.
+if ! github_issue_numbers_only_in_closes "$body"; then
+  exit 1
 fi
 
 label_args=()

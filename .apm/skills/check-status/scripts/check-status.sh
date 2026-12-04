@@ -220,6 +220,23 @@ elif looks_like_gitlab; then
   forge=gitlab
 fi
 
+# Compara X.Y.Z numéricamente (0 si got >= need).
+opencode_at_least() {
+  local got=$1 need=$2 i
+  local -a g n
+  IFS=. read -r -a g <<<"$got"
+  IFS=. read -r -a n <<<"$need"
+  for i in 0 1 2; do
+    if (( 10#${g[i]:-0} > 10#${n[i]:-0} )); then
+      return 0
+    fi
+    if (( 10#${g[i]:-0} < 10#${n[i]:-0} )); then
+      return 1
+    fi
+  done
+  return 0
+}
+
 if [[ "$forge" == gitlab ]]; then
   if command -v node >/dev/null 2>&1; then
     node "$gitlab" status 2>&1 || true
@@ -237,12 +254,22 @@ elif [[ "$forge" == github ]]; then
 
   if ! command -v gh >/dev/null 2>&1; then
     echo "GitHub CLI: no instalado. Hace falta para la issue, la pull request, las etiquetas y la spec."
-  elif [[ "$token" == no ]]; then
-    echo "GitHub CLI: instalado, sin token"
-  elif login=$(gh api user --jq .login 2>"$user_error") && [[ -n "$login" ]]; then
-    echo "GitHub CLI: cuenta ${login}"
   else
-    echo "GitHub CLI: $(github_user_failure "$user_error")"
+    if [[ "$token" == no ]]; then
+      echo "GitHub CLI: instalado, sin token"
+    elif login=$(gh api user --jq .login 2>"$user_error") && [[ -n "$login" ]]; then
+      echo "GitHub CLI: cuenta ${login}"
+    else
+      echo "GitHub CLI: $(github_user_failure "$user_error")"
+    fi
+    # Si gh es anterior a 2.82.1, avisa y sigue: gh pr edit falla en esas versiones.
+    if gh_version_raw=$(gh version 2>/dev/null) &&
+      [[ "$gh_version_raw" =~ gh\ version\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+      gh_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+      if ! opencode_at_least "$gh_version" 2.82.1; then
+        echo "gh ${gh_version}: GitHub CLI está desactualizado. Actualiza gh a 2.82.1 o superior: gh pr edit falla en versiones antiguas. Aviso no bloqueante."
+      fi
+    fi
   fi
 fi
 
@@ -256,23 +283,6 @@ else
     echo "Node: ${node_version}. Hace falta Node 24 o superior."
   fi
 fi
-
-# OpenCode: solo si está en el PATH. Nunca para el script.
-opencode_at_least() {
-  local got=$1 need=$2 i
-  local -a g n
-  IFS=. read -r -a g <<<"$got"
-  IFS=. read -r -a n <<<"$need"
-  for i in 0 1 2; do
-    if (( 10#${g[i]:-0} > 10#${n[i]:-0} )); then
-      return 0
-    fi
-    if (( 10#${g[i]:-0} < 10#${n[i]:-0} )); then
-      return 1
-    fi
-  done
-  return 0
-}
 
 if command -v opencode >/dev/null 2>&1; then
   if opencode_raw=$(opencode --version 2>/dev/null) &&

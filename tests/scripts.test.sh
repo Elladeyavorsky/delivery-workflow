@@ -177,19 +177,33 @@ FAKE_GH_LABEL_DENIED=1 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-ad
 check "sin permiso de etiquetas, la PR sale sin etiqueta" bash -c "grep -q 'pr create' '$FAKE_GH_LOG' && ! grep -q -- '--label' <(grep 'pr create' '$FAKE_GH_LOG')"
 : >"$FAKE_GH_LOG"
 check "manage-pr no abre la PR con el tipo en el título" bash -c "
-  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
+  out=\$("${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'docs: add notes' '${work}/body.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no lleva el tipo'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
 : >"$FAKE_GH_LOG"
 existing=$(FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "docs: añadir notas" "${work}/body.md" knowledge 2>&1)
 check "con la PR ya abierta, manage-pr devuelve su URL sin mirar el título" grep -q "ya existía: https://github.com/owner/repo/pull/3" <<<"$existing"
 printf 'Closes #\n\nComo pide la issue #12.\n' >"${work}/body-con-numero.md"
-check "con la PR ya abierta, manage-pr tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 '${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
+check "con la PR ya abierta, manage-pr tampoco mira el cuerpo" bash -c "FAKE_GH_PR_URL=https://github.com/owner/repo/pull/3 "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge | grep -q 'ya existía'"
 check "con la PR ya abierta, no se crea otra" bash -c "! grep -q 'pr create' '$FAKE_GH_LOG'"
 
 : >"$FAKE_GH_LOG"
 check "manage-pr rechaza un cuerpo que nombra la issue" bash -c "
-  out=\$('${skills}/manage-pr/scripts/manage-pr.sh' 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
+  out=\$("${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no nombra la issue'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
+# En GitHub, `#N` fuera de `Closes #`/`Closes #N` se rechaza; el error nombra fichero y línea; no se llama a `gh pr create`.
+printf '## Por qué\n\nCambio.\n\n## Cómo probarlo\n\nok\n' >"${work}/body-limpio.md"
+printf '## Issue\n\nCloses #\n\nEl detalle está en la issue #12.\n' >"${work}/body-issue-num.md"
+: >"$FAKE_GH_LOG"
+check "manage-pr rechaza #N fuera de Closes #/Closes #N" bash -c "
+  out=\$("${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'Add notes' '${work}/body-issue-num.md' knowledge 2>&1)
+  [[ \$? -ne 0 ]] && [[ \$out == *'${work}/body-issue-num.md'* ]] && [[ \$out == *':5'* || \$out == *'línea 5'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
+# `Closes #` sin número permitido.
+printf '## Por qué\n\nCambio.\n\nCloses #\n' >"${work}/body-closes-vacio.md"
+check "manage-pr acepta Closes # sin número" "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body-closes-vacio.md" knowledge
+# `Closes #N` aceptado y conserva número.
+printf '## Por qué\n\nCambio.\n\nCloses #77\n' >"${work}/body-closes-num.md"
+check "manage-pr acepta Closes #N" "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body-closes-num.md" knowledge
+check "manage-pr Closes #N conserva número" grep -qF "Closes #77" "${work}/body-closes-num.md"
 GIT_WORKFLOW_BASE=main "${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes "Add notes" "${work}/body.md" feat >/dev/null 2>&1
 check "GIT_WORKFLOW_BASE cambia la base" grep -q -- "pr create --base main" "$FAKE_GH_LOG"
 
@@ -251,11 +265,18 @@ exec $(command -v mktemp) "\$@"
 MKTEMP
 chmod +x "${work}/mktemp-shim/mktemp"
 : >"${work}/mktemp.log"
-PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/check-status/scripts/check-status.sh" >/dev/null 2>&1
+mkdir -p "${work}/fake-opencode-mktemp"
+cat >"${work}/fake-opencode-mktemp/opencode" <<'OC'
+#!/usr/bin/env bash
+[[ "$1" == --version ]] && echo "2.4.3" && exit 0
+exit 1
+OC
+chmod +x "${work}/fake-opencode-mktemp/opencode"
+PATH="${work}/fake-opencode-mktemp:${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/check-status/scripts/check-status.sh" >/dev/null 2>&1
 git switch -q -c 8-feat-temp-files 2>/dev/null
-PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/manage-empty-commit/scripts/manage-empty-commit.sh" 8 >/dev/null 2>&1
+PATH="${work}/fake-opencode-mktemp:${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" "${skills}/manage-empty-commit/scripts/manage-empty-commit.sh" 8 >/dev/null 2>&1
 echo temporal >temporal.txt
-PATH="${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" bash "${skills}/commit-changes/scripts/commit-changes.sh" 'test: add a temporal file' temporal.txt >/dev/null 2>&1
+PATH="${work}/fake-opencode-mktemp:${work}/mktemp-shim:${PATH}" TMPDIR="${work}/tmpdir" bash "${skills}/commit-changes/scripts/commit-changes.sh" 'test: add a temporal file' temporal.txt >/dev/null 2>&1
 for script in check-status manage-empty-commit commit-changes; do
   check "${script} usa mktemp con plantilla bajo TMPDIR" grep -qx "${work}/tmpdir/${script}.XXXXXX" "${work}/mktemp.log"
 done
@@ -799,6 +820,224 @@ check "la plantilla pone solo por capa como default de un dominio" grep -qF "sol
 check "interview-with-repo pregunta dominio o subdominios al crear ARCHITECTURE.md" bash -c 'grep -qF "un solo dominio o varios subdominios con poco en común" "$1" && grep -qF "docs/ARCHITECTURE.md" "$1"' _ "${package}/.apm/skills/interview-with-repo/SKILL.md"
 check "R-AGT-03 imita forma no incumplimientos" bash -c 'grep -qE "^\- \*\*R-AGT-03 \(DEF\)\*\*.*Imita la forma, no los incumplimientos de reglas que tengan\." "$1" && test "$(grep -cE "^\- \*\*R-AGT-03 " "$1")" -eq 1' _ "${lag}/assets/layered-architecture-guide.md"
 check "grep intensidad sin hueco ni Por decidir" bash -c 'hits=$(git -C "$1" grep -n -i "intensidad" -- .apm) && test -n "$hits" && ! git -C "$1" grep -n -i -E "Intensidad:[[:space:]]*Por decidir|\(intensidad,[[:space:]]*framework|Hueco:[[:space:]]*intensidad" -- .apm' _ "$package"
+
+# =========================================================================
+# Cuerpo de la PR en GitHub: un `#N` visible solo en `Closes #` / `Closes #N`.
+# check-status avisa si la GitHub CLI es anterior a 2.82.1. Sin red: `gh` de prueba.
+# =========================================================================
+
+MANAGE_PR="${skills}/manage-pr/scripts/manage-pr.sh"
+CHECK_STATUS="${skills}/check-status/scripts/check-status.sh"
+
+cd "${work}/repo"
+
+mkdir -p "${work}/ghfake" "${work}/emptybin"
+cat >"${work}/ghfake/gh" <<'GH'
+#!/usr/bin/env bash
+set -u
+log="${FAKE_GH_CALLS_LOG:-/dev/null}"
+{
+  printf 'CALL'
+  for a in "$@"; do printf ' %s' "$a"; done
+  printf '\n'
+} >>"$log" 2>/dev/null || true
+
+args=("$@")
+cmd="${args[0]:-}"
+sub="${args[1]:-}"
+
+case "${cmd}${sub:+ $sub}" in
+  "pr create") exit 0 ;;
+  "pr list") exit 0 ;;
+  "pr view")
+    if [[ "${FAKE_GH_PR_VIEW_MODE:-ok}" == "fail" ]]; then echo "cannot read remote" >&2; exit 1; fi
+    printf '{"number":9,"reviewDecision":"","title":"%s","body":"","isCrossRepository":false}\n' "${FAKE_GH_REMOTE_TITLE:-}"
+    exit 0
+    ;;
+  "api user") echo ada; exit 0 ;;
+  "repo view") echo '{"owner":{"login":"owner"},"name":"repo"}'; exit 0 ;;
+  "version")
+    if [[ "${FAKE_GH_VERSION_MODE:-ok}" == "fail" ]]; then echo "no version" >&2; exit 1; fi
+    printf '%s\n' "${FAKE_GH_VERSION_OUTPUT:-gh version 2.82.1}"
+    exit 0
+    ;;
+  "label list") echo ''; exit 0 ;;
+  "label create") exit 0 ;;
+esac
+exit 0
+GH
+chmod +x "${work}/ghfake/gh"
+
+GHFAKE_BIN="${work}/ghfake"
+GH_CALLS="${work}/gh-calls.log"
+export FAKE_GH_CALLS_LOG="$GH_CALLS"
+
+reset_ghfake_state() {
+  : >"$GH_CALLS"
+}
+
+for tool in bash cat dirname basename env git grep sed awk mktemp rm cmp printf tail head sort tr mkdir ln chmod uname node; do
+  ln -sf "$(command -v "$tool")" "${work}/emptybin/${tool}" 2>/dev/null || true
+done
+
+LP="${skills}/link-pr-to-issue/SKILL.md"
+check "link-pr-to-issue usa gh pr edit M --body-file FICHERO" grep -qF 'pr edit M --body-file FICHERO' "$LP"
+check "link-pr-to-issue lee gh.sh pr view M --json body --jq .body" grep -qF 'pr view M --json body --jq .body' "$LP"
+check "link-pr-to-issue con FORGE_TOKEN del .env (gh.sh)" grep -qF 'FORGE_TOKEN' "$LP"
+check "link-pr-to-issue conserva el resto en español" grep -qiF 'español' "$LP"
+check "link-pr-to-issue si Closes #N ya está no lo dupliques" grep -qiF 'no lo dupliques' "$LP"
+check "link-pr-to-issue Related to #N -> Closes #N" grep -qF 'Related to #N' "$LP"
+check "link-pr-to-issue número solo en esa línea Closes" grep -qiF 'El número de la issue solo va en esa línea' "$LP"
+check "addCloseIssueReferences conservado" grep -qF 'addCloseIssueReferences' "$LP"
+check "addCloseIssueReferences api graphql" grep -qF 'api graphql' "$LP"
+check "addCloseIssueReferences issueId" grep -qF 'issueId' "$LP"
+check "addCloseIssueReferences pullRequestIds" grep -qF 'pullRequestIds' "$LP"
+check "addCloseIssueReferences OWNER" grep -qF 'OWNER' "$LP"
+check "addCloseIssueReferences REPO" grep -qF 'REPO' "$LP"
+check "addCloseIssueReferences repo view --json owner,name" grep -qF 'repo view --json owner,name' "$LP"
+check "la issue no se cierra a mano" grep -qiF 'no la cierra a mano' "$LP"
+check "GitLab link-pr-to-issue usa gitlab.mjs mr edit --body-file" bash -c "grep -qF 'gitlab.mjs mr edit M --body-file FICHERO' '$LP'"
+check "GitLab link-pr-to-issue no usa addCloseIssueReferences" bash -c "! awk '/#### En GitLab/,/#### Especificación/' '$LP' | grep -qF 'addCloseIssueReferences'"
+
+ER="${skills}/edit-pull-request/SKILL.md"
+check "edit-pull-request título con gh pr edit --title" grep -qF 'pr edit N --title' "$ER"
+check "edit-pull-request cuerpo con gh pr edit --body-file" grep -qF 'pr edit N --body-file' "$ER"
+check "edit-pull-request lee gh pr view N --json body --jq .body" grep -qF 'pr view N --json body --jq .body' "$ER"
+check "edit-pull-request Closes #N conservado/repuesto" \
+  bash -c "grep -qiF 'repón' '$ER' && grep -qiF 'orquestador' '$ER'"
+check "GitLab edit-pull-request usa gitlab.mjs mr edit" \
+  bash -c "grep -qF 'gitlab.mjs mr edit N --title' '$ER' && grep -qF 'gitlab.mjs mr edit N --body-file' '$ER'"
+
+# manage-pr (GitHub): un `#N` visible solo en `Closes #` / `Closes #N`.
+hpr="${work}/repo"
+mpbranch=5-knowledge-add-notes
+mptype=knowledge
+run_manage_pr() {
+  local body=$1 log=$2; shift 2
+  : >"$log"
+  ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="$log" \
+      "$MANAGE_PR" "$mpbranch" "Add notes" "$body" "$mptype" "$@" )
+}
+
+mkdir -p "${work}/pr-body-closes"
+# cuerpo aceptado: Closes #; Closes #N; #N en ## Cómo probarlo; comentarios (HTML y dentro de código); bloques de código cercados/código en línea.
+printf '## Por qué\n\nCambio.\n\n## Cómo probarlo\n\nReproduce con #42 y revisa.\n' >"${work}/pr-body-closes/como-probarlo.md"
+printf '## Por qué\n\nCambio.\n\n<!-- referencia interna #7 -->\n\n<!--\nmulti\n#9\n-->\n\nCloses #\n' >"${work}/pr-body-closes/comentario.md"
+printf '## Por qué\n\nCambio.\n\n```\n#123\nCloses #8\n```\n\nTexto con `#99` inline.\n\n<!-- dentro de comentario #5 -->\n\nCloses #\n' >"${work}/pr-body-closes/codigo.md"
+printf '## Por qué\n\nCambio.\n\nCloses #\n' >"${work}/pr-body-closes/closes-vacio.md"
+printf '## Por qué\n\nCambio.\n\nCloses #31\n' >"${work}/pr-body-closes/closes-num.md"
+
+for f in como-probarlo comentario codigo closes-vacio closes-num; do
+  check "manage-pr acepta cuerpo ${f}" run_manage_pr "${work}/pr-body-closes/${f}.md" "${work}/pr-body-closes/${f}.log"
+done
+# `#N` en `## Cómo probarlo`, comentarios y código aceptado.
+check "manage-pr #N en ## Cómo probarlo aceptado" run_manage_pr "${work}/pr-body-closes/como-probarlo.md" "${work}/pr-body-closes/y1.log"
+check "manage-pr #N en comentarios aceptado" run_manage_pr "${work}/pr-body-closes/comentario.md" "${work}/pr-body-closes/y2.log"
+check "manage-pr #N en código aceptado" run_manage_pr "${work}/pr-body-closes/codigo.md" "${work}/pr-body-closes/y3.log"
+check "manage-pr Closes # sin número se mantiene" run_manage_pr "${work}/pr-body-closes/closes-vacio.md" "${work}/pr-body-closes/y4.log"
+check "manage-pr Closes #N se acepta y conserva" run_manage_pr "${work}/pr-body-closes/closes-num.md" "${work}/pr-body-closes/y5.log"
+check "manage-pr Closes #N conserva el número" grep -qF 'Closes #31' "${work}/pr-body-closes/closes-num.md"
+
+mkcase() { printf '%s' "$2" >"${work}/pr-body-closes/$1.md"; }
+mkcase rej-issue $'## Issue\n\nCloses #\n\nEl detalle está en la issue #12.\n'
+mkcase rej-issue2 $'## Issue\n\nRelated to #12\n'
+mkcase rej-porque $'## Por qué\n\nArregla #12.\n\n## Cómo probarlo\n\nok\n'
+mkcase rej-cambiado $'## Qué ha cambiado\n\nToca #12.\n\n## Cómo probarlo\n\nok\n'
+mkcase rej-seccion $'## Otra\n\nMira #12\n'
+mkcase rej-closes-extra $'Closes #12 más texto\n'
+mkcase rej-num $'Nombra la #12 en prosa\n'
+mkcase rej-fuera $'<!-- #5 -->\n```\n#6\n```\n\nTexto #7\n'
+
+for c in rej-issue rej-issue2 rej-porque rej-cambiado rej-seccion rej-closes-extra rej-num rej-fuera; do
+  log="${work}/pr-body-closes/${c}.log"
+  : >"$log"
+  out=$( ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="$log" \
+      "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/pr-body-closes/${c}.md" "$mptype" ) 2>&1 )
+  st=$?
+  check "manage-pr rechaza ${c}" test "$st" -ne 0
+  check "manage-pr ${c} no llama gh pr create" bash -c "! grep -q 'pr create' '$log'"
+  check "manage-pr ${c} error nombra fichero" bash -c '[[ $1 == *".md"* ]]' _ "$out"
+done
+
+# error nombra fichero + línea (base 1).
+printf '## Por qué\n\nCambio.\n\nMira #12\n' >"${work}/pr-body-closes/linea.md"
+out=$( ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="${work}/pr-body-closes/linea.log" \
+    "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/pr-body-closes/linea.md" "$mptype" ) 2>&1 )
+check "manage-pr error nombra fichero" bash -c '[[ $1 == *linea.md* ]]' _ "$out"
+check "manage-pr error nombra línea base 1" bash -c '[[ $1 == *linea.md:5* ]]' _ "$out"
+check "manage-pr error dice #N solo va en Closes #/Closes #N" bash -c '[[ $1 == *Closes* ]]' _ "$out"
+
+# `Closes #N` no se confunde con `Closes #`.
+printf 'Closes #5\n' >"${work}/pr-body-closes/no-confundir.md"
+check "Closes #N no se confunde con Closes #" run_manage_pr "${work}/pr-body-closes/no-confundir.md" "${work}/pr-body-closes/y6.log"
+
+# GitLab sigue rechazando cualquier `#N` en el cuerpo.
+check "GitLab manage-pr grep -Eq #[0-9] intacto" bash -c "grep -qF \"grep -Eq '#[0-9]'\" '$MANAGE_PR'"
+
+# check-status: aviso si `gh` es anterior a 2.82.1; no cambia el código de salida.
+reset_ghfake_state
+csrepo="${work}/cs-repo"
+mkdir -p "$csrepo"
+( cd "$csrepo" && git init -q && git config user.email t@e.com && git config user.name T \
+    && echo .env >.gitignore && echo 'GITHUB_TOKEN=token-del-env' >.env && git add .gitignore && git commit -q -m init ) 2>/dev/null
+
+run_cs() { local bin=$1; shift; ( cd "$csrepo" && env PATH="${bin}:${PATH}" FAKE_GH_PR_VIEW_MODE=ok "$@" "$CHECK_STATUS" 2>&1 ); }
+
+# gh version legible <2.82.1 -> aviso no bloqueante; versión instalada + 2.82.1.
+status_old=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 2.68.0" ) || true
+check "check-status gh version <2.82.1 aviso no bloqueante" bash -c '[[ $1 == *2.68.0* && $1 == *2.82.1* && $1 == *"desactualizado"* ]]' _ "$status_old"
+check "check-status gh version <2.82.1 pide actualizar" bash -c '[[ $1 == *"Actualiza gh"* ]]' _ "$status_old"
+check "check-status gh version <2.82.1 no bloqueante" bash -c '[[ $1 == *"no bloqueante"* ]]' _ "$status_old"
+
+status_new=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 2.82.1" ) || true
+status_unread=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_MODE=fail ) || true
+status_ge=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 2.83.0" ) || true
+status_maj=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 3.0.0" ) || true
+status_junk=$( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="no hay versión" ) || true
+
+# 2.82.1 sin aviso; >=2.82.1 sin aviso.
+check "check-status gh version 2.82.1 sin aviso" bash -c '! [[ $1 == *"no bloqueante"* ]]' _ "$status_new"
+check "check-status gh version >=2.82.1 sin aviso (2.83.0)" bash -c '! [[ $1 == *"no bloqueante"* ]]' _ "$status_ge"
+check "check-status gh version >=2.82.1 sin aviso (3.0.0)" bash -c '! [[ $1 == *"no bloqueante"* ]]' _ "$status_maj"
+# no legible sin aviso.
+check "check-status gh version no legible sin aviso (falla)" bash -c '! [[ $1 == *"no bloqueante"* ]]' _ "$status_unread"
+check "check-status gh version no legible sin aviso (formato)" bash -c '! [[ $1 == *"no bloqueante"* ]]' _ "$status_junk"
+# código de salida sin cambios.
+( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 2.68.0" >/dev/null 2>&1 ); old_exit=$?
+( run_cs "${work}/ghfake" env FAKE_GH_VERSION_OUTPUT="gh version 2.82.1" >/dev/null 2>&1 ); new_exit=$?
+( run_cs "${work}/ghfake" env FAKE_GH_VERSION_MODE=fail >/dev/null 2>&1 ); unread_exit=$?
+check "check-status gh version no cambia el código de salida" test "$old_exit" -eq "$new_exit"
+check "check-status gh version no legible no cambia el código de salida" test "$unread_exit" -eq "$new_exit"
+# salida sin cambios salvo el aviso.
+norm_old=$(printf '%s\n' "$status_old" | grep -v 'no bloqueante')
+check "check-status salida sin cambios salvo aviso gh version" test "$norm_old" = "$status_new"
+
+status_nogh=$( ( cd "$csrepo" && env PATH="${work}/emptybin" "$CHECK_STATUS" 2>&1 ) ) || true
+check "check-status gh obligatorio" bash -c '[[ $1 == *"no instalado"* && $1 == *"Hace falta"* ]]' _ "$status_nogh"
+check "check-status no fija gh 2.82.1 como Hace falta" bash -c '! [[ $1 == *"Hace falta"*"2.82.1"* ]]' _ "$status_nogh"
+# no se cambia token/cuenta/gh-requerido ni resto.
+check "check-status sigue informando token" bash -c '[[ $1 == *"Token de GitHub"* ]]' _ "$status_new"
+check "check-status sigue informando cuenta" bash -c '[[ $1 == *"GitHub CLI"* ]]' _ "$status_new"
+check "check-status sigue llegando al final" bash -c '[[ $1 == *"Sin seguimiento"* ]]' _ "$status_new"
+check "check-status gh version no cambia GitHub CLI" bash -c '[[ $1 == *"GitHub CLI"* ]]' _ "$status_old"
+
+# no usar gh real: gh falso en PATH.
+check "no usar gh real (gh falso en PATH)" test -x "${work}/ghfake/gh"
+
+# En GitLab no hay aviso de versión de `gh`.
+check "check-status GitLab no aplica gh version" \
+  bash -c "grep -qE 'forge.*github' '$CHECK_STATUS' && ! awk '/forge.*gitlab/,/forge.*github/' '$CHECK_STATUS' | grep -qiF 'no bloqueante'"
+check "check-status GitLab no menciona gh version ni 2.82.1" \
+  bash -c "! awk '/forge.*gitlab/,/forge.*github/' '$CHECK_STATUS' | grep -qE 'gh version|2\.82\.1'"
+
+# Mismo `gh.sh` y `gitlab.mjs` en las skills de PR.
+check "gh.sh idéntico en las skills" bash -c '
+  ref='"${skills}/link-pr-to-issue/scripts/gh.sh"'
+  for s in link-pr-to-issue edit-pull-request; do cmp -s "$ref" '"${skills}"'/$s/scripts/gh.sh || exit 1; done'
+check "gitlab.mjs igual por skill" bash -c '
+  ref='"${skills}/link-pr-to-issue/scripts/gitlab.mjs"'
+  for s in edit-pull-request manage-pr; do cmp -s "$ref" '"${skills}"'/$s/scripts/gitlab.mjs || exit 1; done'
+
 
 echo
 if [[ $failures -eq 0 ]]; then

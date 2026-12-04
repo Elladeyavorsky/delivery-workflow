@@ -3,7 +3,7 @@
   Tipo feat. La rama será número-feat-descripcion.
   Al abrir el draft, Qué ha cambiado resume la issue.
   Las casillas se quedan sin marcar. Se marcan al pedir revisión.
-  El número de la issue solo va en la línea Closes #.
+  El número de la issue solo va en la línea Closes #/Closes #N.
 -->
 
 ## Por qué
