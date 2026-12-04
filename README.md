@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto, si falla la novena ronda o su cierre, o si la [guardia del ciclo](docs/CYCLE-GUARD.md) no está activa.
 
-**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». Así el contexto del orquestador no crece de una issue a otra. La [guardia del ciclo](docs/CYCLE-GUARD.md), que `apm install` deja activa, lo hace cumplir, impide que el orquestador espere a un subagente con órdenes vacías y controla su contexto.
+**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N»; eso sirve para no encadenar issues, no para escapar de un contexto demasiado largo en mitad del bloque. Si el contexto de una issue pasa del umbral, la [guardia del ciclo](docs/CYCLE-GUARD.md) pide `/compact` en el mismo chat. La guardia, que `apm install` deja activa, lo hace cumplir, impide que el orquestador espere a un subagente con órdenes vacías y controla el contexto del orquestador.
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 

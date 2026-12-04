@@ -30,8 +30,8 @@ export const MESSAGES = {
   waitStop: "Segunda espera vacía. El turno se corta: el aviso llega solo.",
   issue: (current, next) =>
     `Esta sesión ya lleva la issue #${current}. Una sesión lleva una sola issue: abre un chat nuevo y di «continúa #${next ?? "N"}».`,
-  context: (tokens, limit, issue) =>
-    `El contexto del orquestador va por ${tokens} tokens (límite ${limit}). Cierra el turno y pide a la persona /compact, o sigue en un chat nuevo con «continúa #${issue ?? "N"}».`,
+  context: (tokens, limit) =>
+    `El contexto del orquestador va por ${tokens} tokens (límite ${limit}). Cierra el turno y pide a la persona /compact para seguir en este chat.`,
 };
 
 // ── Herramienta ──────────────────────────────────────────────────────────────
@@ -270,7 +270,7 @@ export function decide(norm, inputState, { now = Date.now(), contextTokens = nul
 
   if (typeof contextTokens === "number") {
     const threshold = contextThreshold(state.contextBaseline, contextLimit);
-    if (contextTokens > threshold) return finish("deny", MESSAGES.context(contextTokens, threshold, state.issue));
+    if (contextTokens > threshold) return finish("deny", MESSAGES.context(contextTokens, threshold));
   }
 
   if (isEmptyWait(norm.command)) {
