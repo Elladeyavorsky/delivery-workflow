@@ -32,6 +32,13 @@ const EVENT_TYPES = [
 type JsonRecord = Record<string, unknown>;
 type ModelRef = { id?: string; providerID?: string; variant?: string } | string;
 type TokenUsage = { input?: number; output?: number; reasoning?: number; cache?: { read?: number; write?: number } };
+type Assignment = {
+  issue: string | null;
+  huella: string | null;
+  roundOrClose: string | null;
+  task: string | null;
+  parsed: boolean;
+};
 
 type PluginCtx = {
   location?: { directory?: string };
@@ -53,6 +60,9 @@ type SessionState = {
   lastPrompt?: unknown;
   lastOutput?: unknown;
   traceName?: string;
+  assignment: Assignment | null;
+  // Encargo del prompt de un tool `subagent` aún sin hija: lo recibe la próxima hija con este parentID.
+  pendingAssignment?: Assignment | null;
 };
 
 type StepState = {
@@ -112,6 +122,115 @@ function eventCreatedMs(event: { created?: number } | JsonRecord, props: JsonRec
   return typeof created === "number" && Number.isFinite(created) ? created : null;
 }
 
+// Mismo formato fijo que scripts/telemetry/assignment.mjs. Va en el plugin porque
+// `apply` copia solo index.ts a .opencode/plugins/, sin las rutas del paquete.
+const ASSIGNMENT_PATTERNS = {
+  Issue: /^Issue:\s+([1-9][0-9]*)\s*$/m,
+  Huella: /^Huella:\s+([0-9a-f]+)\s*$/m,
+  Ronda: /^Ronda:\s+(0|[1-9]|cierre)\s*$/m,
+  Task: /^Task:\s+((?:TASK-[0-9]{2}(?:\s+TASK-[0-9]{2})*)|-)\s*$/m,
+};
+
+export function parseAssignment(text: unknown): Assignment {
+  const empty: Assignment = { issue: null, huella: null, roundOrClose: null, task: null, parsed: false };
+  if (typeof text !== "string" || !text.trim()) return empty;
+
+  const issue = ASSIGNMENT_PATTERNS.Issue.exec(text)?.[1] ?? null;
+  const huella = ASSIGNMENT_PATTERNS.Huella.exec(text)?.[1] ?? null;
+  const ronda = ASSIGNMENT_PATTERNS.Ronda.exec(text)?.[1] ?? null;
+  const task = ASSIGNMENT_PATTERNS.Task.exec(text)?.[1] ?? null;
+  if (!issue && !huella && !ronda && !task) return empty;
+
+  const roundOrClose = ronda === "cierre" ? "cierre" : ronda != null ? `ronda ${ronda}` : null;
+  return {
+    issue,
+    huella,
+    roundOrClose,
+    task: task === "-" ? null : task,
+    parsed: Boolean(issue && huella && ronda && task),
+  };
+}
+
+function textFrom(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (!value || typeof value !== "object") return null;
+  const obj = value as JsonRecord;
+  if (typeof obj.text === "string") return obj.text;
+  if (typeof obj.prompt === "string") return obj.prompt;
+  if (Array.isArray(obj.parts)) {
+    const parts = obj.parts
+      .map((part: unknown) => (typeof part === "string" ? part : part && typeof part === "object" ? (part as JsonRecord).text : null))
+      .filter((part: unknown): part is string => typeof part === "string" && part.length > 0);
+    if (parts.length) return parts.join("\n");
+  }
+  return null;
+}
+
+/** OpenCode V2 pone el texto en item.payload.text; versiones anteriores lo ponían en item.text. */
+function inboxText(props: JsonRecord): string {
+  const item = props.item ?? props.message ?? props.content;
+  const payload = item && typeof item === "object" ? (item as JsonRecord).payload : null;
+  const candidates = [textFrom(payload), textFrom(item), textFrom(props.text), textFrom(props.prompt), textFrom(props)];
+  const texts = candidates.filter((candidate): candidate is string => typeof candidate === "string" && candidate.length > 0);
+  return texts.length ? texts.join("\n") : "";
+}
+
+function propagateAssignment(parentID: string, parsed: Assignment): void {
+  const seen = new Set<string>([parentID]);
+  const queue: string[] = [parentID];
+  while (queue.length) {
+    const current = queue.shift()!;
+    for (const child of sessionState.values()) {
+      if (child.parentID !== current || seen.has(child.sessionID)) continue;
+      seen.add(child.sessionID);
+      if (child.assignment?.parsed) continue; // el hijo ya trae su propio encargo
+      child.assignment = parsed;
+      queue.push(child.sessionID);
+    }
+  }
+}
+
+/** Guarda el encargo en la sesión y en sus hijas, sin emitir spans nuevos. */
+function applyAssignment(sessionID: string, parsed: Assignment, parentID?: string | null): void {
+  if (!parsed.parsed || !sessionID) return;
+  let state = sessionState.get(sessionID);
+  if (!state) {
+    const parent = parentID ? sessionState.get(String(parentID)) : null;
+    state = {
+      sessionID,
+      parentID: parentID ? String(parentID) : null,
+      agent: null,
+      model: null,
+      modelParameters: null,
+      traceId: parent?.traceId ?? hexId(16),
+      sessionSpanId: hexId(8),
+      assignment: parsed,
+      traceName: undefined,
+    };
+    sessionState.set(sessionID, state);
+  } else {
+    if (parentID && !state.parentID) {
+      state.parentID = String(parentID);
+      const parent = sessionState.get(String(parentID));
+      if (parent) state.traceId = parent.traceId;
+      if (parent && !state.assignment?.parsed) state.assignment = parent.assignment ?? null;
+    }
+    if (!state.assignment?.parsed) state.assignment = parsed;
+  }
+  propagateAssignment(sessionID, parsed);
+}
+
+/** Encargo que hereda una hija: el pendiente del prompt de `subagent` si lo hay, o el de la sesión padre. */
+function inheritedAssignment(parent: SessionState | null | undefined): Assignment | null {
+  if (!parent) return null;
+  if (parent.pendingAssignment?.parsed) {
+    const pending = parent.pendingAssignment;
+    parent.pendingAssignment = null;
+    return pending;
+  }
+  return parent.assignment ?? null;
+}
+
 function ensureSession(props: JsonRecord): SessionState | null {
   const sessionID = sessionIdFrom(props);
   if (!sessionID) return null;
@@ -127,11 +246,22 @@ function ensureSession(props: JsonRecord): SessionState | null {
       modelParameters: props.modelParameters ?? null,
       traceId: parent?.traceId ?? hexId(16),
       sessionSpanId: hexId(8),
+      assignment: inheritedAssignment(parent),
       traceName: props.title ? String(props.title) : undefined,
     };
     sessionState.set(sessionID, state);
   }
-  if (props.parentID) state.parentID = String(props.parentID);
+  if (props.parentID) {
+    const nextParentID = String(props.parentID);
+    if (state.parentID !== nextParentID) {
+      state.parentID = nextParentID;
+      const parent = sessionState.get(nextParentID);
+      if (parent) {
+        state.traceId = parent.traceId;
+        if (!state.assignment?.parsed) state.assignment = inheritedAssignment(parent);
+      }
+    }
+  }
   if (props.agent) state.agent = String(props.agent);
   const model = modelName(props.model as ModelRef | undefined);
   if (model) state.model = model;
@@ -301,6 +431,35 @@ export function mapOpenCodeEvent(
   const props = eventProps(event);
   const sessionID = sessionIdFrom(props);
   const session = ensureSession(props);
+
+  // El encargo llega en el inbox de la sesión raíz o en el prompt del tool
+  // `subagent`. Se guarda antes de construir el mapa para que viaje en cada span.
+  let assignmentText: string | null = null;
+  if (type === "session.inbox.enqueued") {
+    assignmentText = inboxText(props);
+    const parsed = parseAssignment(assignmentText);
+    if (parsed.parsed && session) {
+      session.assignment = parsed;
+      propagateAssignment(sessionID, parsed);
+    }
+  } else if (type === "session.tool.called") {
+    const input = props.input && typeof props.input === "object" ? (props.input as JsonRecord) : null;
+    assignmentText = input
+      ? textFrom(input.prompt) ?? textFrom(input.message) ?? textFrom(input.text) ?? textFrom(input.task) ?? textFrom(input.description)
+      : null;
+    const parsed = parseAssignment(assignmentText);
+    const targetID = input?.sessionID ? String(input.sessionID) : null;
+    if (targetID) {
+      // Una continuación pasa solo `sessionID`: conserva el encargo de la sesión que llama.
+      const effective = parsed.parsed ? parsed : session?.assignment ?? null;
+      if (effective?.parsed) applyAssignment(targetID, effective, sessionID);
+    } else if (parsed.parsed && session && String(props.name ?? "subagent") === "subagent") {
+      // El prompt de `subagent` es el encargo de la hija que va a crear, no de la sesión que llama.
+      session.pendingAssignment = parsed;
+    }
+  }
+  const assignment = session?.assignment ?? null;
+
   const parentID = props.parentID ? String(props.parentID) : session?.parentID ?? null;
   const agent = props.agent ? String(props.agent) : session?.agent ?? null;
   const model = modelName(props.model as ModelRef | undefined) ?? session?.model ?? null;
@@ -320,6 +479,10 @@ export function mapOpenCodeEvent(
     model,
     modelParameters: props.modelParameters ?? session?.modelParameters ?? null,
     traceId: session?.traceId ?? null,
+    issue: assignment?.issue ?? null,
+    huella: assignment?.huella ?? null,
+    roundOrClose: assignment?.roundOrClose ?? null,
+    task: assignment?.task ?? null,
     eventCreated,
     created: eventCreated,
     eventId: props.id ? String(props.id) : null,
@@ -399,14 +562,13 @@ export function mapOpenCodeEvent(
   }
 
   if (type === "session.inbox.enqueued") {
-    const item = (props.item as { text?: string } | undefined) ?? (props.message as { text?: string } | undefined);
-    const text = item?.text ?? props.text ?? "";
+    const text = assignmentText ?? "";
     if (session) session.lastPrompt = text;
     return {
       ...base,
       observationType: "event",
       input: text,
-      promptText: typeof text === "string" ? text : "",
+      promptText: text,
       spanId: hexId(8),
       parentSpanId: session?.sessionSpanId ?? null,
       startTimeUnixNano: msToNano(eventCreated),

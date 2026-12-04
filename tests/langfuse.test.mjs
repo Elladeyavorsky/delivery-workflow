@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { buildOtlpExport, postOtlp } from "../.apm/skills/setup-langfuse/scripts/telemetry/otlp.mjs";
 import { sendTelemetry } from "../.apm/skills/setup-langfuse/scripts/telemetry/send.mjs";
-import { mapOpenCodeEvent } from "../.apm/skills/setup-langfuse/assets/opencode-plugin/index.ts";
+import { mapOpenCodeEvent, parseAssignment } from "../.apm/skills/setup-langfuse/assets/opencode-plugin/index.ts";
 import { mapClaudePayload } from "../.apm/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs";
 import { mapCursorPayload } from "../.apm/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs";
 import { mapCodexPayload } from "../.apm/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs";
@@ -299,4 +299,241 @@ test("eval lee Langfuse v4 observations no /api/public/traces", async () => {
   assert.doesNotMatch(urlSeen, /\/api\/public\/traces/);
   assert.equal(res.input, "in");
   assert.equal(res.expected, "out");
+});
+
+const OPENCODE_ASSIGNMENT = "Issue: 271\nHuella: e1f0536c4c624727\nRonda: 2\nTask: TASK-01 TASK-02";
+
+test("parseAssignment del plugin OpenCode lee el bloque fijo y descarta texto sin encargo", () => {
+  assert.deepEqual(parseAssignment(OPENCODE_ASSIGNMENT), {
+    issue: "271",
+    huella: "e1f0536c4c624727",
+    roundOrClose: "ronda 2",
+    task: "TASK-01 TASK-02",
+    parsed: true,
+  });
+  assert.equal(parseAssignment("hola sin encargo").parsed, false);
+  assert.equal(parseAssignment("").parsed, false);
+  assert.equal(parseAssignment("Issue: 1\nHuella: abc\nRonda: cierre\nTask: -\n").roundOrClose, "cierre");
+});
+
+test("OpenCode V2 inbox item.payload.text captura el encargo en cada observación", () => {
+  const inbox = mapOpenCodeEvent({
+    type: "session.inbox.enqueued",
+    created: 1000,
+    data: { sessionID: "v2-root", item: { type: "user", payload: { text: OPENCODE_ASSIGNMENT, delivery: {} } } },
+  });
+
+  assert.equal(inbox.promptText, OPENCODE_ASSIGNMENT);
+  assert.equal(inbox.issue, "271");
+  assert.equal(inbox.huella, "e1f0536c4c624727");
+  assert.equal(inbox.roundOrClose, "ronda 2");
+  assert.equal(inbox.task, "TASK-01 TASK-02");
+
+  for (const type of ["session.step.ended", "session.tool.success", "session.execution.succeeded", "session.usage.updated"]) {
+    const mapped = mapOpenCodeEvent({
+      type,
+      created: 2000,
+      data: { sessionID: "v2-root", assistantMessageID: "m", tokens: { input: 5, output: 3 }, cost: 1 },
+    });
+    assert.equal(mapped.issue, "271", type);
+    assert.equal(mapped.huella, "e1f0536c4c624727", type);
+    assert.equal(mapped.roundOrClose, "ronda 2", type);
+    assert.equal(mapped.task, "TASK-01 TASK-02", type);
+    assert.equal(mapped.traceId, inbox.traceId, type);
+    if (type === "session.usage.updated") {
+      assert.equal(mapped.inputTokens, null);
+      assert.equal(mapped.outputTokens, null);
+      assert.equal(mapped.cost, null);
+    }
+  }
+
+  const span = buildOtlpExport(
+    mapOpenCodeEvent({ type: "session.step.ended", created: 3000, data: { sessionID: "v2-root", assistantMessageID: "m2" } }),
+    {},
+  ).resourceSpans[0].scopeSpans[0].spans[0];
+  const attrs = attrsOf(span);
+  assert.equal(attrs["langfuse.observation.metadata.issue"], "271");
+  assert.equal(attrs["langfuse.observation.metadata.huella"], "e1f0536c4c624727");
+  assert.equal(attrs["langfuse.observation.metadata.roundOrClose"], "ronda 2");
+  assert.equal(attrs["langfuse.observation.metadata.task"], "TASK-01 TASK-02");
+});
+
+test("OpenCode captura el encargo del tool subagent y lo conserva en la continuación por sessionID", () => {
+  const assignment = "Issue: 9\nHuella: deadbeef\nRonda: cierre\nTask: TASK-04";
+  const root = mapOpenCodeEvent({
+    type: "session.inbox.enqueued",
+    created: 1,
+    data: { sessionID: "orch", item: { payload: { parts: [{ type: "text", text: assignment }] } } },
+  });
+  assert.equal(root.issue, "9");
+  assert.equal(root.roundOrClose, "cierre");
+
+  const called = mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 2,
+    data: { sessionID: "orch", id: "call-1", input: { sessionID: "child", prompt: assignment } },
+  });
+  assert.equal(called.issue, "9");
+
+  const child = mapOpenCodeEvent({
+    type: "session.step.ended",
+    created: 3,
+    data: { sessionID: "child", assistantMessageID: "m" },
+  });
+  assert.equal(child.issue, "9");
+  assert.equal(child.huella, "deadbeef");
+  assert.equal(child.roundOrClose, "cierre");
+  assert.equal(child.task, "TASK-04");
+  assert.equal(child.traceId, root.traceId);
+
+  // La continuación pasa solo `sessionID`, sin repetir el bloque.
+  const continuation = mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 4,
+    data: { sessionID: "orch", id: "call-2", input: { sessionID: "child" } },
+  });
+  assert.equal(continuation.issue, "9");
+  const childAgain = mapOpenCodeEvent({
+    type: "session.step.ended",
+    created: 5,
+    data: { sessionID: "child", assistantMessageID: "m2" },
+  });
+  assert.equal(childAgain.issue, "9");
+  assert.equal(childAgain.traceId, root.traceId);
+});
+
+test("OpenCode captura el encargo del prompt del subagent aunque no haya inbox previo", () => {
+  const assignment = "Issue: 42\nHuella: abc123\nRonda: 1\nTask: TASK-07";
+  const called = mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 1,
+    data: { sessionID: "orch-2", id: "call-3", input: { sessionID: "child-2", prompt: assignment } },
+  });
+  // La sesión que llama no adopta el encargo de la hija.
+  assert.equal(called.issue, null);
+  const child = mapOpenCodeEvent({
+    type: "session.step.ended",
+    created: 2,
+    data: { sessionID: "child-2", assistantMessageID: "m" },
+  });
+  assert.equal(child.issue, "42");
+  assert.equal(child.traceId, called.traceId);
+});
+
+test("OpenCode no propaga un bloque incompleto a las sesiones hijas", () => {
+  const incomplete = "Issue: 77\nHuella: cafe77\nRonda: 1";
+  assert.equal(parseAssignment(incomplete).parsed, false);
+
+  const root = mapOpenCodeEvent({
+    type: "session.inbox.enqueued",
+    created: 1,
+    data: { sessionID: "cb1-root", item: { payload: { text: incomplete } } },
+  });
+  assert.equal(root.issue, null);
+  assert.equal(root.huella, null);
+  assert.equal(root.roundOrClose, null);
+  assert.equal(root.task, null);
+
+  mapOpenCodeEvent({ type: "session.created", created: 2, data: { sessionID: "cb1-child", parentID: "cb1-root" } });
+  const child = mapOpenCodeEvent({ type: "session.step.ended", created: 3, data: { sessionID: "cb1-child", assistantMessageID: "m" } });
+  assert.equal(child.issue, null);
+  assert.equal(child.task, null);
+  assert.equal(child.traceId, root.traceId);
+
+  // El prompt incompleto de `subagent` tampoco deja encargo pendiente para la hija.
+  mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 4,
+    data: { sessionID: "cb1-root", id: "cb1-call", name: "subagent", input: { prompt: incomplete } },
+  });
+  mapOpenCodeEvent({ type: "session.created", created: 5, data: { sessionID: "cb1-child-2", parentID: "cb1-root" } });
+  const child2 = mapOpenCodeEvent({ type: "session.step.ended", created: 6, data: { sessionID: "cb1-child-2", assistantMessageID: "m2" } });
+  assert.equal(child2.issue, null);
+  assert.equal(child2.roundOrClose, null);
+});
+
+test("OpenCode continuación por sessionID sin encargo previo no aplica nada y no falla", () => {
+  const continuation = mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 1,
+    data: { sessionID: "cb4-orch", id: "cb4-call", input: { sessionID: "cb4-child" } },
+  });
+  assert.equal(continuation.issue, null);
+
+  const child = mapOpenCodeEvent({ type: "session.step.ended", created: 2, data: { sessionID: "cb4-child", assistantMessageID: "m" } });
+  assert.equal(child.issue, null);
+  assert.equal(child.huella, null);
+  assert.equal(child.roundOrClose, null);
+  assert.equal(child.task, null);
+});
+
+test("OpenCode no sustituye el encargo propio de una hija, ni en la continuación", () => {
+  const parentText = "Issue: 9\nHuella: 000000aa\nRonda: 1\nTask: TASK-01";
+  const ownText = "Issue: 10\nHuella: 000000bb\nRonda: 2\nTask: TASK-02";
+  const laterText = "Issue: 11\nHuella: 000000cc\nRonda: 3\nTask: TASK-03";
+
+  const root = mapOpenCodeEvent({
+    type: "session.inbox.enqueued",
+    created: 1,
+    data: { sessionID: "cb5-root", item: { payload: { text: parentText } } },
+  });
+  mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 2,
+    data: { sessionID: "cb5-root", id: "cb5-call", name: "subagent", input: { prompt: ownText } },
+  });
+  mapOpenCodeEvent({ type: "session.created", created: 3, data: { sessionID: "cb5-child", parentID: "cb5-root" } });
+  const child = mapOpenCodeEvent({ type: "session.step.ended", created: 4, data: { sessionID: "cb5-child", assistantMessageID: "m" } });
+  assert.equal(child.issue, "10");
+  assert.equal(child.huella, "000000bb");
+  assert.equal(child.roundOrClose, "ronda 2");
+  assert.equal(child.task, "TASK-02");
+
+  // Continuación que pasa solo sessionID: la hija conserva el suyo, no hereda el del padre.
+  mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 5,
+    data: { sessionID: "cb5-root", id: "cb5-call-2", input: { sessionID: "cb5-child" } },
+  });
+  const continuation = mapOpenCodeEvent({ type: "session.step.ended", created: 6, data: { sessionID: "cb5-child", assistantMessageID: "m2" } });
+  assert.equal(continuation.issue, "10");
+  assert.equal(continuation.huella, "000000bb");
+
+  // Continuación con un prompt propio: tampoco sobrescribe el encargo ya guardado de la hija.
+  mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 7,
+    data: { sessionID: "cb5-root", id: "cb5-call-3", input: { sessionID: "cb5-child", prompt: laterText } },
+  });
+  const again = mapOpenCodeEvent({ type: "session.step.ended", created: 8, data: { sessionID: "cb5-child", assistantMessageID: "m3" } });
+  assert.equal(again.issue, "10");
+  assert.equal(again.task, "TASK-02");
+  assert.equal(again.traceId, root.traceId);
+
+  // El padre no cambia por lo que hace la hija.
+  const rootAgain = mapOpenCodeEvent({ type: "session.step.ended", created: 9, data: { sessionID: "cb5-root", assistantMessageID: "m4" } });
+  assert.equal(rootAgain.issue, "9");
+  assert.equal(rootAgain.task, "TASK-01");
+});
+
+test("OpenCode: el prompt de subagent es el encargo de la hija, no de la sesión que llama", () => {
+  const assignment = "Issue: 55\nHuella: f00dfeed\nRonda: 1\nTask: TASK-03";
+  const called = mapOpenCodeEvent({
+    type: "session.tool.called",
+    created: 1,
+    data: { sessionID: "sub-orch", id: "sub-call", name: "subagent", input: { prompt: assignment } },
+  });
+  assert.equal(called.issue, null);
+
+  const caller = mapOpenCodeEvent({ type: "session.step.ended", created: 2, data: { sessionID: "sub-orch", assistantMessageID: "m" } });
+  assert.equal(caller.issue, null);
+  assert.equal(caller.task, null);
+
+  mapOpenCodeEvent({ type: "session.created", created: 3, data: { sessionID: "sub-child", parentID: "sub-orch" } });
+  const child = mapOpenCodeEvent({ type: "session.step.ended", created: 4, data: { sessionID: "sub-child", assistantMessageID: "m" } });
+  assert.equal(child.issue, "55");
+  assert.equal(child.huella, "f00dfeed");
+  assert.equal(child.roundOrClose, "ronda 1");
+  assert.equal(child.task, "TASK-03");
+  assert.equal(child.traceId, caller.traceId);
 });
