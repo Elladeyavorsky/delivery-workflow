@@ -811,8 +811,8 @@ check "R-AGT-03 imita forma no incumplimientos" bash -c 'grep -qE "^\- \*\*R-AGT
 check "grep intensidad sin hueco ni Por decidir" bash -c 'hits=$(git -C "$1" grep -n -i "intensidad" -- .apm) && test -n "$hits" && ! git -C "$1" grep -n -i -E "Intensidad:[[:space:]]*Por decidir|\(intensidad,[[:space:]]*framework|Hueco:[[:space:]]*intensidad" -- .apm' _ "$package"
 
 # =========================================================================
-# Issue #262 — `#N` solo en `Closes #`; `check-status` avisa si `gh` es antiguo.
-# `gh` falso + remoto falso + sin red. Editar el cuerpo sigue siendo `gh pr edit` / `gh pr view`.
+# Cuerpo de la PR en GitHub: un `#N` visible solo en `Closes #` / `Closes #N`.
+# check-status avisa si la GitHub CLI es anterior a 2.82.1. Sin red: `gh` de prueba.
 # =========================================================================
 
 MANAGE_PR="${skills}/manage-pr/scripts/manage-pr.sh"
@@ -885,8 +885,8 @@ check "addCloseIssueReferences OWNER" grep -qF 'OWNER' "$LP"
 check "addCloseIssueReferences REPO" grep -qF 'REPO' "$LP"
 check "addCloseIssueReferences repo view --json owner,name" grep -qF 'repo view --json owner,name' "$LP"
 check "la issue no se cierra a mano" grep -qiF 'no la cierra a mano' "$LP"
-check "GitLab link-pr-to-issue sin cambios" bash -c "grep -qF 'gitlab.mjs mr edit M --body-file FICHERO' '$LP'"
-check "GitLab link-pr-to-issue sin addCloseIssueReferences" bash -c "! awk '/#### En GitLab/,/#### Especificación/' '$LP' | grep -qF 'addCloseIssueReferences'"
+check "GitLab link-pr-to-issue usa gitlab.mjs mr edit --body-file" bash -c "grep -qF 'gitlab.mjs mr edit M --body-file FICHERO' '$LP'"
+check "GitLab link-pr-to-issue no usa addCloseIssueReferences" bash -c "! awk '/#### En GitLab/,/#### Especificación/' '$LP' | grep -qF 'addCloseIssueReferences'"
 
 ER="${skills}/edit-pull-request/SKILL.md"
 check "edit-pull-request título con gh pr edit --title" grep -qF 'pr edit N --title' "$ER"
@@ -894,10 +894,10 @@ check "edit-pull-request cuerpo con gh pr edit --body-file" grep -qF 'pr edit N 
 check "edit-pull-request lee gh pr view N --json body --jq .body" grep -qF 'pr view N --json body --jq .body' "$ER"
 check "edit-pull-request Closes #N conservado/repuesto" \
   bash -c "grep -qiF 'repón' '$ER' && grep -qiF 'orquestador' '$ER'"
-check "GitLab edit-pull-request sin cambios" \
+check "GitLab edit-pull-request usa gitlab.mjs mr edit" \
   bash -c "grep -qF 'gitlab.mjs mr edit N --title' '$ER' && grep -qF 'gitlab.mjs mr edit N --body-file' '$ER'"
 
-# ---------- 5. manage-pr: `#N` visible solo en `Closes #` / `Closes #N` (GitHub) ----------
+# manage-pr (GitHub): un `#N` visible solo en `Closes #` / `Closes #N`.
 hpr="${work}/repo"
 mpbranch=5-knowledge-add-notes
 mptype=knowledge
@@ -960,10 +960,10 @@ check "manage-pr error dice #N solo va en Closes #/Closes #N" bash -c '[[ $1 == 
 printf 'Closes #5\n' >"${work}/pr-body-closes/no-confundir.md"
 check "Closes #N no se confunde con Closes #" run_manage_pr "${work}/pr-body-closes/no-confundir.md" "${work}/pr-body-closes/y6.log"
 
-# GitLab sin cambios: `grep -Eq '#[0-9]'` intacto en manage-pr.sh; sin restricciones #N nuevas.
+# GitLab sigue rechazando cualquier `#N` en el cuerpo.
 check "GitLab manage-pr grep -Eq #[0-9] intacto" bash -c "grep -qF \"grep -Eq '#[0-9]'\" '$MANAGE_PR'"
 
-# ---------- 6. check-status gh version < 2.82.1 (GitHub, aviso no bloqueante) ----------
+# check-status: aviso si `gh` es anterior a 2.82.1; no cambia el código de salida.
 reset_ghfake_state
 csrepo="${work}/cs-repo"
 mkdir -p "$csrepo"
@@ -1013,17 +1013,17 @@ check "check-status gh version no cambia GitHub CLI" bash -c '[[ $1 == *"GitHub 
 # no usar gh real: gh falso en PATH.
 check "no usar gh real (gh falso en PATH)" test -x "${work}/ghfake/gh"
 
-# GitLab no aplica: el aviso gh version solo vive en la rama forge==github.
+# En GitLab no hay aviso de versión de `gh`.
 check "check-status GitLab no aplica gh version" \
   bash -c "grep -qE 'forge.*github' '$CHECK_STATUS' && ! awk '/forge.*gitlab/,/forge.*github/' '$CHECK_STATUS' | grep -qiF 'no bloqueante'"
 check "check-status GitLab no menciona gh version ni 2.82.1" \
   bash -c "! awk '/forge.*gitlab/,/forge.*github/' '$CHECK_STATUS' | grep -qE 'gh version|2\.82\.1'"
 
-# ---------- 7. sin gh real, sin red, gh.sh igual ----------
+# Mismo `gh.sh` y `gitlab.mjs` en las skills de PR.
 check "gh.sh idéntico en las skills" bash -c '
   ref='"${skills}/link-pr-to-issue/scripts/gh.sh"'
   for s in link-pr-to-issue edit-pull-request; do cmp -s "$ref" '"${skills}"'/$s/scripts/gh.sh || exit 1; done'
-check "GitLab sin cambios: gitlab.mjs igual por skill" bash -c '
+check "gitlab.mjs igual por skill" bash -c '
   ref='"${skills}/link-pr-to-issue/scripts/gitlab.mjs"'
   for s in edit-pull-request manage-pr; do cmp -s "$ref" '"${skills}"'/$s/scripts/gitlab.mjs || exit 1; done'
 

@@ -262,8 +262,7 @@ elif [[ "$forge" == github ]]; then
     else
       echo "GitHub CLI: $(github_user_failure "$user_error")"
     fi
-    # gh version < 2.82.1: aviso no bloqueante. Actualizar gh; no hay fallback REST.
-    # `gh version` no legible no avisa por versión. No aplica a GitLab.
+    # Si gh es anterior a 2.82.1, avisa y sigue: gh pr edit falla en esas versiones.
     if gh_version_raw=$(gh version 2>/dev/null) &&
       [[ "$gh_version_raw" =~ gh\ version\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
       gh_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"

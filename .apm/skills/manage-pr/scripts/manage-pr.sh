@@ -74,8 +74,7 @@ else
   base=$(detect_base)
 fi
 
-# En GitHub, un `#N` del cuerpo solo puede ir en la línea `Closes #` / `Closes #N`.
-# Se permite en `## Cómo probarlo`, comentarios HTML y bloques de código. GitLab no usa esto.
+# Quita comentarios HTML y código; deja el texto visible del cuerpo.
 
 pr_body_in_fence=0
 pr_body_in_comment=0
@@ -224,7 +223,7 @@ fi
 bash "${here}/check-title.sh" "$title" >/dev/null || exit 1
 
 if [[ "$forge" == gitlab ]]; then
-  # GitLab sin cambios: rechaza `#N` en cualquier parte del cuerpo.
+  # GitLab: rechaza un `#N` en cualquier parte del cuerpo.
   if grep -Eq '#[0-9]' "$body"; then
     echo "El cuerpo no nombra la issue: deja «Closes #» sin número, lo completa link-pr-to-issue." >&2
     exit 1
@@ -238,8 +237,7 @@ if [[ "$forge" == gitlab ]]; then
   exit 0
 fi
 
-# GitHub: `#N` visible solo en `Closes #N`. Cómo probarlo, comentarios y código quedan fuera.
-# `Closes #` sin número se mantiene. El error nombra fichero y línea. GitLab no usa esta función.
+# GitHub: un `#N` visible solo en `Closes #N`. Cómo probarlo, comentarios y código quedan fuera.
 if ! github_issue_numbers_only_in_closes "$body"; then
   exit 1
 fi
