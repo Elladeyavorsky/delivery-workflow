@@ -2,8 +2,9 @@
 // Usa las mismas reglas que el hook de Claude, Cursor y Codex: importa `decide` de guard.mjs.
 // - Con un subagente (sesión hija) en marcha, rechaza las herramientas del orquestador; al segundo intento, interrumpe la sesión.
 // - Rechaza las esperas vacías y una issue distinta de la de la sesión.
-// - Al pasar el umbral de contexto de la sesión (max(mínimo, primer paso + 50.000)), pide la compactación de la sesión del orquestador.
-// Un fallo interno deja pasar la llamada.
+// - Al pasar el umbral de contexto de la sesión (max(mínimo, primer paso + 50.000)), rechaza la siguiente herramienta del orquestador
+//   y pide la compactación de la sesión una vez por cruce; se rearma al bajar del umbral. Los pasos de sesiones hijas no cuentan.
+// Un fallo interno deja pasar la llamada y escribe el motivo por stderr.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,6 +36,8 @@ const GUARD_PATHS = [".agents/skills/cycle-guard/scripts/guard.mjs", ".claude/sk
 const parentOf = new Map<string, string | null>();
 const stateOf = new Map<string, JsonRecord>();
 const compacted = new Set<string>();
+// Total de tokens del último paso con tokens de cada sesión raíz.
+const lastTotalOf = new Map<string, number>();
 
 function props(event: { data?: JsonRecord; properties?: JsonRecord } | JsonRecord): JsonRecord {
   const e = event as { data?: JsonRecord; properties?: JsonRecord };
@@ -65,8 +68,11 @@ function stateFor(core: GuardCore, root: string): JsonRecord {
   return state;
 }
 
-function apply(core: GuardCore, root: string, norm: JsonRecord): Decision {
-  const result = core.decide({ tool: "opencode", ...norm }, stateFor(core, root));
+function apply(core: GuardCore, root: string, norm: JsonRecord, contextTokens: number | null = null): Decision {
+  const result = core.decide({ tool: "opencode", ...norm }, stateFor(core, root), {
+    contextTokens,
+    contextLimit: core.contextLimitFrom(process.env),
+  });
   stateOf.set(root, result.state);
   return result;
 }
@@ -129,19 +135,24 @@ export async function setup(ctx: PluginCtx = {}) {
             if (!parent && type === "session.step.ended") {
               const tokens = p.tokens as { input?: number; cache?: { read?: number; write?: number } } | undefined;
               const total = Number(tokens?.input ?? 0) + Number(tokens?.cache?.read ?? 0) + Number(tokens?.cache?.write ?? 0);
+              // Un paso sin tokens no cambia el último total, el punto de partida ni la compactación (CB-01).
+              if (!(total > 0)) continue;
+              lastTotalOf.set(sessionID, total);
               const state = stateFor(core!, sessionID);
               const baseline = state.contextBaseline;
-              if (!(typeof baseline === "number" && baseline > 0) && total > 0) state.contextBaseline = total;
+              if (!(typeof baseline === "number" && baseline > 0)) state.contextBaseline = total;
               const threshold = core!.contextThreshold(state.contextBaseline as number | null, limit);
-              if (total > threshold && !compacted.has(sessionID) && ctx.session?.compact) {
-                compacted.add(sessionID);
-                await ctx.session.compact({ sessionID });
-              } else if (total <= threshold) {
+              if (total > threshold) {
+                if (!compacted.has(sessionID) && ctx.session?.compact) {
+                  compacted.add(sessionID);
+                  await ctx.session.compact({ sessionID });
+                }
+              } else {
                 compacted.delete(sessionID);
               }
             }
-          } catch {
-            /* evento individual */
+          } catch (e) {
+            process.stderr.write(`[cycle-guard] fallo interno en un evento, la llamada pasa: ${(e as Error)?.message ?? e}\n`);
           }
         }
       } catch {
@@ -162,14 +173,19 @@ export async function setup(ctx: PluginCtx = {}) {
         const toolName = String(event.tool ?? event.permission ?? event.type ?? "");
         const command = typeof toolInput.command === "string" ? toolInput.command : typeof event.pattern === "string" ? (event.pattern as string) : null;
         const prompt = typeof toolInput.prompt === "string" ? toolInput.prompt : null;
-        const result = apply(core!, sessionID, {
-          kind: "pre_tool",
-          toolName,
-          toolInput,
-          command,
-          prompt,
-          callId: event.callID ? String(event.callID) : null,
-        });
+        const result = apply(
+          core!,
+          sessionID,
+          {
+            kind: "pre_tool",
+            toolName,
+            toolInput,
+            command,
+            prompt,
+            callId: event.callID ? String(event.callID) : null,
+          },
+          lastTotalOf.get(sessionID) ?? null,
+        );
         if (result.decision === "allow") return;
         event.effect = "deny";
         event.message = result.reason;
