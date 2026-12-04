@@ -88,6 +88,8 @@ El orquestador pasa el encargo a cada subagente con cuatro líneas fijas: `Issue
 
 Cada traza o span incluye versión del paquete, herramienta, issue, ronda o cierre, task, subagente, modelo y tokens de entrada y salida cuando la herramienta los aporta. No se exigen costes en euros. El envío usa OTLP/HTTP contra `LANGFUSE_HOST/api/public/otel`; el payload original del hook no se reenvía entero.
 
+**El encargo en OpenCode V2.** El plugin lee el bloque fijo `Issue:` / `Huella:` / `Ronda:` / `Task:` del texto del inbox (`item.payload.text` en V2, `item.text` en versiones anteriores) y del `input.prompt` del tool `subagent`. El encargo del prompt de `subagent` no se queda en la sesión que llama: queda pendiente y lo recibe la siguiente hija creada con ese `parentID`, sin que la sesión que llama lo adopte. El encargo del inbox sí se guarda en la sesión. Lo heredan la sesión hija y las continuaciones que llegan solo con `sessionID`, sin necesidad de reenviar el bloque. Así cada observación de la traza, incluidos los spans de los subagentes, lleva issue, huella, ronda o cierre y task en `metadata`; las sesiones hijas comparten el `traceId` de la raíz, así que sigue habiendo una traza por sesión del orquestador. `session.usage.updated` y `session.usage.recorded` siguen sin enviar tokens ni coste como campos de telemetría: solo guardan el acumulado en `metadata.cumulativeUsage`.
+
 El módulo común `scripts/telemetry/send.mjs` enmascara antes de enviar: sustituye por `[REDACTED]` los patrones de tokens conocidos (GitHub, GitLab, Langfuse, OpenAI y cabeceras `Bearer`) y los valores del `.env` de ocho o más caracteres. Si Langfuse no responde, guarda el evento en `.langfuse/telemetry-queue/`; el siguiente envío vacía la cola y sigue. El script sale siempre con código 0: un fallo de red no bloquea al agente.
 
 ### Límites por herramienta
@@ -99,7 +101,17 @@ La matriz `assets/telemetry-capability-matrix.json` y el diseño `assets/adapter
 | Claude Code | Hooks en `.claude/settings.json`, con async en los eventos de telemetría. | `agent_type` / `agent_id` identifican el subagente. Modelo desde `SessionStart`, cambios de modelo o `PostToolUse` del tool `Agent`. Tokens desde `PostToolUse` cuando el subagente terminó en primer plano. | `SubagentStop` no trae usage; los subagentes en background no dan tokens. Claude no reenvía variables `OTEL_*` a los hooks. |
 | Cursor | Hooks en `.cursor/hooks.json` (versión 1). | `subagent_id` / `subagent_type` y el texto `task`; el modelo viene en el esquema común. | Sin async nativo: el script encola y sale rápido. Los tokens de generación no están en el esquema oficial de hooks y se envían como nulos u omitidos. Los tipos de subagente no son los nombres `.agent.md` del paquete. |
 | Codex | Hooks en `.codex/hooks.json`; requiere confiar el proyecto. | `agent_type` / `agent_id`; modelo y `token_usage` desde `PostModelRequest`, agregados al span activo. | `SubagentStop` no trae token_usage y `Stop` espera JSON válido en stdout. Codex ignora `otel` en la configuración de proyecto: no es camino de envío. |
-| OpenCode | Plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`, con eventos de sesión. | Los subagentes son sesiones hijas (`parentID`) con nombre en `agent`; el modelo y los tokens por paso salen solo de `session.step.ended`. `session.usage.updated` y `session.usage.recorded` traen el uso acumulado de la sesión: no envían tokens ni coste como campos de telemetría, solo lo guardan como `metadata.cumulativeUsage` para no cobrar dos veces el mismo consumo. | No hay eventos `SubagentStart`/`Stop` ni allowlist de sandbox de proyecto. El plugin usa la API V2 `Plugin.define`. Lanza `node send.mjs` (`spawn(process.env.NODE ?? "node", [script], …)`, **no `process.execPath`**, que en OpenCode Desktop/Electron es `opencode-cli`, no Node); `cwd` es la raíz del proyecto, `env` es `process.env`, el evento va como JSON por stdin. No traga errores: registra diagnóstico no-secret por stderr (`child.on("error", …)`, `stderr`, `close`, `exit`), sin imprimir claves ni payload; no rompe el agente; un fallo de envío encola en `.langfuse/telemetry-queue/`. |
+| OpenCode | Plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`, con eventos de sesión. | Ver la lista de abajo. | Ver la lista de abajo. |
+
+En OpenCode:
+
+- **Registro.** Plugin TypeScript en `.opencode/plugins/delivery-workflow-langfuse/`, con eventos de sesión. El plugin usa la API V2 `Plugin.define`.
+- **Subagentes, modelo y tokens.** Los subagentes son sesiones hijas (`parentID`) con nombre en `agent`. El modelo y los tokens por paso salen solo de `session.step.ended`.
+- **Encargo.** Se lee del inbox (`item.payload.text`) y del `input.prompt` del tool `subagent`, y se hereda en hijas y continuaciones.
+- **Uso acumulado.** `session.usage.updated` y `session.usage.recorded` traen el uso acumulado de la sesión. No envían tokens ni coste como campos de telemetría: solo lo guardan como `metadata.cumulativeUsage`, para no cobrar dos veces el mismo consumo.
+- **Límite de eventos.** No hay eventos `SubagentStart`/`Stop` ni allowlist de sandbox de proyecto.
+- **Envío.** Lanza `node send.mjs` con `spawn(process.env.NODE ?? "node", [script], …)`, **no `process.execPath`**, que en OpenCode Desktop/Electron es `opencode-cli`, no Node. `cwd` es la raíz del proyecto, `env` es `process.env`, y el evento va como JSON por stdin.
+- **Errores.** No traga errores: registra diagnóstico no-secret por stderr (`child.on("error", …)`, `stderr`, `close`, `exit`), sin imprimir claves ni payload. No rompe el agente; un fallo de envío encola en `.langfuse/telemetry-queue/`.
 
 ### Verificar en OpenCode Desktop
 
@@ -146,5 +158,3 @@ Los ítems se escriben a mano o se toman de una traza real con `--trace-id`, que
 La política de retención documentada para las trazas locales es de **30 días**. El paquete no ejecuta una purga automática: `reset --drop-data` es la orden que borra los datos de inmediato y la persona responsable decide cuándo lanzarla.
 
 `/setup-compliance` detecta este registro con la señal `traceMonitoring`, sin activarlo, y cita este documento como fuente en la DPIA y en la ficha del sistema: ver [COMPLIANCE.md](COMPLIANCE.md#registro-local-de-trazas).
-
-Esta documentación describe el comportamiento del paquete. No declara conformidad legal ni sustituye la evaluación que haga la persona responsable del proyecto.
