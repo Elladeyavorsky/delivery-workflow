@@ -22,8 +22,16 @@ import {
   isEmptyWait,
   issueOf,
   lastInputTokens,
+  listPending,
+  loadState,
   normalize,
+  pendingDirOf,
+  recordSubagent,
   runHook,
+  saveState,
+  statePath,
+  subagentLogOf,
+  SUBAGENT_RESULT,
 } from "../.apm/skills/cycle-guard/scripts/guard.mjs";
 import {
   apply,
@@ -508,4 +516,257 @@ push(null);
   assert.deepEqual(out, ["deny", "deny", "allow", "allow"]);
   assert.equal(afterHeavy, 1, "90464 con arranque de 48646 no compacta");
   assert.deepEqual(calls, [["interrupt", "root"], ["compact", "root"], ["compact", "light"]]);
+});
+// ── Contexto en OpenCode (#278) ──────────────────────────────────────────────
+
+// Ejecuta el plugin de OpenCode en un proceso hijo. `body` recibe `ask(sid, cmd)`,
+// `step(sid, total)` y `create(sid, parent?)`, y debe asignar `result`.
+// Devuelve { result, calls }: `calls` son las llamadas a compact/interrupt.
+function runOpencodePlugin(body) {
+  const dir = project();
+  mkdirSync(join(dir, ".agents/skills/cycle-guard/scripts"), { recursive: true });
+  writeFileSync(join(dir, ".agents/skills/cycle-guard/scripts/guard.mjs"), readFileSync(GUARD, "utf8"));
+  const plugin = join(root, ".apm/skills/cycle-guard/assets/opencode-plugin/index.ts");
+  const harness = join(dir, "harness.mjs");
+  writeFileSync(
+    harness,
+    `const mod = await import(${JSON.stringify(plugin)});
+const calls = [];
+let push;
+const ctx = {
+  location: { directory: ${JSON.stringify(dir)} },
+  event: { subscribe: () => ({ async *[Symbol.asyncIterator]() { while (true) { const e = await new Promise((r) => (push = r)); if (!e) return; yield e; } } }) },
+  permission: { hook: async (_n, cb) => { ctx.evaluate = cb; return { dispose() {} }; } },
+  session: { interrupt: async (x) => calls.push(["interrupt", x.sessionID]), compact: async (x) => calls.push(["compact", x.sessionID]) },
+};
+const dispose = await mod.setup(ctx);
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const send = async (e) => { await tick(); push(e); await tick(); };
+const ask = async (sessionID, command) => { const e = { sessionID, tool: "bash", input: { command } }; await ctx.evaluate(e); return { effect: e.effect ?? "allow", message: e.message ?? null }; };
+const create = (sessionID, parentID) => send({ type: "session.created", data: parentID ? { sessionID, parentID } : { sessionID } });
+const step = (sessionID, input) => send({ type: "session.step.ended", data: { sessionID, tokens: { input, cache: { read: 0, write: 0 } } } });
+let result = null;
+${body}
+console.log(JSON.stringify({ result, calls }));
+dispose();
+push(null);
+`,
+  );
+  const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", harness], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+
+test("el plugin de opencode rechaza con el contexto por encima del umbral", () => {
+  const { result } = runOpencodePlugin(`
+await create("ctx-deny");
+await step("ctx-deny", 13000);
+await step("ctx-deny", 90000);
+result = await ask("ctx-deny", "ls");`);
+  assert.equal(result.effect, "deny");
+  assert.match(result.message, /90000/);
+  assert.match(result.message, /80000/);
+});
+
+test("el plugin de opencode deja pasar con el contexto por debajo del umbral", () => {
+  const { result, calls } = runOpencodePlugin(`
+await create("ctx-allow");
+await step("ctx-allow", 13000);
+await step("ctx-allow", 70000);
+result = await ask("ctx-allow", "ls");`);
+  assert.equal(result.effect, "allow");
+  assert.deepEqual(calls, []);
+});
+
+test("el plugin de opencode pide la compactación una vez y la rearma al bajar del umbral", () => {
+  const { calls } = runOpencodePlugin(`
+await create("ctx-rearm");
+await step("ctx-rearm", 13000);
+await step("ctx-rearm", 90000);
+await step("ctx-rearm", 91000);
+await step("ctx-rearm", 70000);
+await step("ctx-rearm", 90000);
+result = true;`);
+  assert.equal(calls.filter(([kind, sid]) => kind === "compact" && sid === "ctx-rearm").length, 2);
+});
+
+test("el plugin de opencode no cuenta los pasos de las sesiones hijas para el contexto", () => {
+  const { result, calls } = runOpencodePlugin(`
+await create("ctx-child-root");
+await step("ctx-child-root", 13000);
+await create("ctx-child", "ctx-child-root");
+await step("ctx-child", 200000);
+await send({ type: "session.execution.succeeded", data: { sessionID: "ctx-child" } });
+result = await ask("ctx-child-root", "ls");`);
+  assert.equal(result.effect, "allow");
+  assert.equal(calls.some(([kind, sid]) => kind === "compact" && sid === "ctx-child"), false);
+  assert.equal(calls.some(([kind, sid]) => kind === "compact" && sid === "ctx-child-root"), false);
+});
+
+test("el plugin de opencode ignora los pasos sin tokens", () => {
+  const { result, calls } = runOpencodePlugin(`
+await create("ctx-zero");
+await step("ctx-zero", 0);
+await step("ctx-zero", 13000);
+await step("ctx-zero", 90000);
+await step("ctx-zero", 0);
+result = await ask("ctx-zero", "ls");`);
+  assert.equal(result.effect, "deny", "el paso de 0 tokens no borra el último total");
+  assert.equal(calls.filter(([kind, sid]) => kind === "compact" && sid === "ctx-zero").length, 1, "el paso de 0 tokens no rearma la compactación");
+});
+
+test("el plugin de opencode usa el mínimo sin punto de partida", () => {
+  assert.equal(contextThreshold(null), CONTEXT_LIMIT);
+  const { result, calls } = runOpencodePlugin(`
+await create("ctx-nobase");
+const before = await ask("ctx-nobase", "ls");
+await step("ctx-nobase", 0);
+const afterZero = await ask("ctx-nobase", "ls");
+result = { before: before.effect, afterZero: afterZero.effect };`);
+  assert.equal(result.before, "allow");
+  assert.equal(result.afterZero, "allow");
+  assert.equal(calls.length, 0);
+});
+
+// ── Subagentes pendientes por fichero (#271) ─────────────────────────────────
+
+const SESSION = "sp";
+const hookAt = (dir, payload, now) => runHook({ session_id: SESSION, ...payload }, { tool: "claude", env: {}, root: dir, now });
+const readPre = (id) => ({ hook_event_name: "PreToolUse", tool_use_id: id, tool_name: "Read", tool_input: { file_path: "x" } });
+const logEntries = (dir) =>
+  readFileSync(subagentLogOf(dir, SESSION), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+
+test("SubagentStart crea el fichero de pendiente y SubagentStop lo borra", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a1" }, NOW);
+  const pendingDir = pendingDirOf(dir, SESSION);
+  assert.deepEqual(readdirSync(pendingDir), ["a1.json"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(pendingDir, "a1.json"), "utf8")), { id: "a1", startedAt: NOW });
+  hookAt(dir, { hook_event_name: "SubagentStop", agent_id: "a1" }, NOW + 1);
+  assert.deepEqual(readdirSync(pendingDir), []);
+  assert.deepEqual(listPending(dir, SESSION, NOW + 2), []);
+});
+
+test("el rechazo por subagente pendiente nombra su id, su hora de arranque y la ruta del estado", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "X" }, NOW);
+  const r = hookAt(dir, { ...readPre("t1"), tool_name: "Bash", tool_input: { command: "git status" } }, NOW + 1000);
+  assert.equal(r.decision, "deny");
+  assert.ok(r.reason.startsWith(MESSAGES.pending), r.reason);
+  assert.match(r.reason, /Subagente pendiente: X,/);
+  assert.ok(r.reason.includes(new Date(NOW).toISOString()), "nombra la hora de arranque");
+  assert.ok(r.reason.includes(statePath(dir, SESSION)), "nombra la ruta del estado");
+  assert.match(r.reason, /\.cycle-guard\/sessions\//);
+  assert.equal(r.output.hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(r.output.hookSpecificOutput.permissionDecisionReason, r.reason);
+});
+
+test("una copia antigua del estado no reintroduce un subagente terminado", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a1" }, NOW);
+  // Llamada antigua: lee el estado y la lista de pendientes antes de que el subagente termine.
+  const stale = loadState(dir, SESSION);
+  stale.pending = listPending(dir, SESSION, NOW + 1);
+  assert.equal(stale.pending.length, 1, "la copia antigua ve el pendiente");
+  // El subagente termina mientras la llamada antigua sigue en marcha.
+  hookAt(dir, { hook_event_name: "SubagentStop", agent_id: "a1" }, NOW + 2);
+  // La llamada antigua guarda su copia con el pendiente dentro.
+  saveState(dir, SESSION, stale);
+  assert.equal(JSON.parse(readFileSync(statePath(dir, SESSION), "utf8")).pending.length, 1, "la copia guardada trae el pendiente viejo");
+  assert.deepEqual(listPending(dir, SESSION, NOW + 3), [], "la carpeta no tiene ningún pendiente");
+  const next = hookAt(dir, readPre("t2"), NOW + 4);
+  assert.equal(next.decision, "allow");
+});
+
+test("el registro anota el arranque y la parada de cada subagente con su hora", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a1" }, NOW);
+  hookAt(dir, { hook_event_name: "SubagentStop", agent_id: "a1" }, NOW + 5000);
+  const [start, stop] = logEntries(dir);
+  assert.equal(start.event, "SubagentStart");
+  assert.equal(start.id, "a1");
+  assert.equal(start.result, SUBAGENT_RESULT.created);
+  assert.equal(start.at, new Date(NOW).toISOString());
+  assert.equal(stop.event, "SubagentStop");
+  assert.equal(stop.id, "a1");
+  assert.equal(stop.result, SUBAGENT_RESULT.retired);
+  assert.equal(stop.at, new Date(NOW + 5000).toISOString());
+});
+
+test("un SubagentStop con otro id retira el más antiguo y lo anota", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "X" }, NOW);
+  hookAt(dir, { hook_event_name: "SubagentStop", agent_id: "Y" }, NOW + 1);
+  assert.deepEqual(readdirSync(pendingDirOf(dir, SESSION)), []);
+  const last = logEntries(dir).at(-1);
+  assert.equal(last.id, "Y");
+  assert.equal(last.result, SUBAGENT_RESULT.oldest);
+  assert.equal(hookAt(dir, readPre("t1"), NOW + 2).decision, "allow");
+});
+
+test("un SubagentStop sin id retira el más antiguo", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a1" }, NOW);
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a2" }, NOW + 10);
+  hookAt(dir, { hook_event_name: "SubagentStop" }, NOW + 20);
+  assert.deepEqual(readdirSync(pendingDirOf(dir, SESSION)), ["a2.json"]);
+  const last = logEntries(dir).at(-1);
+  assert.equal(last.result, SUBAGENT_RESULT.oldest);
+  assert.equal(hookAt(dir, readPre("t1"), NOW + 21).decision, "deny", "a2 sigue pendiente");
+});
+
+test("un SubagentStop sin pendientes lo anota y no falla", () => {
+  const dir = project();
+  const r = hookAt(dir, { hook_event_name: "SubagentStop", agent_id: "a9" }, NOW);
+  assert.equal(r.decision, "allow");
+  assert.equal(logEntries(dir).at(-1).result, SUBAGENT_RESULT.none);
+});
+
+test("un fichero de pendiente que no se lee se ignora, se borra y avisa por stderr", () => {
+  const dir = project();
+  const pendingDir = pendingDirOf(dir, SESSION);
+  mkdirSync(pendingDir, { recursive: true });
+  writeFileSync(join(pendingDir, "roto.json"), "{no es json");
+  const warnings = [];
+  const write = process.stderr.write;
+  process.stderr.write = (chunk) => {
+    warnings.push(String(chunk));
+    return true;
+  };
+  let r;
+  try {
+    r = hookAt(dir, readPre("t1"), NOW);
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.equal(r.decision, "allow", "el fichero ilegible no bloquea");
+  assert.equal(existsSync(join(pendingDir, "roto.json")), false, "el fichero se borra");
+  assert.match(warnings.join(""), /pendiente ilegible, se ignora y se borra: roto\.json/);
+});
+
+test("un pendiente caducado no bloquea y su fichero se borra", () => {
+  const dir = project();
+  hookAt(dir, { hook_event_name: "SubagentStart", agent_id: "a1" }, NOW);
+  const r = hookAt(dir, { ...readPre("t1"), tool_name: "Bash", tool_input: { command: "git status" } }, NOW + PENDING_TTL_MS + 1);
+  assert.equal(r.decision, "allow");
+  assert.deepEqual(readdirSync(pendingDirOf(dir, SESSION)), []);
+});
+
+test("el registro de subagentes conserva solo las últimas 200 líneas", () => {
+  const dir = project();
+  for (let i = 0; i < 205; i += 1) recordSubagent(dir, SESSION, { event: "SubagentStart", id: `a${i}`, result: SUBAGENT_RESULT.created }, NOW + i);
+  const lines = readFileSync(subagentLogOf(dir, SESSION), "utf8").trim().split("\n");
+  assert.equal(lines.length, 200);
+  assert.equal(JSON.parse(lines[0]).id, "a5");
+  assert.equal(JSON.parse(lines.at(-1)).id, "a204");
+});
+
+test("el plugin de opencode no cambia por #271: no toca los ficheros de pendientes", () => {
+  const source = readFileSync(join(root, ".apm/skills/cycle-guard/assets/opencode-plugin/index.ts"), "utf8");
+  assert.doesNotMatch(source, /listPending|writePending|removePending|recordSubagent|pendingDirOf|subagentLogOf|saveState|loadState/);
+});
+
+test("sync-cycle-guard --check da cero copias desfasadas", () => {
+  const r = spawnSync(process.execPath, [join(root, ".github/scripts/sync-cycle-guard.mjs"), "--check"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
 });

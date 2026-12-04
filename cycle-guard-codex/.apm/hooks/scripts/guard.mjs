@@ -10,7 +10,7 @@
 //   3. contexto por encima del umbral → rechazo; el umbral es max(mínimo, contexto del primer mensaje del asistente + 50.000);
 //   4. espera vacía (`true`, `sleep N`, `echo …`) → rechazo; el segundo intento corta el turno.
 // Un fallo interno deja pasar la llamada y escribe un diagnóstico por stderr.
-import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, fstatSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, fstatSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -20,6 +20,7 @@ export const CONTEXT_LIMIT = 80000;
 export const CONTEXT_MARGIN = 50000;
 export const PENDING_TTL_MS = 30 * 60 * 1000;
 const SEEN_MAX = 50;
+const SUBAGENT_LOG_MAX = 200;
 const TAIL_BYTES = 64 * 1024;
 
 export const MESSAGES = {
@@ -180,6 +181,11 @@ export function emptyState() {
   return { pending: [], strikes: 0, waitStrikes: 0, issue: null, seen: {}, subagents: [], contextBaseline: null };
 }
 
+/** El id de un subagente pendiente: el de la herramienta, o el de la llamada, o uno con la hora. */
+export function pendingIdOf(norm, now = Date.now()) {
+  return norm.agentKey ?? norm.callId ?? `pending-${now}`;
+}
+
 function prunePending(state, now) {
   state.pending = (state.pending ?? []).filter((p) => now - Number(p.startedAt ?? 0) < PENDING_TTL_MS);
 }
@@ -222,7 +228,7 @@ export function decide(norm, inputState, { now = Date.now(), contextTokens = nul
       state.waitStrikes = 0;
       return allow;
     case "subagent_start": {
-      const id = norm.agentKey ?? norm.callId ?? `pending-${now}`;
+      const id = pendingIdOf(norm, now);
       state.pending = state.pending.filter((p) => p.id !== id);
       state.pending.push({ id, startedAt: now });
       if (norm.agentKey && !state.subagents.includes(norm.agentKey)) state.subagents.push(norm.agentKey);
@@ -379,14 +385,105 @@ export function loadState(root, session) {
   }
 }
 
-export function saveState(root, session, state) {
-  const dir = join(root, STATE_DIR);
-  mkdirSync(dir, { recursive: true });
+function ensureStateDir(root) {
+  mkdirSync(join(root, STATE_DIR), { recursive: true });
   const ignore = join(root, ".cycle-guard", ".gitignore");
   if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+}
+
+export function saveState(root, session, state) {
+  ensureStateDir(root);
   const path = statePath(root, session);
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify({ ...state, updatedAt: Date.now() })}\n`);
+  renameSync(tmp, path);
+}
+
+// ── Subagentes pendientes: un fichero por subagente (#271) ───────────────────
+// Solo SubagentStart crea su fichero y SubagentStop lo borra. Las llamadas del orquestador
+// solo leen la carpeta, así que una copia antigua del estado compartido no puede volver a meter un pendiente.
+
+export const SUBAGENT_RESULT = {
+  created: "creado",
+  retired: "retirado",
+  oldest: "sin coincidencia: retirado el más antiguo",
+  none: "sin coincidencia: no había pendientes",
+};
+
+export function pendingDirOf(root, session) {
+  return join(root, STATE_DIR, `${safeId(session)}.pending`);
+}
+
+export function subagentLogOf(root, session) {
+  return join(root, STATE_DIR, `${safeId(session)}.subagents.log`);
+}
+
+function removeFile(path) {
+  try {
+    unlinkSync(path);
+  } catch {
+    /* ya no está */
+  }
+}
+
+/** Los pendientes de la sesión, del más antiguo al más nuevo. Caducados y no legibles se borran. */
+export function listPending(root, session, now = Date.now()) {
+  const dir = pendingDirOf(root, session);
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    let entry;
+    try {
+      entry = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof entry?.id !== "string" || !Number.isFinite(Number(entry.startedAt))) throw new Error("formato desconocido");
+    } catch (e) {
+      process.stderr.write(`[cycle-guard] pendiente ilegible, se ignora y se borra: ${name}: ${e?.message ?? e}\n`);
+      removeFile(file);
+      continue;
+    }
+    const startedAt = Number(entry.startedAt);
+    if (now - startedAt >= PENDING_TTL_MS) {
+      removeFile(file);
+      continue;
+    }
+    out.push({ id: entry.id, startedAt, file });
+  }
+  return out.sort((a, b) => a.startedAt - b.startedAt);
+}
+
+export function writePending(root, session, id, now = Date.now()) {
+  ensureStateDir(root);
+  const dir = pendingDirOf(root, session);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${safeId(id)}.json`);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ id, startedAt: now })}\n`);
+  renameSync(tmp, path);
+}
+
+/** Retira el pendiente del id dado; si no hay ninguno con ese id, el más antiguo. Devuelve el resultado del registro. */
+export function removePending(root, session, agentKey, now = Date.now()) {
+  const pending = listPending(root, session, now);
+  if (pending.length === 0) return SUBAGENT_RESULT.none;
+  const match = agentKey ? pending.find((p) => p.id === agentKey) : null;
+  if (match) {
+    removeFile(match.file);
+    return SUBAGENT_RESULT.retired;
+  }
+  removeFile(pending[0].file);
+  return SUBAGENT_RESULT.oldest;
+}
+
+/** Añade una línea al registro de la sesión y conserva solo las últimas `SUBAGENT_LOG_MAX`. */
+export function recordSubagent(root, session, entry, now = Date.now()) {
+  ensureStateDir(root);
+  const path = subagentLogOf(root, session);
+  const previous = existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : [];
+  const lines = [...previous, JSON.stringify({ at: new Date(now).toISOString(), ...entry })].slice(-SUBAGENT_LOG_MAX);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${lines.join("\n")}\n`);
   renameSync(tmp, path);
 }
 
@@ -415,20 +512,45 @@ function projectRoot(norm, env) {
   return env.CLAUDE_PROJECT_DIR || env.CURSOR_PROJECT_DIR || norm.cwd || process.cwd();
 }
 
+/** Si el rechazo es por subagente en marcha, nombra el pendiente más antiguo, su hora y la ruta del estado (RF-07). */
+function withPendingDetail(result, pending, root, session) {
+  const blocked = result.decision === "deny" || result.decision === "stop";
+  const base = result.reason === MESSAGES.pending || result.reason === MESSAGES.pendingStop;
+  if (!blocked || !base || pending.length === 0) return result;
+  const oldest = pending[0];
+  const detail = ` Subagente pendiente: ${oldest.id}, arrancó ${new Date(oldest.startedAt).toISOString()}. Estado: ${statePath(root, session)}.`;
+  return { ...result, reason: `${result.reason}${detail}` };
+}
+
 /** Procesa un payload ya leído. Devuelve el objeto que va por stdout. */
 export function runHook(payload, { tool, env = process.env, now = Date.now(), root: rootOverride } = {}) {
   // Cursor importa los hooks de `.claude/`: la copia de Claude calla dentro de Cursor.
   if (tool === "claude" && env.CURSOR_VERSION) return { output: {}, decision: "allow", skipped: "cursor" };
   const norm = normalize(tool, payload);
   const root = rootOverride ?? projectRoot(norm, env);
-  const state = loadState(root, norm.session);
+  const session = norm.session;
+  const state = loadState(root, session);
+  // Los pendientes vienen de su carpeta, no del estado compartido: así una copia antigua no los reintroduce.
+  const pending = listPending(root, session, now);
+  state.pending = pending;
   const isOrchestratorCall = norm.kind === "pre_tool" && callerOf(norm, state) === "orchestrator";
   const forClaude = tool === "claude" && isOrchestratorCall;
   const contextTokens = forClaude ? lastInputTokens(norm.transcriptPath) : null;
   const contextBaseline = forClaude ? (isPositive(state.contextBaseline) ? state.contextBaseline : firstInputTokens(norm.transcriptPath)) : null;
   const result = decide(norm, state, { now, contextTokens, contextLimit: contextLimitFrom(env), contextBaseline });
-  saveState(root, norm.session, result.state);
-  return { output: formatOutput(tool, norm, result), decision: result.decision, reason: result.reason };
+  if (norm.kind === "subagent_start") {
+    const id = pendingIdOf(norm, now);
+    writePending(root, session, id, now);
+    recordSubagent(root, session, { event: norm.event, id, result: SUBAGENT_RESULT.created }, now);
+  } else if (norm.kind === "subagent_stop") {
+    const outcome = removePending(root, session, norm.agentKey, now);
+    recordSubagent(root, session, { event: norm.event, id: norm.agentKey, result: outcome }, now);
+  }
+  const shared = { ...result.state };
+  delete shared.pending;
+  saveState(root, session, shared);
+  const final = withPendingDetail(result, pending, root, session);
+  return { output: formatOutput(tool, norm, final), decision: final.decision, reason: final.reason };
 }
 
 async function readStdin() {
