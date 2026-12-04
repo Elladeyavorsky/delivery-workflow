@@ -55,13 +55,13 @@ El paso siguiente a un subagente empieza cuando llega su resultado. Si la herram
 
 **Qué subagente, nuevo o el mismo.** `code-developer` y `code-tester` se lanzan siempre nuevos. `concept-developer` y `concept-tester` se abren nuevos la primera vez en la issue y después se continúan si la herramienta lo permite (con su id o `sessionID`), reutilizando lo que ya leyeron. El encargo de documentación final del cierre (paso 3.1) es la excepción: se abre siempre en sesión nueva, aunque se pueda continuar el `concept-developer` de la issue; los demás encargos se continúan cuando la herramienta lo permite.
 
-**Qué lee cada uno.** El encargo dice qué pedir a `issue-spec read`, para que nadie lea la issue entera ni rondas ajenas del plan sin necesitarlas:
+**Qué lee cada uno.** El encargo sigue con el bloque `Issue` / `Huella` / `Ronda` / `Task`; cada subagente lanza `node ".agents/skills/issue-spec/scripts/issue-spec.mjs"` (en Claude Code, `node ".claude/skills/issue-spec/scripts/issue-spec.mjs"`) con lo que necesita. `read --round N` recorta `## Plan` por audiencia: código por defecto (análisis, diseño y su `### Ronda N`); tests si `--task` es de `code-tester` o `--audience tests` (además estrategia y traducción a tests); cierre (análisis, diseño y comprobación de concepto, sin otras rondas).
 
-- `code-developer`: `--section spec,plan --task <su task> --round <su ronda>`.
-- `code-tester`: `--section spec,plan --round <su ronda>` y, con `--task`, cada task suya sin marcar.
-- `concept-developer`: el cuerpo entero en la ronda 0 y al cambiar la spec; en el cierre y en observaciones, solo las secciones que va a tocar.
+- `code-developer`: `read N --section spec,plan --task <su task> --round <su ronda>` (audiencia `code` por el agente de la task).
+- `code-tester`: `read N --section spec,plan --round <su ronda> --audience tests`; en TASK-01, solo `read N --task TASK-01` y ejecutar la suite.
+- `concept-developer`: el cuerpo entero en la ronda 0 y al cambiar la spec; en el cierre y en observaciones, solo las secciones que vas a tocar.
 - `concept-tester`: el cuerpo entero. Es el único que revisa la issue acumulada.
-- `orquestador`: `issue-spec status N` e `issue-spec rounds N`; nunca lee `## Spec` ni `## Plan` completos (salvo al escribir la spec corta del ciclo lite).
+- `orquestador`: `status N` e `rounds N` del mismo script; nunca lee `## Spec` ni `## Plan` completos (salvo al escribir la spec corta del ciclo lite).
 
 Las guías (`data-protection-guideline`, `layered-architecture-guideline`) se leen por su checklist; un artículo o referencia solo si un ítem que aplica lo cita.
 

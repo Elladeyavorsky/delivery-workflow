@@ -294,25 +294,79 @@ export function taskRound(block) {
   return match ? match[1].toLowerCase() : null;
 }
 
-// Filtra «## Plan» dejando las subsecciones compartidas y solo la «### Ronda R» pedida.
-// Si el plan no tiene ningún encabezado «### Ronda …», lo devuelve entero.
-export function filterPlanByRound(plan, round) {
+const PLAN_ROUND_HEADING = /^### Ronda (0|[1-9]|cierre)\b/i;
+
+const PLAN_SHARED_FOR_AUDIENCE = {
+  code: new Set([
+    "Análisis de impacto",
+    "Diseño técnico",
+    "Riesgos y mitigaciones",
+    "Capas",
+    "Estilo",
+  ]),
+  tests: new Set([
+    "Análisis de impacto",
+    "Diseño técnico",
+    "Riesgos y mitigaciones",
+    "Capas",
+    "Estilo",
+    "Estrategia de testing",
+    "Traducción a tests",
+  ]),
+  cierre: new Set(["Análisis de impacto", "Diseño técnico", "Comprobación de concepto"]),
+};
+
+function planSectionTitle(chunk) {
+  return chunk.match(/^### (.+?)$/m)?.[1]?.trim() ?? "";
+}
+
+// Audiencia del plan filtrado por ronda: code-developer (code), code-tester (tests), cierre del bloque (cierre) o sin recorte de subsecciones compartidas (concept).
+export function inferPlanAudience({ taskBlock, round } = {}) {
+  if (taskBlock) {
+    const agent = taskBlock.match(/\*\*Agente:\*\*\s*`([^`]+)`/)?.[1];
+    if (agent === "code-tester") return "tests";
+    if (agent === "code-developer") return "code";
+  }
+  const target = round !== undefined && round !== null ? String(round).toLowerCase() : null;
+  if (target === "cierre") return "cierre";
+  if (target !== null) return "code";
+  return "concept";
+}
+
+// Filtra «## Plan» por audiencia y por «### Ronda R». Si el plan no tiene encabezados «### Ronda …», lo devuelve entero.
+export function filterPlanByRound(plan, round, audience = "concept") {
   const text = normalize(plan ?? "").trim();
   if (!text || round === undefined || round === null) return text;
   const chunks = text.split(/^(?=### )/m).map((chunk) => chunk.trim()).filter(Boolean);
-  const roundHeading = /^### Ronda (0|[1-9]|cierre)\b/i;
-  if (!chunks.some((chunk) => roundHeading.test(chunk))) return text;
+  if (!chunks.some((chunk) => PLAN_ROUND_HEADING.test(chunk))) return text;
   const target = String(round).toLowerCase();
+  const aud = String(audience).toLowerCase();
   return chunks
     .filter((chunk) => {
-      const match = chunk.match(roundHeading);
-      return !match || match[1].toLowerCase() === target;
+      const match = chunk.match(PLAN_ROUND_HEADING);
+      if (match) {
+        if (target === "cierre") return false;
+        return match[1].toLowerCase() === target;
+      }
+      if (aud === "concept") return true;
+      if (aud === "cierre") return PLAN_SHARED_FOR_AUDIENCE.cierre.has(planSectionTitle(chunk));
+      const allowed = PLAN_SHARED_FOR_AUDIENCE[aud] ?? PLAN_SHARED_FOR_AUDIENCE.code;
+      return allowed.has(planSectionTitle(chunk));
     })
     .join("\n\n");
 }
 
+function parsePlanAudience(value) {
+  const audience = String(value ?? "").toLowerCase();
+  if (!audience) return null;
+  if (!["code", "tests", "concept", "cierre"].includes(audience)) {
+    throw new IssueSpecError("--audience tiene que ser code, tests, concept o cierre.", 1);
+  }
+  return audience;
+}
+
 // Lo que pide `read`: el cuerpo entero, una sección, varias (con su encabezado) o el bloque de una task.
-export function readParts(body, { section, task, round } = {}) {
+export function readParts(body, { section, task, round, audience } = {}) {
   if (round !== undefined && !/^(?:0|[1-9]|cierre)$/i.test(String(round))) {
     throw new IssueSpecError("--round tiene que ser 0, de 1 a 9 o cierre.", 1);
   }
@@ -326,9 +380,11 @@ export function readParts(body, { section, task, round } = {}) {
   const block = task ? taskBlock(parsed.sections.tasks, task) : null;
   if (task && !block) throw new IssueSpecError(`La issue no tiene la task ${task}.`, 1);
   const effectiveRound = round !== undefined ? String(round).toLowerCase() : block ? taskRound(block) : null;
+  const planAudience =
+    parsePlanAudience(audience) ?? (effectiveRound ? inferPlanAudience({ taskBlock: block, round: effectiveRound }) : "concept");
   const contentOf = (name) => {
     if (name === "top") return parsed.top;
-    if (name === "plan" && effectiveRound) return filterPlanByRound(parsed.sections.plan ?? "", effectiveRound);
+    if (name === "plan" && effectiveRound) return filterPlanByRound(parsed.sections.plan ?? "", effectiveRound, planAudience);
     return parsed.sections[name] ?? "";
   };
   if (names.length === 1 && !task) return contentOf(names[0]);
@@ -575,7 +631,7 @@ function parseArgs(args) {
   const [command, number, ...rest] = args;
   if (!command || !/^\d+$/.test(number ?? "")) {
     throw new IssueSpecError(
-      "Uso: can-edit N | status N [--revision] | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] [--round 0|1..9|cierre] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] [--reset-tasks] | tick N TASK-NN [TASK-NN …] --expect-top H [--revision] | close-round N F [TASK-NN …] [--expect-top H] [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] [--summary] | revision N F",
+      "Uso: can-edit N | status N [--revision] | read N [--revision] [--section top|spec|plan|tasks[,…]] [--task TASK-NN] [--round 0|1..9|cierre] [--audience code|tests|concept|cierre] | top-hash N [--revision] | write N --expect-top H [--revision] [--spec F] [--plan F] [--tasks F] [--reset-tasks] | tick N TASK-NN [TASK-NN …] --expect-top H [--revision] | close-round N F [TASK-NN …] [--expect-top H] [--revision] | state N Borrador|Implementada|Fallida --expect-top H [--revision] | comment N F | rounds N [--revision] [--since-close] [--accept LOGINS] | trace N [--revision] [--accept LOGINS] | reviews N [--accept LOGINS] [--simple] [--summary] | revision N F",
       1,
     );
   }
@@ -764,7 +820,12 @@ async function execute(
 
   if (command === "read") {
     const { body } = await source();
-    return readParts(body, { section: options.section, task: options.task, round: options.round });
+    return readParts(body, {
+      section: options.section,
+      task: options.task,
+      round: options.round,
+      audience: options.audience,
+    });
   }
   if (command === "status") {
     const { body } = await source();

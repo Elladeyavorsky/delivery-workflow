@@ -7,7 +7,7 @@ import {
   parseBody, hashTop, preserveCheckedTasks, replaceSections, tickTasks, tickTask, setState, findSecret, run, MAX_BODY,
   isRevisionComment, latestRevision, nextRevisionNumber, ensureRevisionHeader, formatReviewNotes,
   isTrusted, TRUSTED_ROLES, roundMark, sinceLastClose, untracedTasks, NOTHING_PENDING, isBot,
-  filterPlanByRound, taskRound, formatStatus,
+  filterPlanByRound, inferPlanAudience, taskRound, formatStatus,
 } from "../.apm/skills/issue-spec/scripts/issue-spec.mjs";
 
 const TOP = "## Qué hay que hacer\n\nAlgo.\n\n## Cómo probarlo\n\n1. Mirar.\n\nRevisan: Ada";
@@ -824,6 +824,10 @@ const ROUNDED = [
   "- `a.mjs`",
   "### Diseño técnico",
   "Común.",
+  "### Estrategia de testing",
+  "- Unitarios: pytest",
+  "### Traducción a tests",
+  "- Escenario A → `tests/a_test.py::test_a`",
   "### Ronda 1",
   "Detalle de la ronda 1.",
   "### Ronda 2: Orquestador",
@@ -837,19 +841,40 @@ const ROUNDED = [
   "### Fase 2: Implementación\n\n- [ ] **TASK-02:** Primera capa\n  - **Agente:** `code-developer`\n  - **Ronda:** 1\n- [ ] **TASK-03:** Segunda capa\n  - **Agente:** `code-developer`\n  - **Ronda:** 2",
 ].join("\n\n");
 
-test("read --round y --task con Ronda filtran Plan dejando las secciones compartidas y la ronda pedida", async () => {
+test("read --round y --task con Ronda filtran Plan por audiencia y por ronda", async () => {
   const call = async () => JSON.stringify({ body: ROUNDED });
+  const fullPlan = parseBody(ROUNDED).sections.plan;
+  const unfiltered = Buffer.byteLength(filterPlanByRound(fullPlan, "2", "concept"), "utf8");
+  const codePlan = Buffer.byteLength(filterPlanByRound(fullPlan, "2", "code"), "utf8");
+  const testsPlan = Buffer.byteLength(filterPlanByRound(fullPlan, "2", "tests"), "utf8");
+  assert.ok(unfiltered > testsPlan && testsPlan > codePlan, `bytes concept ${unfiltered} > tests ${testsPlan} > code ${codePlan}`);
+
   const r2 = await run(["read", "7", "--section", "spec,plan", "--round", "2"], { run: call });
   assert.match(r2, /### Análisis de impacto/);
   assert.match(r2, /### Diseño técnico/);
   assert.match(r2, /### Ronda 2: Orquestador\n\nDetalle de la ronda 2\./);
-  assert.match(r2, /### Comprobación de concepto/);
+  assert.doesNotMatch(r2, /### Traducción a tests|### Comprobación de concepto/);
   assert.doesNotMatch(r2, /Ronda 1|Detalle de la ronda 1|Ronda 3|Detalle de la ronda 3/);
+
+  const testsRound = await run(["read", "7", "--section", "plan", "--round", "2", "--audience", "tests"], { run: call });
+  assert.match(testsRound, /### Estrategia de testing/);
+  assert.match(testsRound, /### Traducción a tests/);
+  assert.doesNotMatch(testsRound, /### Comprobación de concepto/);
+
+  const codeTask = await run(["read", "7", "--section", "spec,plan", "--task", "TASK-02", "--round", "1"], { run: call });
+  assert.match(codeTask, /### Ronda 1\n\nDetalle de la ronda 1\./);
+  assert.doesNotMatch(codeTask, /Comprobación de concepto|Traducción a tests|Estrategia de testing/);
+  assert.match(codeTask, /\*\*TASK-02:\*\* Primera capa/);
 
   const viaTask = await run(["read", "7", "--section", "spec,plan", "--task", "TASK-03"], { run: call });
   assert.match(viaTask, /### Ronda 2: Orquestador/);
-  assert.doesNotMatch(viaTask, /Ronda 1|Ronda 3/);
+  assert.doesNotMatch(viaTask, /Ronda 1|Ronda 3|Comprobación de concepto/);
   assert.match(viaTask, /\*\*TASK-03:\*\* Segunda capa/);
+
+  const cierre = await run(["read", "7", "--section", "plan", "--round", "cierre"], { run: call });
+  assert.match(cierre, /### Diseño técnico/);
+  assert.match(cierre, /### Comprobación de concepto/);
+  assert.doesNotMatch(cierre, /### Ronda 1|### Traducción a tests|Detalle de la ronda/);
 
   const noRoundHeaders = await run(["read", "7", "--section", "plan", "--round", "2"], {
     run: async () => JSON.stringify({ body: FULL }),
@@ -857,6 +882,24 @@ test("read --round y --task con Ronda filtran Plan dejando las secciones compart
   assert.equal(noRoundHeaders, "P");
   assert.equal(taskRound("- [ ] **TASK-03:** X\n  - **Agente:** `code-developer`\n  - **Ronda:** 2"), "2");
   assert.equal(filterPlanByRound("### Diseño técnico\n\nComún", "2"), "### Diseño técnico\n\nComún");
+  assert.equal(inferPlanAudience({ taskBlock: "- **Agente:** `code-developer`" }), "code");
+  assert.equal(inferPlanAudience({ taskBlock: "- **Agente:** `code-tester`" }), "tests");
+  assert.equal(inferPlanAudience({ round: "1" }), "code");
+  assert.equal(inferPlanAudience({ round: "cierre" }), "cierre");
+});
+
+test("read con --audience desconocido sale con 1 y no escribe en la issue (CB-01)", async () => {
+  const calls = [];
+  const call = async (args) => {
+    calls.push(args);
+    if (args[0] === "issue" && args[1] === "view") return JSON.stringify({ body: ROUNDED });
+    return "";
+  };
+  await assert.rejects(
+    run(["read", "7", "--section", "plan", "--round", "1", "--audience", "bogus"], { run: call }),
+    (error) => error.code === 1 && /--audience tiene que ser code, tests, concept o cierre/.test(error.message),
+  );
+  assert.ok(!calls.some((args) => args[0] === "issue" && args[1] === "edit"));
 });
 
 test("status devuelve Estado, Huella, recuento de tasks y siguiente task sin marcar", async () => {

@@ -24,6 +24,15 @@ const CYCLE_AGENTS = [
   "legal-advisor.agent.md",
 ];
 
+const ISSUE_SPEC_CYCLE_AGENTS = [
+  "code-developer.agent.md",
+  "code-tester.agent.md",
+  "concept-developer.agent.md",
+  "concept-tester.agent.md",
+];
+
+const NODE_ISSUE_SPEC = /node "\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs"/;
+
 const PARSE_PATTERNS = [
   String.raw`^Issue:\s+([1-9][0-9]*)\s*$`,
   String.raw`^Huella:\s+([0-9a-f]+)\s*$`,
@@ -153,10 +162,12 @@ test("reduccion_de_tokens_prioridades_1_a_5_1", () => {
   const codeTest = readFileSync(join(AGENTS, "code-tester.agent.md"), "utf8");
 
   // Prioridad 1: lectura filtrada por ronda en code-developer y code-tester
-  assert.match(skill, /`code-developer`: `--section spec,plan --task <su task> --round <su ronda>`/);
-  assert.match(skill, /`code-tester`: `--section spec,plan --round <su ronda>`/);
-  assert.match(codeDev, /issue-spec read N --section spec,plan --task TASK-NN --round R/);
-  assert.match(codeTest, /issue-spec read N --section spec,plan --round R/);
+  assert.match(skill, /`code-developer`: `read N --section spec,plan --task <su task> --round <su ronda>`/);
+  assert.match(skill, /`code-tester`: `read N --section spec,plan --round <su ronda> --audience tests`/);
+  assert.match(skill, /TASK-01, solo `read N --task TASK-01`/);
+  assert.match(codeDev, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --section spec,plan --task TASK-NN --round R/);
+  assert.match(codeTest, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --task TASK-01/);
+  assert.match(codeTest, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --section spec,plan --round R --audience tests/);
 
   // Prioridad 2: agrupación de tasks en rondas cohesivas por capa (objetivo 2-5 rondas)
   assert.match(conceptDev, /2 a 5 rondas de código por issue/);
@@ -177,4 +188,11 @@ test("reduccion_de_tokens_prioridades_1_a_5_1", () => {
   assert.match(conceptDev, /`read` con `offset` y `limit`, `grep` y `glob`/);
   assert.match(conceptDev, /agrupa las ediciones por documento/);
   assert.match(conceptTest, /`read` con `offset` y `limit`, `grep` y `glob`/);
+});
+
+test("invocacion_issue_spec_con_ruta_node_en_los_cuatro_agentes_del_ciclo", () => {
+  for (const file of ISSUE_SPEC_CYCLE_AGENTS) {
+    const text = readFileSync(join(AGENTS, file), "utf8");
+    assert.match(text, NODE_ISSUE_SPEC, `${file}: debe invocar issue-spec con node y la ruta bajo .agents/skills`);
+  }
 });
