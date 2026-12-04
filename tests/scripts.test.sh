@@ -55,7 +55,7 @@ git config user.name Test
 echo .env >.gitignore
 git add .gitignore
 git commit -q -m init
-echo "GITHUB_TOKEN=token-del-env" >.env
+echo "FORGE_TOKEN=token-del-env" >.env
 git push -q origin HEAD:main HEAD:staging
 git fetch -q origin
 
@@ -63,9 +63,9 @@ git fetch -q origin
 ghsh="${skills}/manage-issue/scripts/gh.sh"
 check "gh.sh lanza gh" env GH_TOKEN=token-de-la-sesion GITHUB_TOKEN=token-de-la-sesion bash "$ghsh" repo view
 check "gh.sh pasa el token del .env" test "$(cat "$FAKE_GH_TOKEN")" = token-del-env
-printf '# comentario\nexport GITHUB_TOKEN = "token con comillas"\r\n' >.env
+printf '# comentario\nexport FORGE_TOKEN = "token con comillas"\r\n' >.env
 check "gh.sh rechaza un token con espacios" bash -c "! bash '$ghsh' repo view 2>/dev/null"
-printf '# comentario\nexport GITHUB_TOKEN="token-entre-comillas"\r\n' >.env
+printf '# comentario\nexport FORGE_TOKEN="token-entre-comillas"\r\n' >.env
 bash "$ghsh" repo view >/dev/null 2>&1
 check "gh.sh quita export, comillas y retorno de carro" test "$(cat "$FAKE_GH_TOKEN")" = token-entre-comillas
 mv .env env.bak
@@ -77,13 +77,24 @@ mv env.bak .env
 git rm -q --cached .gitignore && mv .gitignore gitignore.bak
 check "con el .env fuera de .gitignore, gh.sh falla" bash -c "! bash '$ghsh' repo view 2>/dev/null"
 mv gitignore.bak .gitignore && git add .gitignore
-printf 'GITHUB_TOKEN=token-con-comentario  # mi token\n' >.env
+printf 'FORGE_TOKEN=token-con-comentario  # mi token\n' >.env
 bash "$ghsh" repo view >/dev/null 2>&1
 check "gh.sh quita un comentario detrás del token" test "$(cat "$FAKE_GH_TOKEN")" = token-con-comentario
-printf 'GITHUB_TOKEN="token-entre-comillas" # mi token\n' >.env
+printf 'FORGE_TOKEN="token-entre-comillas" # mi token\n' >.env
 bash "$ghsh" repo view >/dev/null 2>&1
 check "gh.sh quita un comentario detrás de las comillas" test "$(cat "$FAKE_GH_TOKEN")" = token-entre-comillas
-echo "GITHUB_TOKEN=token-del-env" >.env
+echo "FORGE_TOKEN=token-del-env" >.env
+printf 'GITHUB_TOKEN=token-antiguo\n' >.env
+bash "$ghsh" repo view >/dev/null 2>&1
+check "gh.sh sigue leyendo GITHUB_TOKEN si no hay FORGE_TOKEN" test "$(cat "$FAKE_GH_TOKEN")" = token-antiguo
+check "check-status dice qué variable dio el token" bash -c "\"${skills}/check-status/scripts/check-status.sh\" | grep -q '^Token de GitHub: GITHUB_TOKEN en .env'"
+printf 'GITHUB_TOKEN=token-antiguo\nFORGE_TOKEN=token-nuevo\n' >.env
+bash "$ghsh" repo view >/dev/null 2>&1
+check "con las dos, gh.sh usa FORGE_TOKEN" test "$(cat "$FAKE_GH_TOKEN")" = token-nuevo
+printf 'FORGE_TOKEN=\nGITHUB_TOKEN=token-antiguo\n' >.env
+bash "$ghsh" repo view >/dev/null 2>&1
+check "un FORGE_TOKEN vacío cae en GITHUB_TOKEN" test "$(cat "$FAKE_GH_TOKEN")" = token-antiguo
+echo "FORGE_TOKEN=token-del-env" >.env
 check "gh.sh deja el token para GitHub Enterprise" test "$(bash -c "source '$ghsh'; load_github_token; echo \$GH_ENTERPRISE_TOKEN")" = token-del-env
 git worktree add -q "${work}/worktree" -b worktree-test 2>/dev/null
 check "en un worktree, gh.sh usa el .env de la copia principal" bash -c "cd '${work}/worktree' && bash '$ghsh' repo view"
@@ -208,7 +219,7 @@ check "ISSUE_SPEC_GH no salta gh.sh" test "$(ISSUE_SPEC_GH=/usr/bin/false node "
 
 # check-status: informa del token del .env, de su cuenta y de Node.
 status=$("${skills}/check-status/scripts/check-status.sh")
-check "check-status lee el token del .env" grep -q "^Token de GitHub: GITHUB_TOKEN en .env" <<<"$status"
+check "check-status lee el token del .env" grep -q "^Token de GitHub: FORGE_TOKEN en .env" <<<"$status"
 check "check-status dice la cuenta del token" grep -q "^GitHub CLI: cuenta ada" <<<"$status"
 check "check-status informa de Node" grep -q "^Node:" <<<"$status"
 check "check-status informa de la pull request" grep -q "^Pull request: #9 CHANGES_REQUESTED issue #1" <<<"$status"
@@ -339,7 +350,7 @@ git clone -q "${work}/origin.git" "${work}/solo-repo" 2>/dev/null
 cd "${work}/solo-repo"
 git config user.email test@example.com
 git config user.name Test
-echo "GITHUB_TOKEN=token-del-env" >.env
+echo "FORGE_TOKEN=token-del-env" >.env
 check_status="${skills}/check-status/scripts/check-status.sh"
 config=.delivery-workflow.yml
 mode_line() { "$check_status" | grep "^Mode:"; }
@@ -446,7 +457,7 @@ git add .gitignore
 git commit -q -m init
 git push -q origin main
 git remote set-head origin main
-echo "GITHUB_TOKEN=token-del-env" >.env
+echo "FORGE_TOKEN=token-del-env" >.env
 check "setup-simple-mode detect dice que falta staging" bash -c "'$setup' detect | grep -qx 'Staging en origin: no'"
 check "setup-simple-mode rechaza una orden desconocida" bash -c "! '$setup' otra 2>/dev/null"
 check "setup-simple-mode apply sin staging para" bash -c "! '$setup' apply 2>/dev/null"

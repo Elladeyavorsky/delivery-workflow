@@ -41,7 +41,7 @@ Con forge GitHub: `api.github.com` y `github.com`. Con forge GitLab (`GIT_WORKFL
 
 Además, en todas las herramientas: `registry.npmjs.org` (npm), `nodejs.org` (cabeceras de Node para módulos nativos), `pypi.org` y `files.pythonhosted.org` (pip). Sin ellos, `npm install` y `pip install` quedarían bloqueados.
 
-El script lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del `.env`. No lee `GITLAB_TOKEN` ni `GITHUB_TOKEN`. Quita las credenciales de la URL de `origin` en la salida.
+El script lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del `.env`. No lee `FORGE_TOKEN`, `GITLAB_TOKEN` ni `GITHUB_TOKEN`. Quita las credenciales de la URL de `origin` en la salida.
 
 ### Ficheros versionados
 

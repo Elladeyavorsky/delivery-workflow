@@ -110,7 +110,7 @@ test("un forge o una dirección que no valen fallan antes de leer el token", asy
   }
 });
 
-test("un host propio sin forge ni GITHUB_TOKEN nombra GIT_WORKFLOW_FORGE=gitlab", async () => {
+test("un host propio sin forge ni token nombra GIT_WORKFLOW_FORGE=gitlab", async () => {
   const origin = "git@codigo.empresa.com:grupo/proyecto.git";
   await assert.rejects(checkForge({ cwd: repo(origin, ""), env: {} }), /GIT_WORKFLOW_FORGE=gitlab/);
   await assert.rejects(checkForge({ cwd: repo(origin), env: {} }), /GIT_WORKFLOW_FORGE=gitlab/);
@@ -130,18 +130,18 @@ test("el .env se lee como en gh.sh", () => {
 });
 
 test("el token exige un .env ignorado y un valor limpio", async () => {
-  assert.equal(await readToken(repo(null, `GITLAB_TOKEN=${TOKEN}\n`)), TOKEN);
+  assert.equal(await readToken(repo(null, `FORGE_TOKEN=${TOKEN}\n`)), TOKEN);
   await assert.rejects(readToken(repo(null)), /Falta el fichero \.env/);
-  for (const text of ["", "GITLAB_TOKEN=\n", "GITLAB_TOKEN=con espacios\n", "GITLAB_TOKEN=a\\b\n", "GITLAB_TOKEN=a\"b\n"]) {
-    await assert.rejects(readToken(repo(null, text)), /GITLAB_TOKEN válido/, JSON.stringify(text));
+  for (const text of ["", "FORGE_TOKEN=\n", "FORGE_TOKEN=con espacios\n", "FORGE_TOKEN=a\\b\n", "FORGE_TOKEN=a\"b\n"]) {
+    await assert.rejects(readToken(repo(null, text)), /FORGE_TOKEN válido/, JSON.stringify(text));
   }
-  const exposed = repo(null, `GITLAB_TOKEN=${TOKEN}\n`);
+  const exposed = repo(null, `FORGE_TOKEN=${TOKEN}\n`);
   writeFileSync(join(exposed, ".gitignore"), "\n");
   await assert.rejects(readToken(exposed), /\.gitignore/);
 });
 
 test("en un worktree vale el .env de la copia principal", async () => {
-  const main = repo(null, `GITLAB_TOKEN=${TOKEN}\n`);
+  const main = repo(null, `FORGE_TOKEN=${TOKEN}\n`);
   execFileSync("git", ["-C", main, "add", ".gitignore"]);
   execFileSync("git", ["-C", main, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "-m", "init"]);
   const tree = join(mkdtempSync(join(tmpdir(), "gitlab-tree-")), "rama");
@@ -149,10 +149,18 @@ test("en un worktree vale el .env de la copia principal", async () => {
   assert.equal(await readToken(tree), TOKEN);
 });
 
-test("el token del entorno no se usa y GitHub no lee GITLAB_TOKEN", async () => {
+test("FORGE_TOKEN manda y GITLAB_TOKEN y GITHUB_TOKEN siguen valiendo sin él", async () => {
+  assert.equal(await readToken(repo(null, "GITLAB_TOKEN=viejo\n")), "viejo");
+  assert.equal(await readToken(repo(null, "GITLAB_TOKEN=viejo\nFORGE_TOKEN=nuevo\n")), "nuevo");
+  assert.equal(await readToken(repo(null, "FORGE_TOKEN=\nGITLAB_TOKEN=viejo\n")), "viejo");
+  const origin = "git@codigo.empresa.com:grupo/proyecto.git";
+  assert.equal((await checkForge({ cwd: repo(origin, "FORGE_TOKEN=abc\n"), env: {} })).forge, "github");
+});
+
+test("el token del entorno no se usa y GitHub lee FORGE_TOKEN", async () => {
   const gitlab = repo("git@gitlab.com:grupo/proyecto.git");
   await assert.rejects(connect({ cwd: gitlab, env: { GITLAB_TOKEN: TOKEN } }), /Falta el fichero \.env/);
-  const github = repo("git@github.com:owner/repo.git", `GITLAB_TOKEN=${TOKEN}\n`);
+  const github = repo("git@github.com:owner/repo.git", `FORGE_TOKEN=${TOKEN}\n`);
   await assert.rejects(connect({ cwd: github, env: {} }), /GitHub/);
 });
 
@@ -235,7 +243,7 @@ test("de varios bloques de cabeceras vale el último", () => {
 });
 
 test("whoami desde la terminal usa el curl del PATH sin mostrar el token", () => {
-  const folder = repo("git@gitlab.com:grupo/proyecto.git", `GITLAB_TOKEN=${TOKEN}\n`);
+  const folder = repo("git@gitlab.com:grupo/proyecto.git", `FORGE_TOKEN=${TOKEN}\n`);
   const bin = mkdtempSync(join(tmpdir(), "gitlab-bin-"));
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "curl"), `#!/usr/bin/env bash

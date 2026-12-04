@@ -30,7 +30,7 @@ const thread = (author, resolved = false, body = "Cambia esto") => ({
   notes: [{ author, body, system: false, resolvable: true, resolved, position: { new_path: "src/a.js", new_line: 3 } }],
 });
 
-function project(initial = {}, { env: envText = `GITLAB_TOKEN=${TOKEN}\n`, tools } = {}) {
+function project(initial = {}, { env: envText = `FORGE_TOKEN=${TOKEN}\n`, tools } = {}) {
   const work = mkdtempSync(join(tmpdir(), "gitlab-mr-"));
   const repo = join(work, "repo");
   const bin = join(work, "bin");
@@ -188,7 +188,7 @@ test("check-status en GitLab: forge, token, cuenta y cambios pedidos por un hilo
   const result = gl.status();
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^Forge: GitLab \(gitlab\.com\)$/m);
-  assert.match(result.stdout, /^Token de GitLab: GITLAB_TOKEN en \.env$/m);
+  assert.match(result.stdout, /^Token de GitLab: FORGE_TOKEN en \.env$/m);
   assert.match(result.stdout, /^GitLab: cuenta ada$/m);
   assert.match(result.stdout, /^Pull request: #1 CHANGES_REQUESTED issue #7$/m);
   assert.doesNotMatch(result.stdout, /GitHub/);
@@ -214,7 +214,7 @@ test("check-status sin merge request, sin token y con el token rechazado", () =>
   assert.match(project().status().stdout, /^Pull request: ninguna abierta en esta rama$/m);
   const missing = project({}, { env: null }).status();
   assert.equal(missing.status, 0, missing.stderr);
-  assert.match(missing.stdout, /^Token de GitLab: Falta el fichero \.env.*GITLAB_TOKEN/m);
+  assert.match(missing.stdout, /^Token de GitLab: Falta el fichero \.env.*FORGE_TOKEN/m);
   const rejected = project({ token: "otro" }).status();
   assert.equal(rejected.status, 0, rejected.stderr);
   assert.match(rejected.stdout, /^GitLab: GitLab rechaza el token/m);

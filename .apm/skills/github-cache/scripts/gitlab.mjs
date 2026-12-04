@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Camino de GitLab de las skills del flujo. Cada skill lleva su copia de este fichero y todas son iguales.
-// Elige el forge, lee GITLAB_TOKEN del .env del proyecto y llama a la API de GitLab con curl.
+// Elige el forge, lee FORGE_TOKEN (o GITLAB_TOKEN) del .env del proyecto y llama a la API de GitLab con curl.
 // curl respeta el proxy del sandbox. El token entra por stdin: no aparece en los argumentos ni en ficheros.
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -92,16 +92,27 @@ async function setting(name, { root, env }) {
   return (file && envValue(file.text, name)) || null;
 }
 
+// FORGE_TOKEN manda. El nombre de cada forge (GITLAB_TOKEN, GITHUB_TOKEN) sigue valiendo para los .env que ya lo tienen.
+function tokenFromEnv(text, legacyName) {
+  return envValue(text, "FORGE_TOKEN") || envValue(text, legacyName) || null;
+}
+
+// El nombre de la variable que da el token: la que manda, FORGE_TOKEN, o la del forge si es la única.
+async function tokenName(root, legacyName) {
+  const file = await readEnvFile(root);
+  return file && envValue(file.text, "FORGE_TOKEN") ? "FORGE_TOKEN" : legacyName;
+}
+
 export async function readToken(root) {
   const file = await readEnvFile(root);
-  if (!file) throw new GitLabError("Falta el fichero .env en la raíz del proyecto con GITLAB_TOKEN=tu_token.", { code: 3 });
+  if (!file) throw new GitLabError("Falta el fichero .env en la raíz del proyecto con FORGE_TOKEN=tu_token.", { code: 3 });
   if ((await git(file.base, "check-ignore", "-q", ".env")) === null) {
     throw new GitLabError("El .env no está en .gitignore. Añádelo antes de seguir: el token no puede subirse.", { code: 3 });
   }
-  const token = envValue(file.text, "GITLAB_TOKEN");
+  const token = tokenFromEnv(file.text, "GITLAB_TOKEN");
   // Las comillas, las barras invertidas y los caracteres de control romperían la configuración que lee curl.
   if (!token || !/^[\x21-\x7e]+$/.test(token) || /["\\]/.test(token)) {
-    throw new GitLabError("El .env no tiene un GITLAB_TOKEN válido.", { code: 3 });
+    throw new GitLabError("El .env no tiene un FORGE_TOKEN válido.", { code: 3 });
   }
   return token;
 }
@@ -173,9 +184,9 @@ export async function checkForge(options = {}) {
   const found = await resolveForge(options);
   if (found.forge === "github" && !found.declared && found.host && found.host !== "github.com") {
     const file = await readEnvFile(found.root);
-    if (!file || !envValue(file.text, "GITHUB_TOKEN")) {
+    if (!file || !tokenFromEnv(file.text, "GITHUB_TOKEN")) {
       throw new GitLabError(
-        `Falta GITHUB_TOKEN en el .env y ${found.host} se trata como GitHub. Si tu forge es GitLab, declara GIT_WORKFLOW_FORGE=gitlab.`,
+        `Falta FORGE_TOKEN en el .env y ${found.host} se trata como GitHub. Si tu forge es GitLab, declara GIT_WORKFLOW_FORGE=gitlab.`,
         { code: 3 },
       );
     }
@@ -213,7 +224,7 @@ function failure(status, data) {
     return `GitLab redirige la petición (HTTP ${status}) y no se sigue. Revisa origin o declara GIT_WORKFLOW_FORGE_URL.`;
   }
   if (status === 401) return "GitLab rechaza el token del .env. Crea otro y cámbialo.";
-  if (status === 403 && data?.error === "insufficient_scope") return "Al GITLAB_TOKEN le falta el permiso api.";
+  if (status === 403 && data?.error === "insufficient_scope") return "Al FORGE_TOKEN le falta el permiso api.";
   if (status === 403) return `GitLab no permite esta acción a la cuenta del token (HTTP 403). ${detail(data)}`.trim();
   if (status === 404) return "GitLab no lo encuentra o la cuenta del token no lo ve (HTTP 404).";
   return `GitLab respondió HTTP ${status}. ${detail(data)}`.trim();
@@ -723,7 +734,7 @@ export async function status(options = {}) {
   const lines = [`Forge: GitLab (${found.host})`];
   try {
     await readToken(found.root);
-    lines.push("Token de GitLab: GITLAB_TOKEN en .env");
+    lines.push(`Token de GitLab: ${await tokenName(found.root, "GITLAB_TOKEN")} en .env`);
   } catch (error) {
     return [...lines, `Token de GitLab: ${error.message}`].join("\n");
   }

@@ -24,7 +24,7 @@ const issue = (extra = {}) => ({
 });
 
 // Un repositorio de GitLab en un subgrupo, con curl falso y un gh que anota si alguien lo llama.
-function project(initial = {}, { env: envText = `GITLAB_TOKEN=${TOKEN}\n` } = {}) {
+function project(initial = {}, { env: envText = `FORGE_TOKEN=${TOKEN}\n` } = {}) {
   const work = mkdtempSync(join(tmpdir(), "gitlab-issues-"));
   const repo = join(work, "repo");
   const bin = join(work, "bin");
@@ -107,7 +107,7 @@ test("sin token, manage-issue sale con 3 y no llama a GitLab", () => {
   const gl = project({}, { env: null });
   const result = gl.manageIssue();
   assert.equal(result.status, 3);
-  assert.match(result.stderr, /GITLAB_TOKEN/);
+  assert.match(result.stderr, /FORGE_TOKEN/);
   assert.deepEqual(gl.state().calls, []);
 });
 
@@ -201,7 +201,7 @@ test("sin permiso para editar sale con 6; sin el permiso api, con 1", () => {
 test("sin token, issue-spec sale con 1 y no con 3", () => {
   const result = project({}, { env: null }).spec("read", "1");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /GITLAB_TOKEN/);
+  assert.match(result.stderr, /FORGE_TOKEN/);
 });
 
 test("revisiones: lee todas las páginas, ignora los comentarios de sistema y edita el último", () => {

@@ -12,8 +12,10 @@ Necesitas `curl`. No hace falta `gh`: sáltate los pasos del README que lo insta
 2. Añade esta línea al [fichero `.env`](../README.md#el-fichero-env):
 
    ```
-   GITLAB_TOKEN=tu_token
+   FORGE_TOKEN=tu_token
    ```
+
+   Un `.env` con `GITLAB_TOKEN` sigue valiendo si no tiene `FORGE_TOKEN`.
 
 La sesión de `glab` y los tokens en variables de la terminal no cuentan.
 
