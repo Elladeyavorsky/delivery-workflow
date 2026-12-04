@@ -74,6 +74,107 @@ else
   base=$(detect_base)
 fi
 
+# --- Hallazgo A (solo GitHub): `#N` solo en `Closes #` / `Closes #N`. ---
+
+hallazgo_in_fence=0
+hallazgo_in_comment=0
+hallazgo_fence_char=''
+hallazgo_visible=''
+
+# Quita los comentarios HTML <!-- ... --> (también multi-línea); deja el resto en `hallazgo_visible`.
+hallazgo_strip_html_comments() {
+  local s=$1
+  hallazgo_visible=''
+  while true; do
+    if [[ $hallazgo_in_comment -eq 1 ]]; then
+      if [[ "$s" == *'-->'* ]]; then
+        s=${s#*'-->'}
+        hallazgo_in_comment=0
+      else
+        return 0
+      fi
+    elif [[ "$s" == *'<!--'* ]]; then
+      hallazgo_visible+=${s%%'<!--'*}
+      s=${s#*'<!--'}
+      hallazgo_in_comment=1
+    else
+      hallazgo_visible+=$s
+      return 0
+    fi
+  done
+}
+
+# Quita el código en línea `...` de la línea; imprime lo visible.
+hallazgo_strip_inline_code() {
+  local s=$1 out='' rest=''
+  while [[ -n "$s" ]]; do
+    if [[ "$s" == *'`'* ]]; then
+      out+=${s%%'`'*}
+      rest=${s#*'`'}
+      if [[ "$rest" == *'`'* ]]; then
+        s=${rest#*'`'}
+      else
+        out+='`'$rest
+        s=''
+      fi
+    else
+      out+=$s
+      s=''
+    fi
+  done
+  printf '%s' "$out"
+}
+
+hallazgo_ltrim() { local s=$1; printf '%s' "${s#"${s%%[![:space:]]*}"}"; }
+hallazgo_rtrim() { local s=$1; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
+
+# hallazgo_a_github_check FILE
+hallazgo_a_github_check() {
+  local file=$1
+  local section=''
+  local lineno=0 line trimmed vtrim scanned
+  hallazgo_in_fence=0
+  hallazgo_in_comment=0
+  hallazgo_fence_char=''
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line=${line%$'\r'}
+    trimmed=$(hallazgo_rtrim "$(hallazgo_ltrim "$line")")
+    if [[ $hallazgo_in_fence -eq 1 ]]; then
+      if [[ "${trimmed:0:3}" == "$hallazgo_fence_char$hallazgo_fence_char$hallazgo_fence_char" ]]; then
+        hallazgo_in_fence=0
+      fi
+      continue
+    fi
+    hallazgo_strip_html_comments "$line"
+    vtrim=$(hallazgo_rtrim "$(hallazgo_ltrim "$hallazgo_visible")")
+    if [[ "${vtrim:0:3}" == '```' || "${vtrim:0:3}" == '~~~' ]]; then
+      hallazgo_fence_char=${vtrim:0:1}
+      hallazgo_in_fence=1
+      continue
+    fi
+    # Sección `## Cómo probarlo`: `#N` permitido hasta el siguiente encabezado.
+    if [[ "$vtrim" == '## Cómo probarlo' ]]; then
+      section=como_probarlo
+    elif [[ "$vtrim" =~ ^#{1,6}[[:space:]] ]]; then
+      section=''
+    fi
+    scanned=$(hallazgo_rtrim "$(hallazgo_ltrim "$(hallazgo_strip_inline_code "$hallazgo_visible")")")
+    if [[ "$section" == como_probarlo ]]; then
+      continue
+    fi
+    # `#N` permitido solo en una línea propia `Closes #N` (`[1-9][0-9]*`).
+    if [[ "$scanned" =~ ^Closes\ #[1-9][0-9]*$ ]]; then
+      continue
+    fi
+    if [[ "$scanned" =~ \#[0-9]+ ]]; then
+      echo "${file}:${lineno}: #N solo va en una línea Closes #/Closes #N; el cuerpo no nombra la issue de otra forma." >&2
+      return 1
+    fi
+  done <"$file"
+  return 0
+}
+
 # Sin Node: dice si el repositorio es de GitLab, por GIT_WORKFLOW_FORGE (entorno o .env) o por origin.
 looks_like_gitlab() {
   local declared=${GIT_WORKFLOW_FORGE:-} top common file line
@@ -124,12 +225,12 @@ fi
 # El título y el cuerpo se comprueban después de buscar la PR: una PR abierta antes de estas reglas se sigue encontrando.
 bash "${here}/check-title.sh" "$title" >/dev/null || exit 1
 
-if grep -Eq '#[0-9]' "$body"; then
-  echo "El cuerpo no nombra la issue: deja «Closes #» sin número, lo completa link-pr-to-issue." >&2
-  exit 1
-fi
-
 if [[ "$forge" == gitlab ]]; then
+  # GitLab sin cambios: rechaza `#N` en cualquier parte del cuerpo.
+  if grep -Eq '#[0-9]' "$body"; then
+    echo "El cuerpo no nombra la issue: deja «Closes #» sin número, lo completa link-pr-to-issue." >&2
+    exit 1
+  fi
   ready_args=()
   if [[ "$draft" == no ]]; then
     ready_args=(--simple-mode)
@@ -137,6 +238,15 @@ if [[ "$forge" == gitlab ]]; then
   node "${here}/gitlab.mjs" mr create "$branch" "$title" "$body" "$type" "$base" "${ready_args[@]+"${ready_args[@]}"}"
   echo "Base: ${base}"
   exit 0
+fi
+
+# Hallazgo A (solo GitHub): rechaza `#N` (`#[0-9]+`) fuera de una línea `Closes #` / `Closes #N`.
+# Se acepta `#N` en `## Cómo probarlo`, en comentarios HTML y dentro de bloques de código,
+# en bloques de código cercados y en código en línea. `Closes #` sin número se mantiene.
+# Una línea `Closes #N` (`[1-9][0-9]*`) se acepta y conserva el número.
+# El error indica fichero y línea (base 1). No se llama a `gh pr create`. GitLab sin cambios.
+if ! hallazgo_a_github_check "$body"; then
+  exit 1
 fi
 
 label_args=()

@@ -10,6 +10,12 @@ description: "Deja Closes #N en el cuerpo de la pull request y la enlaza con la 
 - **GitHub**: `bash "<carpeta de esta skill>/scripts/gh.sh" ARGUMENTOS`, desde la raíz del repositorio git. Lanza `gh` con el `GITHUB_TOKEN` del `.env` del proyecto. Usa siempre este script: así la acción queda a nombre de la cuenta del token.
 - **Abreviatura**: Abajo, `gh.sh` es `bash "<carpeta de esta skill>/scripts/gh.sh"`.
 - **Cuerpo**: Léelo con `gh.sh pr view M --json body --jq .body`, escribe el cuerpo corregido en un fichero temporal y guárdalo con `gh.sh pr edit M --body-file FICHERO`.
+- **Fallback REST + verificación read-back (`pr-edit-body.sh`)**: `bash "<carpeta de esta skill>/scripts/pr-edit-body.sh" M FICHERO N`. `N` = número de la issue (`CLOSES_N`). `pr-edit-body.sh PR_NUMBER BODY_FILE [CLOSES_N]`, idéntico en `link-pr-to-issue` y `edit-pull-request`. El mecanismo aplica el mismo que en `edit-pull-request`:
+  - **Intento 1:** `gh.sh pr edit M --body-file FICHERO`.
+  - **Fallback REST:** si sale distinto de 0 y `stderr` contiene `projectCards` o `Projects (classic)`, `gh.sh api -X PATCH repos/{owner}/{repo}/pulls/M -f body=<contenido>`. `{owner}`/`{repo}` placeholders de `gh api`, que `gh` rellena. `-f`, string crudo. `gh` sigue siendo obligatorio; sin requisito de versión mínima. **No se cambia `assign-*`, `manage-draft`, `gh pr create`.** GitLab sin cambios.
+  - **Propagar el resto:** sale distinto de 0 sin `projectCards`/`Projects (classic)` → propagar; intento REST distinto de 0 → propagar.
+  - **Verificación remota (read-back), no solo código de salida:** tras aplicar, `gh.sh pr view M --json body --jq .body` (no por `gh pr edit`) y exige una línea propia `Closes #N` `^Closes #[1-9][0-9]*$`; con `N`, `Closes #N`. `Closes #` sin número no cuenta. No se puede releer o falta → error. La comprobación mínima es `Closes #N`; comparación completa del cuerpo normalizada opcional.
+  - **Solo da por enlazada la issue cuando `Closes #N` queda verificado en remoto** (y el forge lo confirma, ver Development). No fiarse solo del código de salida.
 - **Development**: `gh.sh api graphql`.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/link-pr-to-issue`; en Claude Code, `${CLAUDE_SKILL_DIR}`.
@@ -28,7 +34,7 @@ Abajo, `gitlab.mjs` es `node "<carpeta de esta skill>/scripts/gitlab.mjs"`, desd
 
 #### Reglas de Invocación Críticas
 
-- **Cuerpo**: Conserva el resto del cuerpo en español. Si `Closes #N` ya está, no lo dupliques. Si la sección Issue tiene `Related to #N` u otra línea suelta con el número, sustitúyela por `Closes #N`. El número de la issue solo va en esa línea: si el cuerpo lo nombra en otra sección («El detalle está en la issue #N»), quítalo de ahí.
+- **Cuerpo**: Conserva el resto del cuerpo en español. Si `Closes #N` ya está, no lo dupliques. `Closes #` sin número se rellena `Closes #N`. Si la sección Issue tiene `Related to #N` u otra línea suelta con el número, sustitúyela por `Closes #N`. **El número de la issue solo va en la línea `Closes #`/`Closes #N`:** si el cuerpo lo nombra en otra sección («El detalle está en la issue #N», `Related to #N`), quítalo de ahí y queda solo `Closes #N`. `Closes #N` no se duplica.
 - **Development**: Lee el id de nodo de la issue y el de la pull request con `gh.sh`. Luego llama a `addCloseIssueReferences`. Eso es la barra Development. `issueId` es el id de la issue. `pullRequestIds` lleva el id de la pull request. `OWNER` y `REPO` salen de `gh.sh repo view --json owner,name`.
 
 Los ids:
@@ -45,4 +51,4 @@ bash "<carpeta de esta skill>/scripts/gh.sh" api graphql -f query='mutation($iss
 
 La issue sigue abierta después de enlazarla: GitHub la cierra al fusionar la pull request que lleva `Closes #N` en la rama por defecto del repositorio. Si la rama base es otra (por ejemplo `staging` cuando la rama por defecto es `main`), fusionar en la rama base no la cierra.
 
-- **Si falla**: Comunica el error y deja el enlace pendiente. Solo da la issue por enlazada cuando el forge lo confirme. En GitHub, si `gh` no está instalado o falta el token del `.env`, dilo: el cuerpo ya lleva `Closes #N`, solo falta el enlace en Development.
+- **Si falla**: Comunica el error y deja el enlace pendiente. Solo da la issue por enlazada cuando `Closes #N` queda verificado en remoto y el forge lo confirme. En GitHub, si `gh` no está instalado o falta el token del `.env`, dilo: el cuerpo ya lleva `Closes #N`, solo falta el enlace en Development. **`addCloseIssueReferences` se conserva**; no se sustituye por edición de cuerpo. La issue no se cierra a mano.

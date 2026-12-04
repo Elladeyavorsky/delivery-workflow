@@ -3,7 +3,7 @@
   Tipo knowledge. La rama será número-knowledge-descripcion.
   Al abrir el draft, Descripción y Cómo se ha Probado salen de la issue.
   Las casillas se quedan sin marcar. Se marcan al pedir revisión.
-  El número de la issue solo va en la línea Closes #.
+  El número de la issue solo va en la línea Closes #/Closes #N.
 -->
 
 ## 🔗 Issue(s) Relacionado(s)
