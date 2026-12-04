@@ -9,8 +9,7 @@ description: "Deja Closes #N en el cuerpo de la pull request y la enlaza con la 
 - **Forge**: Antes de llamar, `node "<carpeta de esta skill>/scripts/gitlab.mjs" forge` escribe `github` o `gitlab`. Con `github`, usa los comandos de esta skill con `gh.sh`. Con `gitlab`, los de «En GitLab».
 - **GitHub**: `bash "<carpeta de esta skill>/scripts/gh.sh" ARGUMENTOS`, desde la raíz del repositorio git. Lanza `gh` con el `GITHUB_TOKEN` del `.env` del proyecto. Usa siempre este script: así la acción queda a nombre de la cuenta del token.
 - **Abreviatura**: Abajo, `gh.sh` es `bash "<carpeta de esta skill>/scripts/gh.sh"`.
-- **Cuerpo**: Léelo con `gh.sh pr view M --json body --jq .body`, escribe el cuerpo corregido en un fichero temporal y guárdalo solo con `bash "<carpeta de esta skill>/scripts/pr-edit-body.sh" M FICHERO N`. `N` = número de la issue (`CLOSES_N`).
-- **`pr-edit-body.sh`**: `pr-edit-body.sh PR_NUMBER BODY_FILE [CLOSES_N]` (solo en esta skill). `gh pr edit M --body-file FICHERO` (vía `gh.sh`). Si falla, propaga el error. Sin fallback REST: `check-status` avisa si `gh` es menor que `2.82.1`. **Read-back:** `gh.sh pr view M --json body --jq .body` y exige línea propia `Closes #N` `^Closes #[1-9][0-9]*$`; con `N`, `Closes #N`. `Closes #` sin número no cuenta. Solo da por enlazada la issue cuando `Closes #N` queda verificado en remoto (y el forge lo confirma, ver Development). **No se cambia `assign-*`, `manage-draft`, `gh pr create`.** GitLab sin cambios.
+- **Cuerpo**: Léelo con `gh.sh pr view M --json body --jq .body`, escribe el cuerpo corregido en un fichero temporal y guárdalo con `gh.sh pr edit M --body-file FICHERO`.
 - **Development**: `gh.sh api graphql`.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/link-pr-to-issue`; en Claude Code, `${CLAUDE_SKILL_DIR}`.
@@ -29,7 +28,7 @@ Abajo, `gitlab.mjs` es `node "<carpeta de esta skill>/scripts/gitlab.mjs"`, desd
 
 #### Reglas de Invocación Críticas
 
-- **Cuerpo**: Conserva el resto del cuerpo en español. Si `Closes #N` ya está, no lo dupliques. `Closes #` sin número se rellena `Closes #N`. Si la sección Issue tiene `Related to #N` u otra línea suelta con el número, sustitúyela por `Closes #N`. **El número de la issue solo va en la línea `Closes #`/`Closes #N`:** si el cuerpo lo nombra en otra sección («El detalle está en la issue #N», `Related to #N`), quítalo de ahí y queda solo `Closes #N`. `Closes #N` no se duplica.
+- **Cuerpo**: Conserva el resto del cuerpo en español. Si `Closes #N` ya está, no lo dupliques. Si la sección Issue tiene `Related to #N` u otra línea suelta con el número, sustitúyela por `Closes #N`. El número de la issue solo va en esa línea: si el cuerpo lo nombra en otra sección («El detalle está en la issue #N»), quítalo de ahí.
 - **Development**: Lee el id de nodo de la issue y el de la pull request con `gh.sh`. Luego llama a `addCloseIssueReferences`. Eso es la barra Development. `issueId` es el id de la issue. `pullRequestIds` lleva el id de la pull request. `OWNER` y `REPO` salen de `gh.sh repo view --json owner,name`.
 
 Los ids:
@@ -46,4 +45,4 @@ bash "<carpeta de esta skill>/scripts/gh.sh" api graphql -f query='mutation($iss
 
 La issue sigue abierta después de enlazarla: GitHub la cierra al fusionar la pull request que lleva `Closes #N` en la rama por defecto del repositorio. Si la rama base es otra (por ejemplo `staging` cuando la rama por defecto es `main`), fusionar en la rama base no la cierra.
 
-- **Si falla**: Comunica el error y deja el enlace pendiente. Solo da la issue por enlazada cuando `Closes #N` queda verificado en remoto y el forge lo confirme. En GitHub, si `gh` no está instalado o falta el token del `.env`, dilo: el cuerpo ya lleva `Closes #N`, solo falta el enlace en Development. **`addCloseIssueReferences` se conserva**; no se sustituye por edición de cuerpo. La issue no se cierra a mano.
+- **Si falla**: Comunica el error y deja el enlace pendiente. Solo da la issue por enlazada cuando el forge lo confirme. En GitHub, si `gh` no está instalado o falta el token del `.env`, dilo: el cuerpo ya lleva `Closes #N`, solo falta el enlace en Development.

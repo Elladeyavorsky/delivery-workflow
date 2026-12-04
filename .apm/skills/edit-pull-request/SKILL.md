@@ -8,8 +8,8 @@ description: "Edita el título o el cuerpo de una pull request que ya existe, co
 - **Descripción**: Úsala para cambiar el título o el cuerpo de una pull request que ya existe. Para crearla, usa `manage-pr`. Para enlazar la issue, usa `link-pr-to-issue`.
 - **Forge**: Antes de llamar, `node "<carpeta de esta skill>/scripts/gitlab.mjs" forge` escribe `github` o `gitlab`. Con `github`, usa los comandos de esta skill con `gh.sh`. Con `gitlab`, los de «En GitLab».
 - **GitHub**: `bash "<carpeta de esta skill>/scripts/gh.sh" ARGUMENTOS`, desde la raíz del repositorio git. Lanza `gh` con el `GITHUB_TOKEN` del `.env` del proyecto. Usa siempre este script: así la acción queda a nombre de la cuenta del token.
-- **Título**: `bash "<carpeta de esta skill>/scripts/apply-title.sh" N "[TITULO]"`. `apply-title.sh PR_NUMBER TITLE`. Aplica `gh pr edit N --title T`. Si falla, propaga. Sin fallback REST. **Read-back** `gh pr view N --json title,body`. No se cambia `assign-*`, `manage-draft`, `gh pr create`. GitLab sin cambios (abajo).
-- **Cuerpo**: Antes de cambiarlo, léelo con `bash "<carpeta de esta skill>/scripts/gh.sh" pr view N --json body --jq .body` y escribe el cuerpo nuevo en un fichero temporal. Guárdalo con `bash "<carpeta de esta skill>/scripts/apply-body.sh" PR_NUMBER BODY_FILE`. `apply-body.sh` valida la entrada sin llamar a `gh`, lee el remoto y la línea propia `Closes #N` previa, aplica `gh pr edit N --body-file F` y, si falla, propaga. Sin fallback REST. **Read-back** `gh pr view N --json body --jq .body`. **No** exige `Closes #N`; permite `Closes #` sin número. Si el remoto original tenía `Closes #N`, debe conservarse exactamente ese `Closes #N`. El relleno `Closes #` → `Closes #N` solo lo hace `link-pr-to-issue` con `pr-edit-body.sh`. No se cambia `assign-*`/`manage-draft`. GitLab sin cambios.
+- **Título**: `bash "<carpeta de esta skill>/scripts/gh.sh" pr edit N --title "[TITULO]"`.
+- **Cuerpo**: Antes de cambiarlo, léelo con `bash "<carpeta de esta skill>/scripts/gh.sh" pr view N --json body --jq .body` y escribe el cuerpo nuevo en un fichero temporal. Luego: `bash "<carpeta de esta skill>/scripts/gh.sh" pr edit N --body-file "[FICHERO]"`.
 
 La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/edit-pull-request`; en Claude Code, `${CLAUDE_SKILL_DIR}`.
 
@@ -29,6 +29,6 @@ Abajo, `gitlab.mjs` es `node "<carpeta de esta skill>/scripts/gitlab.mjs"`, desd
 
 #### Reglas de Invocación Críticas
 
-- **Closes #N**: El cuerpo nuevo conserva la línea `Closes #N` de la sección Issue. Si el cuerpo que llega pierde esa línea, repónla antes de guardarlo. Si el encargo no trae el número de la issue, pídelo al orquestador. **`Closes #` sin número sigue permitido antes de `link-pr-to-issue`:** no se exige `Closes #N` para guardar; read-back verifica lo guardado; `link-pr-to-issue` rellena `Closes #N`. `Closes #N`, si está, no se pierde.
+- **Closes #N**: El cuerpo nuevo conserva la línea `Closes #N` de la sección Issue. Si el cuerpo que llega pierde esa línea, repónla antes de guardarlo. Si el encargo no trae el número de la issue, pídelo al orquestador.
 - **Solo lo pedido**: Cambia solo el título o el cuerpo que indica el encargo. El borrador, la asignación y las revisiones no se tocan aquí.
-- **Procesamiento de respuestas (read-back verify)**: Confirma el título o el cuerpo guardados leyéndolos de nuevo: en GitHub, `bash "<carpeta de esta skill>/scripts/gh.sh" pr view N --json title,body`. No se da por aplicado solo por el código de salida. `gh pr view` no pasa por `gh pr edit`. Si falla, comunica el error y deja el cambio pendiente.
+- **Procesamiento de respuestas**: Confirma el título o el cuerpo guardados leyéndolos de nuevo: en GitHub, `bash "<carpeta de esta skill>/scripts/gh.sh" pr view N --json title,body`. Si falla, comunica el error y deja el cambio pendiente.

@@ -179,11 +179,11 @@ check "con la PR ya abierta, no se crea otra" bash -c "! grep -q 'pr create' '$F
 check "manage-pr rechaza un cuerpo que nombra la issue" bash -c "
   out=\$("${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'Add notes' '${work}/body-con-numero.md' knowledge 2>&1)
   [[ \$? -ne 0 && \$out == *'no nombra la issue'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
-# Hallazgo A (RF-21..RF-27): `#N` fuera de `Closes #`/`Closes #N` rechazado; error nombra fichero+línea; no `gh pr create`.
+# En GitHub, `#N` fuera de `Closes #`/`Closes #N` se rechaza; el error nombra fichero y línea; no se llama a `gh pr create`.
 printf '## Por qué\n\nCambio.\n\n## Cómo probarlo\n\nok\n' >"${work}/body-limpio.md"
 printf '## Issue\n\nCloses #\n\nEl detalle está en la issue #12.\n' >"${work}/body-issue-num.md"
 : >"$FAKE_GH_LOG"
-check "manage-pr Hallazgo A rechaza #N fuera de Closes #/Closes #N" bash -c "
+check "manage-pr rechaza #N fuera de Closes #/Closes #N" bash -c "
   out=\$("${skills}/manage-pr/scripts/manage-pr.sh" 5-knowledge-add-notes 'Add notes' '${work}/body-issue-num.md' knowledge 2>&1)
   [[ \$? -ne 0 ]] && [[ \$out == *'${work}/body-issue-num.md'* ]] && [[ \$out == *':5'* || \$out == *'línea 5'* ]] && ! grep -q 'pr create' '$FAKE_GH_LOG'"
 # `Closes #` sin número permitido.
@@ -811,20 +811,16 @@ check "R-AGT-03 imita forma no incumplimientos" bash -c 'grep -qE "^\- \*\*R-AGT
 check "grep intensidad sin hueco ni Por decidir" bash -c 'hits=$(git -C "$1" grep -n -i "intensidad" -- .apm) && test -n "$hits" && ! git -C "$1" grep -n -i -E "Intensidad:[[:space:]]*Por decidir|\(intensidad,[[:space:]]*framework|Hueco:[[:space:]]*intensidad" -- .apm' _ "$package"
 
 # =========================================================================
-# Issue #262 — `pr-edit-body.sh`, `apply-body.sh`, `apply-title.sh`, Hallazgo A,
-# `check-status gh version`. `gh` falso + remoto falso + sin red. Sin fallback REST.
+# Issue #262 — `#N` solo en `Closes #`; `check-status` avisa si `gh` es antiguo.
+# `gh` falso + remoto falso + sin red. Editar el cuerpo sigue siendo `gh pr edit` / `gh pr view`.
 # =========================================================================
 
-PEB_LINK="${skills}/link-pr-to-issue/scripts/pr-edit-body.sh"
-APPLY_BODY="${skills}/edit-pull-request/scripts/apply-body.sh"
-APPLY_TITLE="${skills}/edit-pull-request/scripts/apply-title.sh"
 MANAGE_PR="${skills}/manage-pr/scripts/manage-pr.sh"
 CHECK_STATUS="${skills}/check-status/scripts/check-status.sh"
 
 cd "${work}/repo"
 
-# gh falso para estas pruebas. Registra cada llamada; responde lo justo; sin red.
-mkdir -p "${work}/ghfake" "${work}/cap" "${work}/emptybin"
+mkdir -p "${work}/ghfake" "${work}/emptybin"
 cat >"${work}/ghfake/gh" <<'GH'
 #!/usr/bin/env bash
 set -u
@@ -836,83 +832,17 @@ log="${FAKE_GH_CALLS_LOG:-/dev/null}"
 } >>"$log" 2>/dev/null || true
 
 args=("$@")
-nargs=${#args[@]}
 cmd="${args[0]:-}"
 sub="${args[1]:-}"
-capture="${FAKE_GH_CAPTURE_DIR:-}"
-
-# captura `-f KEY=VALUE` (body= / title=).
-prev=""
-for ((i = 0; i < nargs; i++)); do
-  a="${args[i]}"
-  if [[ "$prev" == "-f" || "$prev" == "--field" || "$prev" == "--raw-field" ]]; then
-    case "$a" in
-      body=*) if [[ -n "$capture" ]]; then printf '%s' "${a#body=}" >"${capture}/body"; fi ;;
-      title=*) if [[ -n "$capture" ]]; then printf '%s' "${a#title=}" >"${capture}/title"; fi ;;
-    esac
-  fi
-  prev="$a"
-done
-
-json=""
-jq=""
-for ((i = 0; i < nargs; i++)); do
-  case "${args[i]}" in
-    --json) json="${args[i+1]:-}" ;;
-    --json=*) json="${args[i]#--json=}" ;;
-    --jq) jq="${args[i+1]:-}" ;;
-    --jq=*) jq="${args[i]#--jq=}" ;;
-  esac
-done
-
-original_body="${FAKE_GH_REMOTE_BODY:-}"
-if [[ -n "${FAKE_GH_REMOTE_BODY_FILE:-}" && -f "${FAKE_GH_REMOTE_BODY_FILE}" ]]; then
-  original_body=$(cat "${FAKE_GH_REMOTE_BODY_FILE}")
-fi
-title="${FAKE_GH_REMOTE_TITLE:-}"
-
-store_body_from_file() {
-  local f=$1
-  if [[ -n "$capture" && -n "$f" && -f "$f" ]]; then
-    cp -- "$f" "${capture}/stored-body"
-  fi
-}
 
 case "${cmd}${sub:+ $sub}" in
-  "pr edit")
-    is_body=no
-    body_file_arg=""
-    for ((i = 0; i < nargs; i++)); do
-      [[ "${args[i]}" == "--body-file" || "${args[i]}" == "--body" ]] && is_body=yes
-      if [[ "${args[i]}" == "--body-file" && -n "${args[i+1]:-}" ]]; then
-        body_file_arg="${args[i+1]}"
-      fi
-    done
-    if [[ "$is_body" == yes ]]; then mode="${FAKE_GH_PR_EDIT_BODY_MODE:-ok}"
-    else mode="${FAKE_GH_PR_EDIT_TITLE_MODE:-ok}"; fi
-    case "$mode" in
-      ok)
-        [[ "$is_body" == yes ]] && store_body_from_file "$body_file_arg"
-        exit 0
-        ;;
-      ok-projectCards) echo "warning: field projectCards was removed" >&2; exit 0 ;;
-      ok-classic) echo "warning: Projects (classic) is deprecated" >&2; exit 0 ;;
-      projectCards) echo "GraphQL: something went wrong; projectCards is not supported" >&2; exit 1 ;;
-      classic) echo "GraphQL: Projects (classic) are not supported" >&2; exit 1 ;;
-      other) echo "${FAKE_GH_PR_EDIT_STDERR:-some other failure}" >&2; exit "${FAKE_GH_PR_EDIT_EXIT:-1}" ;;
-    esac
-    ;;
-  "api -X")
-    if [[ "${args[2]:-}" == "PATCH" ]]; then
-      if [[ "${FAKE_GH_API_PATCH_MODE:-ok}" == "fail" ]]; then echo "REST PATCH failed" >&2; exit 1; fi
-      if [[ -n "$capture" && -f "${capture}/body" ]]; then
-        cp -- "${capture}/body" "${capture}/stored-body"
-      fi
-      exit 0
-    fi
+  "pr create") exit 0 ;;
+  "pr list") exit 0 ;;
+  "pr view")
+    if [[ "${FAKE_GH_PR_VIEW_MODE:-ok}" == "fail" ]]; then echo "cannot read remote" >&2; exit 1; fi
+    printf '{"number":9,"reviewDecision":"","title":"%s","body":"","isCrossRepository":false}\n' "${FAKE_GH_REMOTE_TITLE:-}"
     exit 0
     ;;
-  "api graphql") echo '{"data":{}}'; exit 0 ;;
   "api user") echo ada; exit 0 ;;
   "repo view") echo '{"owner":{"login":"owner"},"name":"repo"}'; exit 0 ;;
   "version")
@@ -920,30 +850,6 @@ case "${cmd}${sub:+ $sub}" in
     printf '%s\n' "${FAKE_GH_VERSION_OUTPUT:-gh version 2.82.1}"
     exit 0
     ;;
-  "pr view")
-    if [[ "${FAKE_GH_PR_VIEW_MODE:-ok}" == "fail" ]]; then echo "cannot read remote" >&2; exit 1; fi
-    body="$original_body"
-    view_n=0
-    if [[ -n "$capture" && -f "${capture}/pr-view-count" ]]; then
-      view_n=$(cat "${capture}/pr-view-count")
-    fi
-    view_n=$((view_n + 1))
-    if [[ -n "$capture" ]]; then printf '%s' "$view_n" >"${capture}/pr-view-count"; fi
-    if [[ $view_n -ge 2 ]]; then
-      if [[ -n "${FAKE_GH_POST_EDIT_BODY_FILE:-}" && -f "${FAKE_GH_POST_EDIT_BODY_FILE}" ]]; then
-        body=$(cat "${FAKE_GH_POST_EDIT_BODY_FILE}")
-      elif [[ -n "$capture" && -f "${capture}/stored-body" ]]; then
-        body=$(cat "${capture}/stored-body")
-      fi
-    fi
-    case "$jq" in
-      .body) printf '%s\n' "$body"; exit 0 ;;
-      .title) printf '%s\n' "$title"; exit 0 ;;
-    esac
-    printf '{"number":9,"reviewDecision":"","title":"%s","body":"%s","isCrossRepository":false}\n' "$title" "$body"
-    exit 0
-    ;;
-  "pr list") exit 0 ;;
   "label list") echo ''; exit 0 ;;
   "label create") exit 0 ;;
 esac
@@ -953,351 +859,24 @@ chmod +x "${work}/ghfake/gh"
 
 GHFAKE_BIN="${work}/ghfake"
 GH_CALLS="${work}/gh-calls.log"
-export FAKE_GH_CAPTURE_DIR="${work}/cap"
 export FAKE_GH_CALLS_LOG="$GH_CALLS"
 
 reset_ghfake_state() {
   : >"$GH_CALLS"
-  rm -f "${work}/cap/body" "${work}/cap/title" "${work}/cap/stored-body" "${work}/cap/pr-view-count"
 }
 
-# PATH sin gh para probar `gh` obligatorio (deja las herramientas base, sin gh).
 for tool in bash cat dirname basename env git grep sed awk mktemp rm cmp printf tail head sort tr mkdir ln chmod uname node; do
   ln -sf "$(command -v "$tool")" "${work}/emptybin/${tool}" 2>/dev/null || true
 done
 
-# cuerpos de PR de prueba.
-printf 'Cuerpo en español.\n\nCloses #5\n' >"${work}/body-closes5.md"
-printf 'Closes #5\n' >"${work}/remote-closes5.md"
-
-# ---------- 1. gh pr edit + read-back (pr-edit-body.sh / link-pr-to-issue). Sin fallback REST. ----------
-for peb in "$PEB_LINK"; do
-  skillname=$(basename "$(dirname "$(dirname "$peb")")")
-
-  : >"$GH_CALLS"
-  check "${skillname}: gh pr edit, no api -X PATCH" \
-    env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-    bash "$peb" 9 "${work}/body-closes5.md" 5
-  check "${skillname}: no llama api -X PATCH" bash -c "! grep -q 'api -X PATCH' '$GH_CALLS'"
-  check "${skillname}: llama gh pr edit 9 --body-file" bash -c "grep -q 'pr edit' '$GH_CALLS' && grep -q 'body-file' '$GH_CALLS' && grep -q '9' '$GH_CALLS'"
-
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=projectCards FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: gh pr edit!=0 + projectCards propaga, sin PATCH" test "$nope" -eq 0
-  check "${skillname}: projectCards no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=classic FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: Projects (classic) propaga, sin PATCH" test "$nope" -eq 0
-  check "${skillname}: classic no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=other FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: gh pr edit!=0 propaga" test "$nope" -eq 0
-  check "${skillname}: error no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-
-  # read-back remoto, no solo exit 0. `gh pr view N --json body --jq .body`, no por `gh pr edit`.
-  reset_ghfake_state
-  : >"$GH_CALLS"
-  printf 'sin closes aquí\n' >"${work}/remote-nocloses.md"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-nocloses.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: gh pr edit+REST 0 pero gh pr view sin Closes #N -> error" test "$nope" -eq 0
-  check "${skillname}: read-back usa gh pr view --json body --jq .body" bash -c "grep -q 'pr view' '$GH_CALLS' && grep -q 'body' '$GH_CALLS' && grep -qF '.body' '$GH_CALLS'"
-  check "${skillname}: read-back no por gh pr edit" bash -c "! grep -q 'pr view.*pr edit' '$GH_CALLS'"
-
-  # no poder releer -> error (CB-04).
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_PR_VIEW_MODE=fail \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: no se puede releer -> error" test "$nope" -eq 0
-
-  # Closes # no cuenta; Closes #0 no; minúsculas no; texto extra no; línea propia ^Closes #[1-9][0-9]*$.
-  for remoto in 'Closes #' 'Closes #0' 'Closes #5 extra' 'closes #5' ' Closes #5' 'Closes #5 y más'; do
-    reset_ghfake_state
-    printf 'x\n\n%s\n' "$remoto" >"${work}/remote-x.md"
-    if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-x.md" \
-        bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-    check "${skillname}: «${remoto}» no satisface Closes #N" test "$nope" -eq 0
-  done
-
-  # Closes #N en código/comentario no cuenta.
-  reset_ghfake_state
-  printf 'dentro de código:\n```\nCloses #5\n```\n<!-- Closes #5 -->\n`Closes #5`\n' >"${work}/remote-code.md"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-code.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: Closes #N en código/comentario no cuenta" test "$nope" -eq 0
-
-  # CLOSES_N: exige Closes #CLOSES_N exacto; Closes #M con M!=CLOSES_N no; CLOSES_N no numérico/0 -> error sin gh.
-  reset_ghfake_state
-  printf 'Closes #7\n' >"${work}/remote-closes7.md"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes7.md" \
-      bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: CLOSES_N exige Closes #CLOSES_N; Closes #M (M!=CLOSES_N) no" test "$nope" -eq 0
-  check "${skillname}: con CLOSES_N exige Closes #CLOSES_N" \
-    env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-    bash "$peb" 9 "${work}/body-closes5.md" 5
-  : >"$GH_CALLS"
-  for bad in 0 12x -1 abc; do
-    if env PATH="${GHFAKE_BIN}:${PATH}" bash "$peb" 9 "${work}/body-closes5.md" "$bad" >/dev/null 2>&1; then nope=1; else nope=0; fi
-    check "${skillname}: CLOSES_N «${bad}» no numérico/0 -> error" test "$nope" -eq 0
-  done
-  check "${skillname}: CLOSES_N inválido no llama a gh" test ! -s "$GH_CALLS"
-
-  # Closes #N mínimo sin CLOSES_N: cualquier Closes #[1-9][0-9]* en línea propia.
-  printf 'Closes #123\n' >"${work}/remote-closes123.md"
-  check "${skillname}: sin CLOSES_N, Closes #N mínimo" \
-    env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes123.md" \
-    bash "$peb" 9 "${work}/body-closes5.md"
-
-  # normalización opcional de comparación completa (RF-11, CB-07).
-  reset_ghfake_state
-  printf 'Cuerpo en español.\r\n\r\nCloses #5\r\n' >"${work}/body-crlf.md"
-  printf 'Cuerpo en español.\n\nCloses #5' >"${work}/remote-normal.md"
-  check "${skillname}: comparación normalizada opcional pasa (CRLF/salto final)" \
-    env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok PR_EDIT_BODY_FULL_COMPARE=1 \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/remote-normal.md" bash "$peb" 9 "${work}/body-crlf.md" 5
-  reset_ghfake_state
-  printf 'Cuerpo distinto.\n\nCloses #5\n' >"${work}/remote-otro.md"
-  if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok PR_EDIT_BODY_FULL_COMPARE=1 \
-      FAKE_GH_REMOTE_BODY_FILE="${work}/remote-otro.md" bash "$peb" 9 "${work}/body-crlf.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: comparación normalizada con contenido distinto -> error" test "$nope" -eq 0
-
-  # validación de entrada: sin llamar a gh.
-  : >"$GH_CALLS"
-  : >"${work}/body-empty.md"
-  check "${skillname}: PR_NUMBER/BODY_FILE/CLOSES_N validados antes de gh" bash -c '
-    peb=$1; body=$2; empty=$3; calls=$4; bin=$5
-    ! env PATH="$bin:$PATH" bash "$peb" 0 "$body" 2>/dev/null &&
-    ! env PATH="$bin:$PATH" bash "$peb" abc "$body" 2>/dev/null &&
-    ! env PATH="$bin:$PATH" bash "$peb" 01 "$body" 2>/dev/null &&
-    ! env PATH="$bin:$PATH" bash "$peb" 9 "$body.99" 2>/dev/null &&
-    ! env PATH="$bin:$PATH" bash "$peb" 9 "$empty" 2>/dev/null &&
-    ! test -s "$calls"' _ "$peb" "${work}/body-closes5.md" "${work}/body-empty.md" "$GH_CALLS" "$GHFAKE_BIN"
-  check "${skillname}: PR_NUMBER [1-9][0-9]* (no 0, no 01, no alfanumérico, no vacío)" bash -c '
-    peb=$1; body=$2; bin=$3
-    for n in 0 00 01 -1 1.5 x ""; do ! env PATH="$bin:$PATH" bash "$peb" "$n" "$body" 2>/dev/null || exit 1; done' _ "$peb" "${work}/body-closes5.md" "$GHFAKE_BIN"
-
-  # BODY_FILE existe/legible/no vacío; no ejecutado.
-  mkdir -p "${work}/nogh"
-  printf 'echo pwned >%s/pwned\nCloses #5\n' "${work}/nogh" >"${work}/body-script.md"
-  : >"$GH_CALLS"
-  check "${skillname}: BODY_FILE se lee, no se ejecuta" bash -c '
-    peb=$1; f=$2; pwned=$3; bin=$4
-    env PATH="$bin:$PATH" bash "$peb" 9 "$f" 5 2>/dev/null; test ! -e "$pwned"' \
-    _ "$peb" "${work}/body-script.md" "${work}/nogh/pwned" "$GHFAKE_BIN"
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" bash "$peb" 9 "${work}/no-existe.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: BODY_FILE inexistente -> error sin gh" test "$nope" -eq 0
-  check "${skillname}: BODY_FILE inexistente no llama a gh" test ! -s "$GH_CALLS"
-  : >"$GH_CALLS"
-  if env PATH="${GHFAKE_BIN}:${PATH}" bash "$peb" 9 "${work}/body-empty.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: BODY_FILE vacío -> error sin gh" test "$nope" -eq 0
-  check "${skillname}: BODY_FILE vacío no llama a gh" test ! -s "$GH_CALLS"
-
-  # stderr capturado: el stderr del intento 1 no se mezcla con la salida normal.
-  : >"${work}/err.txt"
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=projectCards \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" bash "$peb" 9 "${work}/body-closes5.md" 5 2>"${work}/err.txt" >/dev/null
-  check "${skillname}: stderr capturado" test -f "${work}/err.txt"
-
-  # temporales mktemp + trap; gh obligatorio; sin versión mínima.
-  check "${skillname}: usa mktemp" grep -q mktemp "$peb"
-  check "${skillname}: limpia temporales con trap" grep -q trap "$peb"
-  check "${skillname}: TMPDIR para mktemp" grep -q TMPDIR "$peb"
-  mkdir -p "${work}/tmpdir-peb"
-  check "${skillname}: temporales se borran al terminar" bash -c '
-    peb=$1; body=$2; remote=$3; tmp=$4; bin=$5
-    env PATH="$bin:$PATH" TMPDIR="$tmp" FAKE_GH_REMOTE_BODY_FILE="$remote" bash "$peb" 9 "$body" 5 2>/dev/null
-    test -z "$(ls -A "$tmp")"' _ "$peb" "${work}/body-closes5.md" "${work}/remote-closes5.md" "${work}/tmpdir-peb" "$GHFAKE_BIN"
-  : >"$GH_CALLS"
-  if env PATH="${work}/emptybin" bash "$peb" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-  check "${skillname}: gh obligatorio" test "$nope" -eq 0
-  check "${skillname}: sin versión mínima" bash -c "! grep -qiE 'gh version|2\.82\.1' '$peb'"
-done
-
-# no duplicado Closes #N: una sola línea propia; no exige duplicar.
-printf 'Closes #5\n\nresto\n' >"${work}/body-no-dup.md"
-check "pr-edit-body no exige duplicar Closes #N; no rompe si ya está" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-  bash "$PEB_LINK" 9 "${work}/body-no-dup.md" 5
-
-# ---------- 2. apply-title.sh (edit-pull-request). Sin fallback REST. ----------
-: >"$GH_CALLS"
-check "apply-title gh pr edit N --title" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=ok FAKE_GH_REMOTE_TITLE="Título nuevo" \
-  bash "$APPLY_TITLE" 9 "Título nuevo"
-check "apply-title usa gh pr edit N --title" bash -c "grep -q 'pr edit' '$GH_CALLS' && grep -q 'title' '$GH_CALLS'"
-check "apply-title no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-check "apply-title read-back gh pr view N --json title,body" bash -c "grep -q 'pr view' '$GH_CALLS' && grep -q 'title,body' '$GH_CALLS'"
-
-: >"$GH_CALLS"
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=projectCards FAKE_GH_REMOTE_TITLE="Título nuevo" \
-    bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title projectCards propaga, sin PATCH" test "$nope" -eq 0
-check "apply-title projectCards no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-
-: >"$GH_CALLS"
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=classic FAKE_GH_REMOTE_TITLE="Título nuevo" \
-    bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title Projects (classic) propaga, sin PATCH" test "$nope" -eq 0
-: >"$GH_CALLS"
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=other FAKE_GH_REMOTE_TITLE="Título nuevo" \
-    bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title error propaga" test "$nope" -eq 0
-check "apply-title no toca assign-*/manage-draft" bash -c "! grep -qE 'assign|reviewer|draft' '$GH_CALLS'"
-# read-back título guardado != TITLE -> error.
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=ok FAKE_GH_REMOTE_TITLE="otro título" \
-    bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title read-back título no coincide -> error" test "$nope" -eq 0
-# no poder releer -> error.
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_TITLE_MODE=ok FAKE_GH_PR_VIEW_MODE=fail \
-    bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title no se puede releer -> error" test "$nope" -eq 0
-# gh obligatorio.
-if env PATH="${work}/emptybin" bash "$APPLY_TITLE" 9 "Título nuevo" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-title gh obligatorio" test "$nope" -eq 0
-
-# ---------- 3. apply-body.sh (edit-pull-request) ----------
-ER_SKILL="${skills}/edit-pull-request/SKILL.md"
-check "apply-body.sh existe en edit-pull-request" test -x "$APPLY_BODY"
-check "apply-body read-back gh pr view N --json body" \
-  bash -c "grep -q 'pr view' '$APPLY_BODY' && grep -F -e '--json body' '$APPLY_BODY'"
-reset_ghfake_state
-printf 'Cuerpo remoto.\n\nCloses #5\n' >"${work}/ab-remote-closes5.md"
-printf 'Cuerpo nuevo.\n\nCloses #5\n' >"${work}/ab-body-closes5.md"
-check "apply-body usa gh pr edit, no api -X PATCH" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-closes5.md" \
-  bash "$APPLY_BODY" 9 "${work}/ab-body-closes5.md"
-check "apply-body no llama api -X PATCH" bash -c "! grep -q 'api -X PATCH' '$GH_CALLS'"
-check "apply-body lee remoto antes de gh pr edit" bash -c "awk '/pr view/{v=1} /pr edit/{e=1} END{exit !(v&&e)}' '$GH_CALLS' && awk '/pr view/{if(e) exit 1; v=1} /pr edit/{e=1} END{exit !v}' '$GH_CALLS'"
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=projectCards FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-closes5.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-closes5.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body projectCards propaga, sin PATCH" test "$nope" -eq 0
-check "apply-body projectCards no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=classic FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-closes5.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-closes5.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body Projects (classic) propaga, sin PATCH" test "$nope" -eq 0
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=other FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-closes5.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-closes5.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body error propaga" test "$nope" -eq 0
-check "apply-body error no api -X PATCH" bash -c "! grep -q 'PATCH' '$GH_CALLS'"
-reset_ghfake_state
-printf 'Cuerpo en español.\n\nCloses #\n' >"${work}/ab-remote-sin-closes.md"
-printf 'Cuerpo en español.\n\nCloses #\n' >"${work}/ab-body-closes-vacio.md"
-check "apply-body no exige Closes #N para guardar" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-sin-closes.md" \
-  bash "$APPLY_BODY" 9 "${work}/ab-body-closes-vacio.md"
-check "apply-body Closes # sin número permitido" bash -c "grep -qF 'Closes #' '${work}/cap/stored-body'"
-reset_ghfake_state
-printf 'Texto libre.\n' >"${work}/ab-remote-libre.md"
-printf 'Nuevo texto.\n' >"${work}/ab-body-libre.md"
-check "apply-body remoto sin Closes #N original ok" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-libre.md" \
-  bash "$APPLY_BODY" 9 "${work}/ab-body-libre.md"
-reset_ghfake_state
-printf 'Remoto.\n\nCloses #9\n' >"${work}/ab-remote-keep.md"
-printf 'Nuevo.\n\nCloses #9\n' >"${work}/ab-body-keep.md"
-check "apply-body conserva Closes #N del remoto original" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-keep.md" \
-  bash "$APPLY_BODY" 9 "${work}/ab-body-keep.md"
-printf 'Sin línea de cierre.\n' >"${work}/ab-post-sin-closes.md"
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-keep.md" FAKE_GH_POST_EDIT_BODY_FILE="${work}/ab-post-sin-closes.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-keep.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body pérdida de Closes #N original -> error" test "$nope" -eq 0
-printf 'Closes #7\n' >"${work}/ab-post-closes7.md"
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-keep.md" FAKE_GH_POST_EDIT_BODY_FILE="${work}/ab-post-closes7.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-keep.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body Closes #M distinto al remoto original -> error" test "$nope" -eq 0
-reset_ghfake_state
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_PR_VIEW_MODE=fail \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-sin-closes.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-closes-vacio.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body no se puede releer tras editar -> error" test "$nope" -eq 0
-reset_ghfake_state
-printf 'Cuerpo en español.\r\n\r\nCloses #\r\n' >"${work}/ab-body-crlf.md"
-printf 'Cuerpo en español.\n\nCloses #' >"${work}/ab-remote-normal.md"
-check "apply-body comparación normalizada opcional pasa" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok PR_EDIT_BODY_FULL_COMPARE=1 \
-  FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-normal.md" bash "$APPLY_BODY" 9 "${work}/ab-body-crlf.md"
-reset_ghfake_state
-printf 'Cuerpo distinto.\n\nCloses #\n' >"${work}/ab-remote-otro.md"
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok PR_EDIT_BODY_FULL_COMPARE=1 \
-    FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-normal.md" FAKE_GH_POST_EDIT_BODY_FILE="${work}/ab-remote-otro.md" \
-    bash "$APPLY_BODY" 9 "${work}/ab-body-crlf.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body comparación normalizada distinta -> error" test "$nope" -eq 0
-reset_ghfake_state
-: >"${work}/body-empty.md"
-check "apply-body validación PR_NUMBER/BODY_FILE antes de gh" bash -c '
-  ab=$1; body=$2; empty=$3; calls=$4; bin=$5
-  ! env PATH="$bin:$PATH" bash "$ab" 2>/dev/null &&
-  ! env PATH="$bin:$PATH" bash "$ab" 0 "$body" 2>/dev/null &&
-  ! env PATH="$bin:$PATH" bash "$ab" abc "$body" 2>/dev/null &&
-  ! env PATH="$bin:$PATH" bash "$ab" 9 "$body.99" 2>/dev/null &&
-  ! env PATH="$bin:$PATH" bash "$ab" 9 "$empty" 2>/dev/null &&
-  ! test -s "$calls"' _ "$APPLY_BODY" "${work}/ab-body-closes5.md" "${work}/body-empty.md" "$GH_CALLS" "$GHFAKE_BIN"
-check "apply-body BODY_FILE se lee, no se ejecuta" bash -c '
-  ab=$1; f=$2; pwned=$3; bin=$4
-  env PATH="$bin:$PATH" bash "$ab" 9 "$f" 2>/dev/null; test ! -e "$pwned"' \
-  _ "$APPLY_BODY" "${work}/body-script.md" "${work}/nogh/pwned" "$GHFAKE_BIN"
-reset_ghfake_state
-env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/ab-remote-sin-closes.md" \
-  bash "$APPLY_BODY" 9 "${work}/ab-body-closes-vacio.md" >/dev/null
-check "apply-body no toca assign-*/manage-draft" bash -c "! grep -qE 'assign|reviewer|draft' '$GH_CALLS'"
-if env PATH="${work}/emptybin" bash "$APPLY_BODY" 9 "${work}/ab-body-closes5.md" >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "apply-body gh obligatorio" test "$nope" -eq 0
-# Closes # sin número permitido antes de link-pr-to-issue; no se reescribe Closes # -> Closes #N aquí.
-check "Closes # sin número permitido antes de link-pr-to-issue" \
-  bash -c "grep -qiF 'sin número' '${skills}/edit-pull-request/SKILL.md' && grep -qiF 'no se exige' '${skills}/edit-pull-request/SKILL.md'"
-check "Closes #→Closes #N solo con link-pr-to-issue" \
-  bash -c "grep -qiF 'link-pr-to-issue' '${skills}/edit-pull-request/SKILL.md' && grep -qiF 'Closes #N' '${skills}/edit-pull-request/SKILL.md'"
-# Closes #N conservado/repuesto; si no se conoce N, pedir al orquestador.
-check "edit-pull-request Closes #N conservado/repuesto" \
-  bash -c "grep -qiF 'repón' '${skills}/edit-pull-request/SKILL.md' && grep -qiF 'orquestador' '${skills}/edit-pull-request/SKILL.md'"
-# no toca draft/asignación/revisiones; solo lo pedido.
-check "edit-pull-request no toca assign-* ni manage-draft" bash -c "! grep -qE 'assign|reviewer|draft' '$GH_CALLS'"
-
-# ---------- 4. link-pr-to-issue ----------
 LP="${skills}/link-pr-to-issue/SKILL.md"
-# pr-edit-body.sh M FICHERO N; lee gh.sh pr view M --json body --jq .body.
 check "link-pr-to-issue usa gh pr edit M --body-file FICHERO" grep -qF 'pr edit M --body-file FICHERO' "$LP"
-check "link-pr-to-issue usa pr-edit-body.sh M FICHERO N" grep -qF 'pr-edit-body.sh' "$LP"
 check "link-pr-to-issue lee gh.sh pr view M --json body --jq .body" grep -qF 'pr view M --json body --jq .body' "$LP"
 check "link-pr-to-issue con GITHUB_TOKEN del .env (gh.sh)" grep -qF 'GITHUB_TOKEN' "$LP"
-# pr-edit-body.sh en link-pr-to-issue: gh pr edit + read-back con CLOSES_N.
-: >"$GH_CALLS"
-check "link-pr-to-issue pr-edit-body.sh M FICHERO N + Closes #N verificado remoto" \
-  env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes5.md" \
-  bash "$PEB_LINK" 9 "${work}/body-closes5.md" 5
-check "link-pr-to-issue remoto Closes #N antes de dar por enlazada" bash -c "grep -q 'pr view' '$GH_CALLS' && grep -qF '.body' '$GH_CALLS'"
-# Closes # sin número remoto no enlaza.
-reset_ghfake_state
-printf 'x\n\nCloses #\n' >"${work}/remote-closes-empty.md"
-if env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_PR_EDIT_BODY_MODE=ok FAKE_GH_REMOTE_BODY_FILE="${work}/remote-closes-empty.md" \
-    bash "$PEB_LINK" 9 "${work}/body-closes5.md" 5 >/dev/null 2>&1; then nope=1; else nope=0; fi
-check "Closes # sin número remoto no enlaza" test "$nope" -eq 0
-
-# Closes # -> Closes #N; Closes #N ya está no se toca; Related to #N -> Closes #N; no duplicado; número solo en Closes.
 check "link-pr-to-issue conserva el resto en español" grep -qiF 'español' "$LP"
 check "link-pr-to-issue si Closes #N ya está no lo dupliques" grep -qiF 'no lo dupliques' "$LP"
-check "link-pr-to-issue Closes #N no se duplica" grep -qiF 'no se duplica' "$LP"
-check "link-pr-to-issue Closes # sin número se rellena Closes #N" bash -c "grep -qiF 'sin número se rellena' '$LP' && grep -qF 'Closes #N' '$LP'"
 check "link-pr-to-issue Related to #N -> Closes #N" grep -qF 'Related to #N' "$LP"
-check "link-pr-to-issue número solo en Closes #/Closes #N" grep -qiE 'n[uú]mero.*solo.*Closes' "$LP"
-# no duplicado Closes #N: read-back exige línea propia; Closes #N existente no se toca.
-check "Closes #N no duplicado" bash -c "grep -qiF 'no lo dupliques' '$LP' && grep -qiF 'no se duplica' '$LP'"
-
-# addCloseIssueReferences conservado (no sustituido por edición de cuerpo; no cerrar a mano).
+check "link-pr-to-issue número solo en esa línea Closes" grep -qiF 'El número de la issue solo va en esa línea' "$LP"
 check "addCloseIssueReferences conservado" grep -qF 'addCloseIssueReferences' "$LP"
 check "addCloseIssueReferences api graphql" grep -qF 'api graphql' "$LP"
 check "addCloseIssueReferences issueId" grep -qF 'issueId' "$LP"
@@ -1305,17 +884,20 @@ check "addCloseIssueReferences pullRequestIds" grep -qF 'pullRequestIds' "$LP"
 check "addCloseIssueReferences OWNER" grep -qF 'OWNER' "$LP"
 check "addCloseIssueReferences REPO" grep -qF 'REPO' "$LP"
 check "addCloseIssueReferences repo view --json owner,name" grep -qF 'repo view --json owner,name' "$LP"
-check "addCloseIssueReferences no se sustituye por edición de cuerpo" grep -qiF 'no se sustituye por edición de cuerpo' "$LP"
-check "la issue no se cierra a mano" grep -qiF 'no se cierra a mano' "$LP"
+check "la issue no se cierra a mano" grep -qiF 'no la cierra a mano' "$LP"
 check "GitLab link-pr-to-issue sin cambios" bash -c "grep -qF 'gitlab.mjs mr edit M --body-file FICHERO' '$LP'"
-# GitLab sin addCloseIssueReferences.
 check "GitLab link-pr-to-issue sin addCloseIssueReferences" bash -c "! awk '/#### En GitLab/,/#### Especificación/' '$LP' | grep -qF 'addCloseIssueReferences'"
 
-# GitLab sin cambios en edit-pull-request.
+ER="${skills}/edit-pull-request/SKILL.md"
+check "edit-pull-request título con gh pr edit --title" grep -qF 'pr edit N --title' "$ER"
+check "edit-pull-request cuerpo con gh pr edit --body-file" grep -qF 'pr edit N --body-file' "$ER"
+check "edit-pull-request lee gh pr view N --json body --jq .body" grep -qF 'pr view N --json body --jq .body' "$ER"
+check "edit-pull-request Closes #N conservado/repuesto" \
+  bash -c "grep -qiF 'repón' '$ER' && grep -qiF 'orquestador' '$ER'"
 check "GitLab edit-pull-request sin cambios" \
-  bash -c "grep -qF 'gitlab.mjs mr edit N --title' '${skills}/edit-pull-request/SKILL.md' && grep -qF 'gitlab.mjs mr edit N --body-file' '${skills}/edit-pull-request/SKILL.md'"
+  bash -c "grep -qF 'gitlab.mjs mr edit N --title' '$ER' && grep -qF 'gitlab.mjs mr edit N --body-file' '$ER'"
 
-# ---------- 5. manage-pr · Hallazgo A (solo GitHub) ----------
+# ---------- 5. manage-pr: `#N` visible solo en `Closes #` / `Closes #N` (GitHub) ----------
 hpr="${work}/repo"
 mpbranch=5-knowledge-add-notes
 mptype=knowledge
@@ -1326,26 +908,26 @@ run_manage_pr() {
       "$MANAGE_PR" "$mpbranch" "Add notes" "$body" "$mptype" "$@" )
 }
 
-mkdir -p "${work}/hallazgo"
+mkdir -p "${work}/pr-body-closes"
 # cuerpo aceptado: Closes #; Closes #N; #N en ## Cómo probarlo; comentarios (HTML y dentro de código); bloques de código cercados/código en línea.
-printf '## Por qué\n\nCambio.\n\n## Cómo probarlo\n\nReproduce con #42 y revisa.\n' >"${work}/hallazgo/como-probarlo.md"
-printf '## Por qué\n\nCambio.\n\n<!-- referencia interna #7 -->\n\n<!--\nmulti\n#9\n-->\n\nCloses #\n' >"${work}/hallazgo/comentario.md"
-printf '## Por qué\n\nCambio.\n\n```\n#123\nCloses #8\n```\n\nTexto con `#99` inline.\n\n<!-- dentro de comentario #5 -->\n\nCloses #\n' >"${work}/hallazgo/codigo.md"
-printf '## Por qué\n\nCambio.\n\nCloses #\n' >"${work}/hallazgo/closes-vacio.md"
-printf '## Por qué\n\nCambio.\n\nCloses #31\n' >"${work}/hallazgo/closes-num.md"
+printf '## Por qué\n\nCambio.\n\n## Cómo probarlo\n\nReproduce con #42 y revisa.\n' >"${work}/pr-body-closes/como-probarlo.md"
+printf '## Por qué\n\nCambio.\n\n<!-- referencia interna #7 -->\n\n<!--\nmulti\n#9\n-->\n\nCloses #\n' >"${work}/pr-body-closes/comentario.md"
+printf '## Por qué\n\nCambio.\n\n```\n#123\nCloses #8\n```\n\nTexto con `#99` inline.\n\n<!-- dentro de comentario #5 -->\n\nCloses #\n' >"${work}/pr-body-closes/codigo.md"
+printf '## Por qué\n\nCambio.\n\nCloses #\n' >"${work}/pr-body-closes/closes-vacio.md"
+printf '## Por qué\n\nCambio.\n\nCloses #31\n' >"${work}/pr-body-closes/closes-num.md"
 
 for f in como-probarlo comentario codigo closes-vacio closes-num; do
-  check "manage-pr Hallazgo A acepta ${f}" run_manage_pr "${work}/hallazgo/${f}.md" "${work}/hallazgo/${f}.log"
+  check "manage-pr acepta cuerpo ${f}" run_manage_pr "${work}/pr-body-closes/${f}.md" "${work}/pr-body-closes/${f}.log"
 done
 # `#N` en `## Cómo probarlo`, comentarios y código aceptado.
-check "manage-pr #N en ## Cómo probarlo aceptado" run_manage_pr "${work}/hallazgo/como-probarlo.md" "${work}/hallazgo/y1.log"
-check "manage-pr #N en comentarios aceptado" run_manage_pr "${work}/hallazgo/comentario.md" "${work}/hallazgo/y2.log"
-check "manage-pr #N en código aceptado" run_manage_pr "${work}/hallazgo/codigo.md" "${work}/hallazgo/y3.log"
-check "manage-pr Closes # sin número se mantiene" run_manage_pr "${work}/hallazgo/closes-vacio.md" "${work}/hallazgo/y4.log"
-check "manage-pr Closes #N se acepta y conserva" run_manage_pr "${work}/hallazgo/closes-num.md" "${work}/hallazgo/y5.log"
-check "manage-pr Closes #N conserva el número" grep -qF 'Closes #31' "${work}/hallazgo/closes-num.md"
+check "manage-pr #N en ## Cómo probarlo aceptado" run_manage_pr "${work}/pr-body-closes/como-probarlo.md" "${work}/pr-body-closes/y1.log"
+check "manage-pr #N en comentarios aceptado" run_manage_pr "${work}/pr-body-closes/comentario.md" "${work}/pr-body-closes/y2.log"
+check "manage-pr #N en código aceptado" run_manage_pr "${work}/pr-body-closes/codigo.md" "${work}/pr-body-closes/y3.log"
+check "manage-pr Closes # sin número se mantiene" run_manage_pr "${work}/pr-body-closes/closes-vacio.md" "${work}/pr-body-closes/y4.log"
+check "manage-pr Closes #N se acepta y conserva" run_manage_pr "${work}/pr-body-closes/closes-num.md" "${work}/pr-body-closes/y5.log"
+check "manage-pr Closes #N conserva el número" grep -qF 'Closes #31' "${work}/pr-body-closes/closes-num.md"
 
-mkcase() { printf '%s' "$2" >"${work}/hallazgo/$1.md"; }
+mkcase() { printf '%s' "$2" >"${work}/pr-body-closes/$1.md"; }
 mkcase rej-issue $'## Issue\n\nCloses #\n\nEl detalle está en la issue #12.\n'
 mkcase rej-issue2 $'## Issue\n\nRelated to #12\n'
 mkcase rej-porque $'## Por qué\n\nArregla #12.\n\n## Cómo probarlo\n\nok\n'
@@ -1356,10 +938,10 @@ mkcase rej-num $'Nombra la #12 en prosa\n'
 mkcase rej-fuera $'<!-- #5 -->\n```\n#6\n```\n\nTexto #7\n'
 
 for c in rej-issue rej-issue2 rej-porque rej-cambiado rej-seccion rej-closes-extra rej-num rej-fuera; do
-  log="${work}/hallazgo/${c}.log"
+  log="${work}/pr-body-closes/${c}.log"
   : >"$log"
   out=$( ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="$log" \
-      "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/hallazgo/${c}.md" "$mptype" ) 2>&1 )
+      "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/pr-body-closes/${c}.md" "$mptype" ) 2>&1 )
   st=$?
   check "manage-pr rechaza ${c}" test "$st" -ne 0
   check "manage-pr ${c} no llama gh pr create" bash -c "! grep -q 'pr create' '$log'"
@@ -1367,16 +949,16 @@ for c in rej-issue rej-issue2 rej-porque rej-cambiado rej-seccion rej-closes-ext
 done
 
 # error nombra fichero + línea (base 1).
-printf '## Por qué\n\nCambio.\n\nMira #12\n' >"${work}/hallazgo/linea.md"
-out=$( ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="${work}/hallazgo/linea.log" \
-    "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/hallazgo/linea.md" "$mptype" ) 2>&1 )
+printf '## Por qué\n\nCambio.\n\nMira #12\n' >"${work}/pr-body-closes/linea.md"
+out=$( ( cd "$hpr" && env PATH="${GHFAKE_BIN}:${PATH}" FAKE_GH_CALLS_LOG="${work}/pr-body-closes/linea.log" \
+    "$MANAGE_PR" "$mpbranch" "Add notes" "${work}/pr-body-closes/linea.md" "$mptype" ) 2>&1 )
 check "manage-pr error nombra fichero" bash -c '[[ $1 == *linea.md* ]]' _ "$out"
 check "manage-pr error nombra línea base 1" bash -c '[[ $1 == *linea.md:5* ]]' _ "$out"
 check "manage-pr error dice #N solo va en Closes #/Closes #N" bash -c '[[ $1 == *Closes* ]]' _ "$out"
 
 # `Closes #N` no se confunde con `Closes #`.
-printf 'Closes #5\n' >"${work}/hallazgo/no-confundir.md"
-check "Closes #N no se confunde con Closes #" run_manage_pr "${work}/hallazgo/no-confundir.md" "${work}/hallazgo/y6.log"
+printf 'Closes #5\n' >"${work}/pr-body-closes/no-confundir.md"
+check "Closes #N no se confunde con Closes #" run_manage_pr "${work}/pr-body-closes/no-confundir.md" "${work}/pr-body-closes/y6.log"
 
 # GitLab sin cambios: `grep -Eq '#[0-9]'` intacto en manage-pr.sh; sin restricciones #N nuevas.
 check "GitLab manage-pr grep -Eq #[0-9] intacto" bash -c "grep -qF \"grep -Eq '#[0-9]'\" '$MANAGE_PR'"

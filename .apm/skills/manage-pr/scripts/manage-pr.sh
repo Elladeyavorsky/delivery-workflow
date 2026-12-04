@@ -74,38 +74,37 @@ else
   base=$(detect_base)
 fi
 
-# --- Hallazgo A (solo GitHub): `#N` solo en `Closes #` / `Closes #N`. ---
+# En GitHub, un `#N` del cuerpo solo puede ir en la línea `Closes #` / `Closes #N`.
+# Se permite en `## Cómo probarlo`, comentarios HTML y bloques de código. GitLab no usa esto.
 
-hallazgo_in_fence=0
-hallazgo_in_comment=0
-hallazgo_fence_char=''
-hallazgo_visible=''
+pr_body_in_fence=0
+pr_body_in_comment=0
+pr_body_fence_char=''
+pr_body_visible=''
 
-# Quita los comentarios HTML <!-- ... --> (también multi-línea); deja el resto en `hallazgo_visible`.
-hallazgo_strip_html_comments() {
+pr_body_strip_html_comments() {
   local s=$1
-  hallazgo_visible=''
+  pr_body_visible=''
   while true; do
-    if [[ $hallazgo_in_comment -eq 1 ]]; then
+    if [[ $pr_body_in_comment -eq 1 ]]; then
       if [[ "$s" == *'-->'* ]]; then
         s=${s#*'-->'}
-        hallazgo_in_comment=0
+        pr_body_in_comment=0
       else
         return 0
       fi
     elif [[ "$s" == *'<!--'* ]]; then
-      hallazgo_visible+=${s%%'<!--'*}
+      pr_body_visible+=${s%%'<!--'*}
       s=${s#*'<!--'}
-      hallazgo_in_comment=1
+      pr_body_in_comment=1
     else
-      hallazgo_visible+=$s
+      pr_body_visible+=$s
       return 0
     fi
   done
 }
 
-# Quita el código en línea `...` de la línea; imprime lo visible.
-hallazgo_strip_inline_code() {
+pr_body_strip_inline_code() {
   local s=$1 out='' rest=''
   while [[ -n "$s" ]]; do
     if [[ "$s" == *'`'* ]]; then
@@ -125,50 +124,49 @@ hallazgo_strip_inline_code() {
   printf '%s' "$out"
 }
 
-hallazgo_ltrim() { local s=$1; printf '%s' "${s#"${s%%[![:space:]]*}"}"; }
-hallazgo_rtrim() { local s=$1; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
+pr_body_ltrim() { local s=$1; printf '%s' "${s#"${s%%[![:space:]]*}"}"; }
+pr_body_rtrim() { local s=$1; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
 
-# hallazgo_a_github_check FILE
-hallazgo_a_github_check() {
+# github_issue_numbers_only_in_closes FILE
+# Falla si hay un `#N` visible fuera de una línea propia `Closes #N`.
+github_issue_numbers_only_in_closes() {
   local file=$1
   local section=''
   local lineno=0 line trimmed vtrim scanned
-  hallazgo_in_fence=0
-  hallazgo_in_comment=0
-  hallazgo_fence_char=''
+  pr_body_in_fence=0
+  pr_body_in_comment=0
+  pr_body_fence_char=''
   while IFS= read -r line || [[ -n "$line" ]]; do
     lineno=$((lineno + 1))
     line=${line%$'\r'}
-    trimmed=$(hallazgo_rtrim "$(hallazgo_ltrim "$line")")
-    if [[ $hallazgo_in_fence -eq 1 ]]; then
-      if [[ "${trimmed:0:3}" == "$hallazgo_fence_char$hallazgo_fence_char$hallazgo_fence_char" ]]; then
-        hallazgo_in_fence=0
+    trimmed=$(pr_body_rtrim "$(pr_body_ltrim "$line")")
+    if [[ $pr_body_in_fence -eq 1 ]]; then
+      if [[ "${trimmed:0:3}" == "$pr_body_fence_char$pr_body_fence_char$pr_body_fence_char" ]]; then
+        pr_body_in_fence=0
       fi
       continue
     fi
-    hallazgo_strip_html_comments "$line"
-    vtrim=$(hallazgo_rtrim "$(hallazgo_ltrim "$hallazgo_visible")")
+    pr_body_strip_html_comments "$line"
+    vtrim=$(pr_body_rtrim "$(pr_body_ltrim "$pr_body_visible")")
     if [[ "${vtrim:0:3}" == '```' || "${vtrim:0:3}" == '~~~' ]]; then
-      hallazgo_fence_char=${vtrim:0:1}
-      hallazgo_in_fence=1
+      pr_body_fence_char=${vtrim:0:1}
+      pr_body_in_fence=1
       continue
     fi
-    # Sección `## Cómo probarlo`: `#N` permitido hasta el siguiente encabezado.
     if [[ "$vtrim" == '## Cómo probarlo' ]]; then
       section=como_probarlo
     elif [[ "$vtrim" =~ ^#{1,6}[[:space:]] ]]; then
       section=''
     fi
-    scanned=$(hallazgo_rtrim "$(hallazgo_ltrim "$(hallazgo_strip_inline_code "$hallazgo_visible")")")
+    scanned=$(pr_body_rtrim "$(pr_body_ltrim "$(pr_body_strip_inline_code "$pr_body_visible")")")
     if [[ "$section" == como_probarlo ]]; then
       continue
     fi
-    # `#N` permitido solo en una línea propia `Closes #N` (`[1-9][0-9]*`).
     if [[ "$scanned" =~ ^Closes\ #[1-9][0-9]*$ ]]; then
       continue
     fi
     if [[ "$scanned" =~ \#[0-9]+ ]]; then
-      echo "${file}:${lineno}: #N solo va en una línea Closes #/Closes #N; el cuerpo no nombra la issue de otra forma." >&2
+      echo "${file}:${lineno}: un #N solo puede ir en una línea Closes #/Closes #N; el cuerpo no nombra la issue de otra forma." >&2
       return 1
     fi
   done <"$file"
@@ -240,12 +238,9 @@ if [[ "$forge" == gitlab ]]; then
   exit 0
 fi
 
-# Hallazgo A (solo GitHub): rechaza `#N` (`#[0-9]+`) fuera de una línea `Closes #` / `Closes #N`.
-# Se acepta `#N` en `## Cómo probarlo`, en comentarios HTML y dentro de bloques de código,
-# en bloques de código cercados y en código en línea. `Closes #` sin número se mantiene.
-# Una línea `Closes #N` (`[1-9][0-9]*`) se acepta y conserva el número.
-# El error indica fichero y línea (base 1). No se llama a `gh pr create`. GitLab sin cambios.
-if ! hallazgo_a_github_check "$body"; then
+# GitHub: `#N` visible solo en `Closes #N`. Cómo probarlo, comentarios y código quedan fuera.
+# `Closes #` sin número se mantiene. El error nombra fichero y línea. GitLab no usa esta función.
+if ! github_issue_numbers_only_in_closes "$body"; then
   exit 1
 fi
 
