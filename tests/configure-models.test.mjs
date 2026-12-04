@@ -1002,3 +1002,117 @@ test("la skill manda leer la regla y las decisiones de adecuación con EUR-Lex y
     assert.ok(skill.includes(needle), `SKILL.md no nombra ${needle}`);
   }
 });
+
+// --- Esfuerzo de razonamiento ---
+
+import { getEffort, getEffortMd, getEffortToml, effortOf } from "../.apm/skills/configure-models/scripts/configure-models.mjs";
+
+const readAgent = (root, tool, agent) => readFileSync(join(root, profiles.tools[tool].agentsDir, `${agent}.${profiles.tools[tool].extension}`), "utf8");
+
+test("cada nivel lleva un esfuerzo con motivo y nunca xhigh ni max por defecto", () => {
+  for (const tier of Object.keys(profiles.tiers)) {
+    const entry = profiles.efforts.levels[tier];
+    assert.ok(entry?.level && entry.why, `el nivel ${tier} no tiene esfuerzo y motivo`);
+    // Claude Code acepta sin error un esfuerzo inventado: una errata en el perfil no avisaría.
+    assert.ok(["low", "medium", "high"].includes(entry.level), `${tier} lleva «${entry.level}»: por defecto solo low, medium o high`);
+  }
+  assert.equal(profiles.efforts.levels.heavy.level, "high");
+  assert.equal(profiles.efforts.levels.standard.level, "medium");
+  assert.equal(profiles.efforts.levels.light.level, "low");
+});
+
+test("solo Claude Code y Codex declaran dónde va el esfuerzo; las demás dicen por qué no", () => {
+  assert.equal(profiles.tools.claude.effort.key, "effort");
+  assert.equal(profiles.tools.codex.effort.key, "model_reasoning_effort");
+  for (const tool of ["opencode", "cursor"]) {
+    assert.equal(profiles.tools[tool].effort, undefined);
+    assert.ok(profiles.tools[tool].noEffort, `${tool} no explica por qué no lleva esfuerzo`);
+    assert.equal(effortOf(profiles, tool, "heavy"), null);
+  }
+});
+
+test("setModelMd pone el esfuerzo tras model, es idempotente y null lo quita", () => {
+  const once = setModelMd(AGENT, "opus", "high");
+  assert.match(once, /name: code-tester\nmodel: opus\neffort: high\ndescription/);
+  assert.equal(getEffortMd(once), "high");
+  assert.equal(setModelMd(once, "opus", "high"), once);
+  assert.equal(setModelMd(once, "opus", "low").match(/^effort:/gm).length, 1);
+  assert.equal(setModelMd(once, null, null), AGENT);
+  assert.equal(getEffortMd(AGENT), null);
+});
+
+test("setModelMd sin esfuerzo (undefined) no toca una línea effort que ya hubiera", () => {
+  const text = AGENT.replace("name: code-tester\n", "name: code-tester\neffort: low\n");
+  assert.equal(getEffortMd(setModelMd(text, "opus")), "low");
+});
+
+test("setModelToml pone model_reasoning_effort tras model, una sola vez y sin tocar tablas", () => {
+  const base = `name = "x"\ndescription = "d"\n\n[mcp]\nmodel_reasoning_effort = "xhigh"\n`;
+  const once = setModelToml(base, "gpt-5.1", "medium");
+  assert.match(once, /name = "x"\nmodel = "gpt-5.1"\nmodel_reasoning_effort = "medium"\ndescription/);
+  assert.equal(getEffortToml(once), "medium");
+  assert.equal(setModelToml(once, "gpt-5.1", "medium"), once);
+  assert.equal(setModelToml(once, null, null), base);
+});
+
+test("apply en Claude Code escribe el esfuerzo de cada nivel junto al modelo", async () => {
+  const root = projectFor("claude");
+  const [r] = await exec(root, ["apply"], allRuns);
+  for (const { agent, tier, effort } of r.agents) {
+    assert.equal(effort, profiles.efforts.levels[tier].level);
+    assert.equal(getEffort(readAgent(root, "claude", agent), "md"), effort);
+  }
+  assert.equal(getEffort(readAgent(root, "claude", "concept-developer"), "md"), "high");
+  assert.equal(getEffort(readAgent(root, "claude", "code-developer"), "md"), "medium");
+  assert.ok(!r.notes.some((n) => n.startsWith("Sin esfuerzo")));
+});
+
+test("apply en Codex escribe model_reasoning_effort, es idempotente y reset lo quita", async () => {
+  const root = projectFor("codex");
+  const original = readAgent(root, "codex", "code-tester");
+  await exec(root, ["apply"], allRuns);
+  const first = readAgent(root, "codex", "code-tester");
+  assert.equal(getEffort(first, "toml"), "medium");
+  await exec(root, ["apply"], allRuns);
+  assert.equal(readAgent(root, "codex", "code-tester"), first);
+  await exec(root, ["reset"], allRuns);
+  assert.equal(readAgent(root, "codex", "code-tester"), original);
+});
+
+test("un agente sin modelo (inherit) no lleva esfuerzo", async () => {
+  const root = projectFor("claude");
+  const [r] = await exec(root, ["apply", "--set", "code-tester=inherit"], allRuns);
+  assert.equal(getEffort(readAgent(root, "claude", "code-tester"), "md"), null);
+  assert.equal(r.agents.find((a) => a.agent === "code-tester").effort, null);
+});
+
+test("en Cursor y opencode no se escribe esfuerzo y las notas lo dicen", async () => {
+  const root = project();
+  const [r] = await exec(root, ["apply"]);
+  assert.ok(r.agents.every((a) => a.effort === null));
+  assert.ok(Object.values(snapshot(root)).every((t) => !/^effort:/m.test(t)));
+  assert.ok(r.notes.some((n) => n.startsWith("Sin esfuerzo en Cursor")));
+});
+
+test("detect enseña el esfuerzo y su motivo por agente y dónde lo acepta cada herramienta", async () => {
+  const root = projectFor("claude");
+  const [d] = await exec(root, ["detect"], allRuns);
+  assert.deepEqual(d.effort, { supported: true, key: "effort" });
+  const dev = d.proposal.find((p) => p.agent === "concept-developer");
+  assert.equal(dev.effort, "high");
+  assert.equal(dev.effortWhy, profiles.efforts.levels.heavy.why);
+  const cursor = project();
+  const [c] = await exec(cursor, ["detect"]);
+  assert.equal(c.effort.supported, false);
+  assert.ok(c.effort.reason);
+  assert.ok(c.proposal.every((p) => p.effort === null && p.effortWhy === null));
+});
+
+test("cambiar el esfuerzo de un nivel en el perfil cambia la propuesta sin tocar el script", async () => {
+  const root = projectFor("claude");
+  const changed = structuredClone(profiles);
+  changed.efforts.levels.standard.level = "low";
+  const [r] = JSON.parse(await run(["detect", "--root", root], { run: allRuns, profiles: changed }));
+  assert.equal(r.proposal.find((p) => p.agent === "code-developer").effort, "low");
+  assert.equal(r.proposal.find((p) => p.agent === "concept-developer").effort, "high");
+});

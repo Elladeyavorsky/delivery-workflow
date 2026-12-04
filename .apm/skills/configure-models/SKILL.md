@@ -12,10 +12,10 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 #### Especificación de Argumentos
 
-1. **Orden** _(Obligatorio)_:
-   - `detect`: lee los modelos y devuelve, por herramienta, la propuesta de cada agente (modelo, nivel, motivo y si viene de lo guardado). No escribe nada.
-   - `apply`: escribe el modelo en cada agente y guarda la elección. Sin `--set` usa lo guardado o, si no hay nada, la propuesta.
-   - `reset`: quita el modelo de todos los agentes y borra lo guardado.
+1. **Orden** _(Opcional; sin orden, `detect`)_: si la persona no da ninguna, lanza `detect` y no le preguntes cuál quiere.
+   - `detect`: lee los modelos y devuelve, por herramienta, la propuesta de cada agente (modelo, esfuerzo, nivel, motivo y si viene de lo guardado). No escribe nada.
+   - `apply`: escribe el modelo y su esfuerzo en cada agente y guarda la elección del modelo. Sin `--set` usa lo guardado o, si no hay nada, la propuesta.
+   - `reset`: quita el modelo y el esfuerzo de todos los agentes y borra lo guardado.
    - `review-models`: con `--target`, dice qué modelo llevan `pr-reviewer`, `pr-second-reviewer` y `pr-judge` y si los dos que revisan usan modelos distintos (`distinct` y `reason`). No escribe nada. La usa la skill `review-pr`.
 2. **`--set agente=modelo`** _(Opcional, repetible)_: el modelo de ese agente. `inherit` quita el modelo (el agente usa el del chat). Exige `--target` si hay más de una herramienta: cada herramienta nombra sus modelos a su manera.
 3. **`--yes` / `-y`** _(Opcional)_: acepta la propuesta sin preguntar.
@@ -46,6 +46,16 @@ Límites que debes decir:
 - Sin el MCP (necesita Node 24 o superior), di que no pudiste leer la regla y no propongas base.
 - Esta base es la de la ley. opencode aplica su propia regla de región y puede rechazar un modelo que la ley permite: el error de opencode es el que manda al arrancar el agente.
 
+#### Esfuerzo de razonamiento
+
+Un modelo grande con el esfuerzo más alto es el más lento y el que más tokens gasta, y los proveedores lo desaconsejan como punto de partida. Por eso cada nivel de agente lleva un esfuerzo en `efforts.levels` de `agent-profiles.json`, la única fuente, y nunca `xhigh` ni `max` por defecto. Para cambiarlo, edita ese archivo.
+
+- `detect` devuelve en cada agente `effort` y `effortWhy` (el motivo), y por herramienta `effort`: `{ supported: true, key }` si el archivo del agente lo acepta o `{ supported: false, reason }` si no.
+- `apply` lo escribe junto al modelo: `effort:` en Claude Code y `model_reasoning_effort` en Codex. Un agente sin modelo (hereda el del chat) no lleva esfuerzo. El esfuerzo no se guarda: sale siempre del perfil, así que un cambio en `agent-profiles.json` llega en el siguiente `apply`.
+- opencode y Cursor no lo aceptan en el archivo del agente y `notes` lo dice. El esfuerzo de esas herramientas queda con el criterio de modelo: no lo inventes.
+- Bajar el esfuerzo reduce el razonamiento, no la longitud de la respuesta visible en Opus 5 y Fable 5.2.
+- Ninguna documentación dice qué pasa con un nivel que el modelo no admite. Claude Code acepta sin error un valor inventado, así que no esperes un aviso: si el agente falla o el esfuerzo no parece aplicarse, revisa el nivel en `agent-profiles.json`.
+
 #### Revisión de pull requests
 
 `pr-reviewer` y `pr-second-reviewer` necesitan modelos distintos. La propuesta les da dos cuando la herramienta los ofrece. Si la persona los deja iguales o sin modelo, las `notes` lo dicen: enséñalo. No es un error: `review-pr` pregunta antes de revisar con uno solo.
@@ -58,11 +68,12 @@ Límites que debes decir:
 
 #### Reglas de Invocación Críticas
 
+- **Sin orden**: es `detect`. No preguntes qué orden quiere: lanza `detect` y sigue «Sin `--yes`», que enseña la tabla y pregunta una vez si acepta la propuesta.
 - **Tú hablas, el script no**: El script nunca pregunta. Las preguntas las haces tú y le pasas la respuesta con `--set`.
 - **Con `--yes`**: Lanza `detect` y después `apply --yes` sin `--set`, sin preguntar nada. Muestra la tabla final. Si opencode tiene varios proveedores y ninguno guardado, sus agentes heredan el modelo del chat: dilo con las `notes`. Si falta la base de transferencia del proveedor, dilo también y no la inventes.
 - **Sin `--yes`**:
   1. Lanza `detect`. Si falla porque no hay carpeta de agentes, dile a la persona que ejecute `apm install`. Si opencode trae varios `providers` y `provider` es `null`, pregunta cuál usa y repite `detect` con `--provider`. Si `transfer.record` es `null`, resuelve antes la base del proveedor (sección «Base de transferencia del proveedor»).
-  2. Muestra una tabla por herramienta con las columnas agente, modelo (`heredar` si es `null`) y motivo. Debajo, las `notes`. Si la detección es `unknown`, di el motivo, que ningún agente tiene modelo propuesto y que la persona puede escribir uno a mano.
+  2. Muestra una tabla por herramienta con las columnas agente, modelo (`heredar` si es `null`), esfuerzo (`—` si es `null`) y motivo (el del nivel y, si hay esfuerzo, el suyo). Debajo, las `notes`. Si la detección es `unknown`, di el motivo, que ningún agente tiene modelo propuesto y que la persona puede escribir uno a mano.
   3. Pregunta **una vez**: «¿Los aceptas? [Enter = sí | nombre del agente para cambiarlo]». Si hay `saved`, di que son los modelos guardados.
   4. Si responde con el nombre de un agente, pregunta su modelo. Enséñale los de la lista detectada y acepta cualquier otro escrito a mano; Enter = `inherit`. Repite la pregunta hasta que acepte.
   5. Lanza `apply` con un `--set` por cada cambio. Si hay varias herramientas, un `apply --target T` por cada una, con solo sus cambios, y las que no cambian con un `apply` sin `--set`. Muestra la tabla final con lo que devuelve el script.
