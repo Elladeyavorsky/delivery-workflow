@@ -155,7 +155,7 @@ La pieza que reconoce el momento y llama a quien toca. Lanza los scripts de las 
 _Evitar_: agente principal, coordinador
 
 **Guardia del ciclo**:
-El hook (un plugin en opencode) de la skill `cycle-guard` que se ejecuta antes de cada herramienta del orquestador: rechaza otra issue en la misma sesión, cualquier llamada mientras hay un subagente en marcha, las esperas vacías y el contexto por encima del umbral de la sesión: el contexto con que arranca más 50.000 tokens, con 80.000 como mínimo. Es obligatoria: sin ella el ciclo no arranca.
+El hook (un plugin en opencode) de la skill `cycle-guard` que se ejecuta antes de cada herramienta del orquestador: rechaza otra issue en la misma sesión, cualquier llamada mientras hay un subagente en marcha, las esperas vacías y el contexto por encima del umbral de la sesión: el contexto con que arranca más 50.000 tokens, con 80.000 como mínimo. Si el contexto pasa ese umbral, el rechazo pide `/compact` en el mismo chat; un chat nuevo con «continúa #N» no es la salida de ese corte. Es obligatoria: sin ella el ciclo no arranca.
 _Evitar_: hook (a secas), vigilante
 
 **Trozo**:

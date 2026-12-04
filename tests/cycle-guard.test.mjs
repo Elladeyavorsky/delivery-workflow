@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   CONTEXT_LIMIT,
@@ -53,6 +53,14 @@ function project() {
 const claude = (payload) => normalize("claude", payload);
 const pre = (extra = {}) => claude({ hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Bash", ...extra });
 const NOW = 1_000_000;
+
+/** RF-01 / RF-02: rechazo por contexto — /compact en este chat, sin chat nuevo ni «continúa #». */
+function assertOverflowReason(reason) {
+  assert.match(reason, /\/compact/);
+  assert.match(reason, /este chat/);
+  assert.doesNotMatch(reason, /continúa\s*#/i);
+  assert.doesNotMatch(reason, /chat nuevo/i);
+}
 
 function withPending() {
   return decide(claude({ hook_event_name: "SubagentStart", session_id: "s1", agent_id: "a1" }), emptyState(), { now: NOW }).state;
@@ -141,7 +149,7 @@ test("rechaza esperas vacías y deja pasar órdenes reales", () => {
   assert.equal(decide(pre({ tool_use_id: "w3", tool_input: { command: "true" } }), state, { now: NOW }).decision, "stop");
 });
 
-test("rechaza otra issue en la misma sesión", () => {
+test("Escenario 5: rechaza otra issue en la misma sesión", () => {
   const assignment = (n) => `Issue: ${n}\nHuella: abc123\nRonda: 1\nTask: TASK-02\n\nImplementa.`;
   let state = emptyState();
   const first = decide(pre({ tool_name: "Agent", tool_use_id: "l1", tool_input: { subagent_type: "code-developer", prompt: assignment(12) } }), state, { now: NOW });
@@ -152,6 +160,8 @@ test("rechaza otra issue en la misma sesión", () => {
   assert.equal(other.decision, "deny");
   assert.match(other.reason, /#12/);
   assert.match(other.reason, /continúa #13/);
+  assert.match(other.reason, /chat nuevo/);
+  assert.doesNotMatch(other.reason, /\/compact/);
   const spec = decide(pre({ tool_use_id: "l3", tool_input: { command: 'node ".agents/skills/issue-spec/scripts/issue-spec.mjs" read 13' } }), state, { now: NOW });
   assert.equal(spec.decision, "deny");
   const statusOther = decide(pre({ tool_use_id: "l3b", tool_input: { command: 'node ".agents/skills/issue-spec/scripts/issue-spec.mjs" status 13' } }), state, { now: NOW });
@@ -187,6 +197,7 @@ test("rechaza por encima de 80000 tokens en Claude", () => {
   const r = decide(pre({ tool_use_id: "c1", tool_input: { command: "git status" } }), emptyState(), { now: NOW, contextTokens: 85500 });
   assert.equal(r.decision, "deny");
   assert.match(r.reason, /85500/);
+  assertOverflowReason(r.reason);
   assert.equal(decide(pre({ tool_use_id: "c2" }), emptyState(), { now: NOW, contextTokens: CONTEXT_LIMIT }).decision, "allow");
   assert.equal(lastInputTokens(join(dir, "no-existe.jsonl")), null);
 });
@@ -208,6 +219,19 @@ const usageLine = (total) => JSON.stringify({ type: "assistant", message: { usag
 const hookCall = (dir, transcript, extra = {}, opts = {}) =>
   runHook({ hook_event_name: "PreToolUse", session_id: "sb", tool_name: "Bash", tool_use_id: `c${Math.random()}`, tool_input: { command: "ls" }, transcript_path: transcript, ...extra }, { tool: "claude", env: {}, root: dir, ...opts });
 const savedBaseline = (dir, session = "sb") => JSON.parse(readFileSync(join(dir, ".cycle-guard", "sessions", `${session}.json`), "utf8")).contextBaseline;
+
+test("Escenario 6: el umbral numérico no cambia (CONTEXT_LIMIT, margen y CYCLE_GUARD_CONTEXT_LIMIT)", () => {
+  assert.equal(CONTEXT_LIMIT, 80000);
+  assert.equal(CONTEXT_MARGIN, 50000);
+  assert.equal(contextThreshold(null), CONTEXT_LIMIT);
+  assert.equal(contextThreshold(13000), 80000);
+  assert.equal(contextThreshold(48646), 98646);
+  const state = { ...emptyState(), contextBaseline: 13000 };
+  assert.equal(decide(pre({ tool_use_id: "e6a" }), state, { now: NOW, contextTokens: 80000 }).decision, "allow");
+  assert.equal(decide(pre({ tool_use_id: "e6b" }), state, { now: NOW, contextTokens: 80001 }).decision, "deny");
+  assert.equal(contextLimitFrom({ CYCLE_GUARD_CONTEXT_LIMIT: "120000" }), 120000);
+  assert.equal(contextLimitFrom({ CYCLE_GUARD_CONTEXT_LIMIT: "abc" }), CONTEXT_LIMIT);
+});
 
 test("contextThreshold toma el mayor entre el mínimo y el punto de partida + margen", () => {
   assert.equal(CONTEXT_MARGIN, 50000);
@@ -231,6 +255,27 @@ test("con arranque pesado corta en el punto de partida + 50000", () => {
   assert.equal(r.decision, "deny");
   assert.match(r.reason, /98647/);
   assert.match(r.reason, /98646/);
+  assertOverflowReason(r.reason);
+});
+
+test("Escenario 1 y 2: el rechazo por contexto pide /compact sin chat nuevo ni continúa #", () => {
+  const reason = MESSAGES.context(90001, 80000);
+  assertOverflowReason(reason);
+  const over = (state) =>
+    decide(pre({ tool_use_id: "ctx", tool_input: { command: "git status" } }), state, { now: NOW, contextTokens: 90001 });
+  assert.equal(over(emptyState()).decision, "deny");
+  assertOverflowReason(over(emptyState()).reason);
+  const bound = { ...emptyState(), issue: "281" };
+  assert.equal(over(bound).decision, "deny");
+  assertOverflowReason(over(bound).reason);
+});
+
+test("CB-01: sin issue en el estado el mensaje de contexto tampoco ofrece chat nuevo", () => {
+  assert.equal(emptyState().issue, null);
+  assertOverflowReason(MESSAGES.context(120000, 80000));
+  const r = decide(pre({ tool_use_id: "cb1" }), emptyState(), { now: NOW, contextTokens: 120000 });
+  assert.equal(r.decision, "deny");
+  assertOverflowReason(r.reason);
 });
 
 test("CYCLE_GUARD_CONTEXT_LIMIT cambia el mínimo", () => {
@@ -463,7 +508,7 @@ test("los paquetes de hooks llevan una copia idéntica de guard.mjs y apm.yml lo
     assert.match(readFileSync(join(pkg, "apm.yml"), "utf8"), new RegExp(`targets: \\[${tool}\\]`));
     const hooks = JSON.parse(readFileSync(join(pkg, ".apm/hooks/cycle-guard.json"), "utf8"));
     assert.ok(Object.keys(hooks.hooks).length >= 4, tool);
-    assert.match(manifest, new RegExp(`- \\./cycle-guard-${tool}\\n`));
+    assert.match(manifest, new RegExp(`- \\./cycle-guard-${tool}\\r?\\n`));
   }
 });
 
@@ -475,7 +520,7 @@ test("el plugin de opencode aplica las reglas con sesiones hijas, interrumpe y c
   const harness = join(dir, "harness.mjs");
   writeFileSync(
     harness,
-    `const mod = await import(${JSON.stringify(plugin)});
+    `const mod = await import(${JSON.stringify(pathToFileURL(plugin).href)});
 const calls = [];
 let push;
 const ctx = {
@@ -530,7 +575,7 @@ function runOpencodePlugin(body) {
   const harness = join(dir, "harness.mjs");
   writeFileSync(
     harness,
-    `const mod = await import(${JSON.stringify(plugin)});
+    `const mod = await import(${JSON.stringify(pathToFileURL(plugin).href)});
 const calls = [];
 let push;
 const ctx = {
@@ -566,6 +611,18 @@ result = await ask("ctx-deny", "ls");`);
   assert.equal(result.effect, "deny");
   assert.match(result.message, /90000/);
   assert.match(result.message, /80000/);
+  assertOverflowReason(result.message);
+});
+
+test("CB-02: OpenCode deniega por contexto con el mismo mensaje que el hook (sin chat nuevo)", () => {
+  const { result, calls } = runOpencodePlugin(`
+await create("cb02");
+await step("cb02", 13000);
+await step("cb02", 91000);
+result = await ask("cb02", "ls");`);
+  assert.equal(result.effect, "deny");
+  assertOverflowReason(result.message);
+  assert.equal(calls.filter(([kind]) => kind === "compact").length, 1);
 });
 
 test("el plugin de opencode deja pasar con el contexto por debajo del umbral", () => {
@@ -656,7 +713,7 @@ test("el rechazo por subagente pendiente nombra su id, su hora de arranque y la 
   assert.match(r.reason, /Subagente pendiente: X,/);
   assert.ok(r.reason.includes(new Date(NOW).toISOString()), "nombra la hora de arranque");
   assert.ok(r.reason.includes(statePath(dir, SESSION)), "nombra la ruta del estado");
-  assert.match(r.reason, /\.cycle-guard\/sessions\//);
+  assert.match(r.reason, /\.cycle-guard[\\/]sessions[\\/]/);
   assert.equal(r.output.hookSpecificOutput.permissionDecision, "deny");
   assert.equal(r.output.hookSpecificOutput.permissionDecisionReason, r.reason);
 });
@@ -766,7 +823,7 @@ test("el plugin de opencode no cambia por #271: no toca los ficheros de pendient
   assert.doesNotMatch(source, /listPending|writePending|removePending|recordSubagent|pendingDirOf|subagentLogOf|saveState|loadState/);
 });
 
-test("sync-cycle-guard --check da cero copias desfasadas", () => {
+test("CB-03: sync-cycle-guard --check da cero copias desfasadas", () => {
   const r = spawnSync(process.execPath, [join(root, ".github/scripts/sync-cycle-guard.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 });

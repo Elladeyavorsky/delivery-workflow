@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto, si falla la novena ronda o su cierre, o si la [guardia del ciclo](docs/CYCLE-GUARD.md) no está activa.
 
-**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». Así el contexto del orquestador no crece de una issue a otra. La [guardia del ciclo](docs/CYCLE-GUARD.md), que `apm install` deja activa, lo hace cumplir, impide que el orquestador espere a un subagente con órdenes vacías y controla su contexto.
+**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». `/cycle-guard` lo hace cumplir: [guardia del ciclo](docs/CYCLE-GUARD.md).
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
@@ -81,8 +81,10 @@ Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, p
 2. Añade al `.env` esta línea, con tu token:
 
    ```
-   GITHUB_TOKEN=ghp_tu_token
+   FORGE_TOKEN=ghp_tu_token
    ```
+
+   Un `.env` con `GITHUB_TOKEN` sigue valiendo si no tiene `FORGE_TOKEN`.
 
 ### GitLab
 

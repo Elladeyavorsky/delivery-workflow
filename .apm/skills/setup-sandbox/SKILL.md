@@ -52,5 +52,5 @@ Cada preset activa el sandbox de su herramienta, porque la persona no lo tiene g
      - **Claude Code**: abre una sesión nueva y comprueba que el sandbox está activo (`/sandbox` lo muestra).
      - **Codex**: que el perfil `github-net` aparece activo al arrancar.
      - **opencode**: que la versión instalada usa el formato V2 (`permissions`).
-- **Secretos**: El script no imprime tokens; quita las credenciales de la URL de `origin`. Si una salida trae un secreto, no lo repitas. Lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del `.env`; no lee `GITLAB_TOKEN` ni `GITHUB_TOKEN`.
+- **Secretos**: El script no imprime tokens; quita las credenciales de la URL de `origin`. Si una salida trae un secreto, no lo repitas. Lee `GIT_WORKFLOW_FORGE` y `GIT_WORKFLOW_FORGE_URL` del entorno o del `.env`; no lee `FORGE_TOKEN`, `GITLAB_TOKEN` ni `GITHUB_TOKEN`.
 - **Procesamiento de respuestas**: El script escribe JSON si sale con 0. Si sale con otro código, escribe el error en la salida de error. 1 es una ruta fuera del proyecto o un error no previsto, 2 es un argumento mal escrito, 3 es un JSON o TOML inválido, una clave que no es lista ni objeto, o falta el local de las herramientas. En esos casos no se ha escrito nada. 5 es un fallo al escribir: el mensaje dice qué se escribió y qué no, y si es de permisos, la alternativa de terminal del paso 6.
