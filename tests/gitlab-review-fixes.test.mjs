@@ -18,7 +18,7 @@ const BOB = { id: 2, username: "bob", name: "Bob" };
 const CAM = { id: 3, username: "cam", name: "Cam" };
 
 // Un repositorio con las skills copiadas, un curl que hace de GitLab y un gh que anota sus llamadas.
-function project(state = {}, { origin = "git@gitlab.com:grupo/proyecto.git", env: envText = `GITLAB_TOKEN=${TOKEN}\n`, node = true } = {}) {
+function project(state = {}, { origin = "git@gitlab.com:grupo/proyecto.git", env: envText = `FORGE_TOKEN=${TOKEN}\n`, node = true } = {}) {
   const work = mkdtempSync(join(tmpdir(), "gitlab-fix-"));
   const repo = join(work, "repo");
   const bin = join(work, "bin");

@@ -723,7 +723,7 @@ async function execute(
     if (api) return createNote(api, number, text);
     return withTemporary(text, (path) => call(["issue", "comment", number, ...repo, "--body-file", path]));
   };
-  // La cuenta del token: GITLAB_TOKEN en GitLab y, en GitHub, el GITHUB_TOKEN con el que gh.sh lanza gh.
+  // La cuenta del token: el FORGE_TOKEN del .env, con el que gh.sh lanza gh y gitlab.mjs llama a la API.
   const viewerLogin = async () => {
     if (api) return (await whoami(api)).username;
     const { login } = JSON.parse((await call(["api", "user"])) || "{}");

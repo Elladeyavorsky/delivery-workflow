@@ -208,7 +208,7 @@ if command -v node >/dev/null 2>&1; then
   forge_status=0
   forge=$(node "$gitlab" forge 2>"$forge_error") || forge_status=$?
   if [[ $forge_status -eq 3 ]]; then
-    # Falta GITHUB_TOKEN en un host propio: se dice cómo declarar GitLab y se sigue como en GitHub.
+    # Falta FORGE_TOKEN en un host propio: se dice cómo declarar GitLab y se sigue como en GitHub.
     echo "Forge: $(cat "$forge_error")"
     forge=github
   elif [[ $forge_status -ne 0 || ( "$forge" != github && "$forge" != gitlab ) ]]; then
@@ -230,7 +230,7 @@ elif [[ "$forge" == github ]]; then
   source "$(dirname "${BASH_SOURCE[0]}")/gh.sh"
   if load_github_token 2>"$token_error"; then
     token=yes
-    echo "Token de GitHub: GITHUB_TOKEN en .env"
+    echo "Token de GitHub: ${FORGE_TOKEN_NAME} en .env"
   else
     echo "Token de GitHub: $(cat "$token_error")"
   fi

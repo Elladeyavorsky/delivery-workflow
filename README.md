@@ -81,8 +81,10 @@ Los agentes usan el token del `.env` para todo lo que hacen en GitHub (issues, p
 2. Añade al `.env` esta línea, con tu token:
 
    ```
-   GITHUB_TOKEN=ghp_tu_token
+   FORGE_TOKEN=ghp_tu_token
    ```
+
+   Un `.env` con `GITHUB_TOKEN` sigue valiendo si no tiene `FORGE_TOKEN`.
 
 ### GitLab
 
