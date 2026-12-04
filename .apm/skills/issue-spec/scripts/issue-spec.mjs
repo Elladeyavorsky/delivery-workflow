@@ -329,7 +329,7 @@ export function inferPlanAudience({ taskBlock, round } = {}) {
   }
   const target = round !== undefined && round !== null ? String(round).toLowerCase() : null;
   if (target === "cierre") return "cierre";
-  if (target !== null) return "tests";
+  if (target !== null) return "code";
   return "concept";
 }
 

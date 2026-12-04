@@ -853,9 +853,13 @@ test("read --round y --task con Ronda filtran Plan por audiencia y por ronda", a
   assert.match(r2, /### Análisis de impacto/);
   assert.match(r2, /### Diseño técnico/);
   assert.match(r2, /### Ronda 2: Orquestador\n\nDetalle de la ronda 2\./);
-  assert.match(r2, /### Traducción a tests/);
-  assert.doesNotMatch(r2, /### Comprobación de concepto/);
+  assert.doesNotMatch(r2, /### Traducción a tests|### Comprobación de concepto/);
   assert.doesNotMatch(r2, /Ronda 1|Detalle de la ronda 1|Ronda 3|Detalle de la ronda 3/);
+
+  const testsRound = await run(["read", "7", "--section", "plan", "--round", "2", "--audience", "tests"], { run: call });
+  assert.match(testsRound, /### Estrategia de testing/);
+  assert.match(testsRound, /### Traducción a tests/);
+  assert.doesNotMatch(testsRound, /### Comprobación de concepto/);
 
   const codeTask = await run(["read", "7", "--section", "spec,plan", "--task", "TASK-02", "--round", "1"], { run: call });
   assert.match(codeTask, /### Ronda 1\n\nDetalle de la ronda 1\./);
@@ -880,7 +884,7 @@ test("read --round y --task con Ronda filtran Plan por audiencia y por ronda", a
   assert.equal(filterPlanByRound("### Diseño técnico\n\nComún", "2"), "### Diseño técnico\n\nComún");
   assert.equal(inferPlanAudience({ taskBlock: "- **Agente:** `code-developer`" }), "code");
   assert.equal(inferPlanAudience({ taskBlock: "- **Agente:** `code-tester`" }), "tests");
-  assert.equal(inferPlanAudience({ round: "1" }), "tests");
+  assert.equal(inferPlanAudience({ round: "1" }), "code");
   assert.equal(inferPlanAudience({ round: "cierre" }), "cierre");
 });
 
