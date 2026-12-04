@@ -27,3 +27,4 @@ __pycache__/
 .claude/apm-hooks.json
 .cursor/hooks/
 .cursor/apm-hooks.json
+.cursor/hooks.json
