@@ -153,10 +153,12 @@ test("reduccion_de_tokens_prioridades_1_a_5_1", () => {
   const codeTest = readFileSync(join(AGENTS, "code-tester.agent.md"), "utf8");
 
   // Prioridad 1: lectura filtrada por ronda en code-developer y code-tester
-  assert.match(skill, /`code-developer`: `--section spec,plan --task <su task> --round <su ronda>`/);
-  assert.match(skill, /`code-tester`: `--section spec,plan --round <su ronda>`/);
-  assert.match(codeDev, /issue-spec read N --section spec,plan --task TASK-NN --round R/);
-  assert.match(codeTest, /issue-spec read N --section spec,plan --round R/);
+  assert.match(skill, /`code-developer`: `read N --section spec,plan --task <su task> --round <su ronda>`/);
+  assert.match(skill, /`code-tester`: `read N --section spec,plan --round <su ronda>`/);
+  assert.match(skill, /TASK-01, solo `read N --task TASK-01`/);
+  assert.match(codeDev, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --section spec,plan --task TASK-NN --round R/);
+  assert.match(codeTest, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --task TASK-01/);
+  assert.match(codeTest, /\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs" read N --section spec,plan --round R/);
 
   // Prioridad 2: agrupación de tasks en rondas cohesivas por capa (objetivo 2-5 rondas)
   assert.match(conceptDev, /2 a 5 rondas de código por issue/);

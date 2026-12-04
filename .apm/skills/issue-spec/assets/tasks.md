@@ -9,6 +9,7 @@
   El linter y el formateador van dentro de cada task de código.
   El orquestador marca las tasks de code-developer y code-tester cuando su ronda pasa,
   y las de concept-developer y concept-tester cuando pasa el cierre del bloque.
+  TASK-01: el agente solo lee su bloque (`read N --task TASK-01`) y ejecuta la suite, sin spec ni plan completos.
 -->
 
 ### Fase 1: Preparación
