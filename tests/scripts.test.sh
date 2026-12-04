@@ -883,7 +883,7 @@ done
 LP="${skills}/link-pr-to-issue/SKILL.md"
 check "link-pr-to-issue usa gh pr edit M --body-file FICHERO" grep -qF 'pr edit M --body-file FICHERO' "$LP"
 check "link-pr-to-issue lee gh.sh pr view M --json body --jq .body" grep -qF 'pr view M --json body --jq .body' "$LP"
-check "link-pr-to-issue con GITHUB_TOKEN del .env (gh.sh)" grep -qF 'GITHUB_TOKEN' "$LP"
+check "link-pr-to-issue con FORGE_TOKEN del .env (gh.sh)" grep -qF 'FORGE_TOKEN' "$LP"
 check "link-pr-to-issue conserva el resto en español" grep -qiF 'español' "$LP"
 check "link-pr-to-issue si Closes #N ya está no lo dupliques" grep -qiF 'no lo dupliques' "$LP"
 check "link-pr-to-issue Related to #N -> Closes #N" grep -qF 'Related to #N' "$LP"
