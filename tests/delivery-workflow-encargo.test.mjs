@@ -24,6 +24,15 @@ const CYCLE_AGENTS = [
   "legal-advisor.agent.md",
 ];
 
+const ISSUE_SPEC_CYCLE_AGENTS = [
+  "code-developer.agent.md",
+  "code-tester.agent.md",
+  "concept-developer.agent.md",
+  "concept-tester.agent.md",
+];
+
+const NODE_ISSUE_SPEC = /node "\.agents\/skills\/issue-spec\/scripts\/issue-spec\.mjs"/;
+
 const PARSE_PATTERNS = [
   String.raw`^Issue:\s+([1-9][0-9]*)\s*$`,
   String.raw`^Huella:\s+([0-9a-f]+)\s*$`,
@@ -179,4 +188,11 @@ test("reduccion_de_tokens_prioridades_1_a_5_1", () => {
   assert.match(conceptDev, /`read` con `offset` y `limit`, `grep` y `glob`/);
   assert.match(conceptDev, /agrupa las ediciones por documento/);
   assert.match(conceptTest, /`read` con `offset` y `limit`, `grep` y `glob`/);
+});
+
+test("invocacion_issue_spec_con_ruta_node_en_los_cuatro_agentes_del_ciclo", () => {
+  for (const file of ISSUE_SPEC_CYCLE_AGENTS) {
+    const text = readFileSync(join(AGENTS, file), "utf8");
+    assert.match(text, NODE_ISSUE_SPEC, `${file}: debe invocar issue-spec con node y la ruta bajo .agents/skills`);
+  }
 });

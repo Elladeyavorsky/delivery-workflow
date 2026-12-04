@@ -884,6 +884,20 @@ test("read --round y --task con Ronda filtran Plan por audiencia y por ronda", a
   assert.equal(inferPlanAudience({ round: "cierre" }), "cierre");
 });
 
+test("read con --audience desconocido sale con 1 y no escribe en la issue (CB-01)", async () => {
+  const calls = [];
+  const call = async (args) => {
+    calls.push(args);
+    if (args[0] === "issue" && args[1] === "view") return JSON.stringify({ body: ROUNDED });
+    return "";
+  };
+  await assert.rejects(
+    run(["read", "7", "--section", "plan", "--round", "1", "--audience", "bogus"], { run: call }),
+    (error) => error.code === 1 && /--audience tiene que ser code, tests, concept o cierre/.test(error.message),
+  );
+  assert.ok(!calls.some((args) => args[0] === "issue" && args[1] === "edit"));
+});
+
 test("status devuelve Estado, Huella, recuento de tasks y siguiente task sin marcar", async () => {
   const call = async () => JSON.stringify({ body: ROUNDED });
   const out = await run(["status", "7"], { run: call });
