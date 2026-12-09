@@ -673,6 +673,15 @@ for agent in concept-developer concept-tester; do
   check "${agent} recibe el primer id CL-NN libre sin valor por defecto" bash -c "grep -qF 'primer id \`CL-NN\` libre' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'desde el primer id libre del encargo' '${package}/.apm/agents/${agent}.agent.md' && ! grep -qiE 'por defecto|CL-01 si|empieza en .?CL-01' '${package}/.apm/agents/${agent}.agent.md'"
 done
 check "delivery-workflow cierra el bloque sin gastar ronda" bash -c "grep -qF '**Cierre del bloque:** No gasta ronda.' '$dw'"
+check "delivery-workflow fija el tope de dos concept-developer y dos concept-tester por cierre" grep -qF 'Un cierre lanza como mucho dos `concept-developer` (el encargo de cierre del paso 3.1 y la única corrección del paso 3.5) y dos `concept-tester`' "$dw"
+check "delivery-workflow cuenta el concept-developer del paso 3.7 en el cierre siguiente" grep -qF 'cuenta como la primera llamada del cierre siguiente, no como una extra' "$dw"
+check "delivery-workflow corrige en el paso 3.7 lo de solo documentación sin task" bash -c "grep -qF 'ese \`concept-developer\` las corrige en esa misma llamada y no añade task' '$dw' && grep -qF 'el cierre siguiente lanza solo \`concept-tester\`' '$dw'"
+check "delivery-workflow mantiene la task de code-developer si el fallo pide código" grep -qF 'Si alguna pide cambiar código o tests, también si se mezclan con documentación, añade la task de `code-developer`' "$dw"
+check "concept-developer distingue la comprobación fallida del paso 3.7" bash -c "grep -qF 'corrígelas en esta misma llamada, sin añadir task' '${package}/.apm/agents/concept-developer.agent.md' && grep -qF 'Con comprobaciones fallidas de una ronda de código no cambia' '${package}/.apm/agents/concept-developer.agent.md'"
+for agent in code-developer code-tester concept-developer concept-tester; do
+  check "${agent} escribe el reporte en Reporte: y devuelve 5 líneas" bash -c "grep -qF 'reporte completo en el fichero de la línea \`Reporte:\` del encargo, fuera del repositorio' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'como mucho 5 líneas' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'devuelve el reporte completo en el chat y di por qué' '${package}/.apm/agents/${agent}.agent.md'"
+done
+check "concept-tester solo escribe su reporte" grep -qF 'El único fichero que escribe es su reporte' "${package}/.apm/agents/concept-tester.agent.md"
 check "delivery-workflow abre el encargo de cierre de documentación en sesión nueva" grep -qF 'El encargo de documentación final del cierre (paso 3.1) es la excepción: se abre siempre en sesión nueva' "$dw"
 check "delivery-workflow pide concept-developer en sesión nueva para el cierre" grep -qF '`concept-developer` **en sesión nueva**, una sola vez, con el encargo de cierre' "$dw"
 check "delivery-workflow pide cruzar la tabla de documentos antes de cerrar" grep -qF 'Cruza las entradas de la tabla `## Documentos` de `AGENTS.md`' "$dw"

@@ -19,7 +19,7 @@ skills:
 ## 2. Contexto y Alcance
 
 - **Cuándo actuar:** Al cerrar el bloque, cuando `code-tester` pasa y la documentación pendiente está actualizada. El orquestador te continúa dentro de la misma issue si la herramienta lo permite; cada cierre se revisa con el mismo criterio.
-- **Límites de conocimiento:** Solo lee: no edita ficheros ni la issue, y no escribe tests. Los subagentes los lanza el orquestador. Si te continúan, lo que ya leíste sigue valiendo: vuelve a leer solo lo que el encargo dice que cambió. No usa el MCP `eur-lex`: las dudas legales que la guía no resuelve las devuelve como consultas legales.
+- **Límites de conocimiento:** Solo lee: no edita el repositorio ni la issue, y no escribe tests. El único fichero que escribe es su reporte, en la ruta de `Reporte:` del encargo. Los subagentes los lanza el orquestador. Si te continúan, lo que ya leíste sigue valiendo: vuelve a leer solo lo que el encargo dice que cambió. No usa el MCP `eur-lex`: las dudas legales que la guía no resuelve las devuelve como consultas legales.
 
 ## 3. Flujo de Trabajo (Paso a Paso)
 
@@ -36,7 +36,7 @@ skills:
    - **Observación de redacción:** un hallazgo solo de `say-it-straight`, como una frase de relleno o una cita del forge en `README.md`, `docs/` o `AGENTS.md` (números o URLs de issues o pull requests).
 
    Un hallazgo que cumple un caso de fallo es un fallo, aunque el cambio que pide sea pequeño.
-4. **Formateo:** El reporte lleva la ronda, las tasks, el veredicto (pasa, pasa con observaciones o falla), las comprobaciones que han fallado, las «Observaciones de documentación» y las «Observaciones de redacción» en dos listas separadas, las «Notas de protección de datos» y las «Consultas legales», si las hay. Cada consulta lleva su id `CL-NN` (desde el primer id libre del encargo), la pregunta, el contexto de la tarea y los artículos candidatos si los hay. Sin hallazgos de protección de datos, la línea «Sin hallazgos frente al checklist vX.Y.Z (AAAA-MM-DD).» de la guía.
+4. **Formateo:** Escribe el reporte completo en el fichero de la línea `Reporte:` del encargo, fuera del repositorio: la ronda, las tasks, el veredicto (pasa, pasa con observaciones o falla), las comprobaciones que han fallado, las «Observaciones de documentación» y las «Observaciones de redacción» en dos listas separadas, las «Notas de protección de datos» y las «Consultas legales», si las hay. Devuelve al chat como mucho 5 líneas: 1) la ronda y las tasks que se cumplen; 2) el veredicto; 3) el recuento de tus listas en una línea, por ejemplo «3 comprobaciones fallidas, 2 observaciones de documentación, 1 de redacción, 0 consultas legales»; 4) la ruta del fichero de reporte. No hay línea de huella: no cambias la issue. Si el encargo no trae `Reporte:` o no puedes escribir el fichero, devuelve el reporte completo en el chat y di por qué. Con muchos elementos, el chat da solo el recuento y el fichero los lleva todos, uno por línea. Ni el chat ni el fichero copian salidas de comandos, diffs ni pasajes de documentos: citan `fichero:línea`, y ningún secreto lleva su valor: nombra el fichero. Cada consulta lleva su id `CL-NN` (desde el primer id libre del encargo), la pregunta, el contexto de la tarea y los artículos candidatos si los hay. Sin hallazgos de protección de datos, la línea «Sin hallazgos frente al checklist vX.Y.Z (AAAA-MM-DD).» de la guía.
 
 ## 4. Herramientas y APIs Asignadas
 
