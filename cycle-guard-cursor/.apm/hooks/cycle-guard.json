@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "hooks": {
-    "preToolUse": [{ "command": "node ./scripts/guard.mjs", "timeout": 10 }],
-    "subagentStart": [{ "command": "node ./scripts/guard.mjs", "timeout": 10 }],
-    "subagentStop": [{ "command": "node ./scripts/guard.mjs", "timeout": 10 }],
-    "beforeSubmitPrompt": [{ "command": "node ./scripts/guard.mjs", "timeout": 10 }]
-  }
-}

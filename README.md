@@ -11,9 +11,9 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 5. **La cierra** con el commit final, el push y la petición de revisión.
 6. **Si la revisión pide cambios**, escribe spec, plan y tasks en un comentario de la misma issue y repite el ciclo.
 
-Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto, si falla la novena ronda o su cierre, o si la [guardia del ciclo](docs/CYCLE-GUARD.md) no está activa.
+Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». `/cycle-guard` lo hace cumplir: [guardia del ciclo](docs/CYCLE-GUARD.md).
+**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N».
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
@@ -65,8 +65,6 @@ apm install venturars/delivery-workflow --target opencode
 
 Sin etiqueta, APM instala la rama `staging`, que puede llevar cambios sin publicar. Para una versión publicada, añade `#` y la etiqueta de la [última release](https://github.com/venturars/delivery-workflow/releases/latest) al nombre del paquete.
 
-**Guardia del ciclo:** en Claude Code, Cursor y Codex, `apm install` la registra sola. En opencode, ejecuta `/cycle-guard --tool opencode` una vez; en Codex, `/cycle-guard --tool codex` para fijar el umbral de compactación. `/check-status` dice si falta. Ver [docs/CYCLE-GUARD.md](docs/CYCLE-GUARD.md).
-
 **Con opencode**, ejecuta `/configure-models` antes de usar el flujo: quita el campo `skills:` de los agentes, que un proveedor `openai-compatible` puede rechazar. Para no repetirlo tras cada `apm install` o `apm update`, usa `/setup-auto-configure-models` y después `apm lifecycle trust` (ver [Modelos de los agentes](#recomendado)).
 
 ### El fichero `.env`
@@ -111,7 +109,7 @@ Sin el fichero, el proyecto está en team mode: para volver a él, pide a `/setu
 
 ## Uso
 
-Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env`, la guardia del ciclo y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
+Con el paquete instalado, el flujo funciona por defecto en team mode una vez completada la [Instalación](#instalación): el `.env` y, en opencode, `/configure-models`. Si trabajas solo, configura antes el [simple mode](#simple-mode).
 
 Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y pide lo que quieras con tus palabras. En opencode, cada skill del paquete es también un comando: escribe `/` y elige la que quieras, por ejemplo `/check-status`. Claude Code y Cursor ya listan las skills con `/`. En Codex, llámalas con `$` en vez de `/`.
 
@@ -165,6 +163,8 @@ Los avisos de PR en Discord solo funcionan en GitHub y están apagados por defec
 
 - **Actualizar:** `apm update` y haz commit de `apm.yml` y `apm.lock.yaml`. En opencode, repite además el paso de [Instalar el paquete](#instalar-el-paquete).
 - **Desinstalar:** `apm uninstall venturars/delivery-workflow`. El `.env` es tuyo: bórralo o déjalo.
+
+**Nota de migración:** el paquete ya no instala la guardia del ciclo. Si tu proyecto usó una versión anterior, borra a mano el directorio `.opencode/plugins/delivery-workflow-cycle-guard/` y quita la clave `model_auto_compact_token_limit` de `.codex/config.toml`: `apm update` no borra lo que aquella versión dejó instalado.
 
 ## Más información
 
