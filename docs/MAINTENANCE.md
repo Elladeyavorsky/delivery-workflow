@@ -67,9 +67,9 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
    Para Cursor, `--target cursor`; para Codex, `--target codex`. Para probar una copia local del paquete, pasa su ruta en vez de `venturars/…#staging`.
 
 3. Comprueba que están las piezas:
-   - **opencode:** `ls .agents/skills .opencode/agents` (39 skills y 9 subagentes) y `opencode.json` en la raíz.
-   - **Cursor:** `ls .agents/skills .cursor/agents` (39 skills y 9 subagentes).
-   - **Codex:** `ls .agents/skills .codex/agents` (39 skills y 9 subagentes `.toml`).
+   - **opencode:** `ls .agents/skills .opencode/agents` (38 skills y 9 subagentes) y `opencode.json` en la raíz.
+   - **Cursor:** `ls .agents/skills .cursor/agents` (38 skills y 9 subagentes).
+   - **Codex:** `ls .agents/skills .codex/agents` (38 skills y 9 subagentes `.toml`).
 
 4. Abre la herramienta, mejor desde el escritorio que desde la terminal: así se comprueba que no depende de las variables de la terminal. En Codex, acepta la confianza en el proyecto.
 
@@ -77,7 +77,7 @@ Una prueba de unos veinte minutos en un repositorio desechable, para comprobar e
 
    | Escribe | Tiene que pasar |
    |---|---|
-   | `/check-status` | `Rama base: main`, `Token de GitHub: FORGE_TOKEN en .env`, `GitHub CLI: cuenta TU_LOGIN`, `Node: 24` o más y `Guardia: activa (…)` tras `/cycle-guard`. En opencode, antes de `/configure-models`, `Modelos:` avisa de que los agentes aún llevan `skills:`. Si `gh api user` falla con `Bad credentials`, pide otro token; si la red está bloqueada, lo dice y no pide otro token. |
+   | `/check-status` | `Rama base: main`, `Token de GitHub: FORGE_TOKEN en .env`, `GitHub CLI: cuenta TU_LOGIN`, `Node: 24` o más. En opencode, antes de `/configure-models`, `Modelos:` avisa de que los agentes aún llevan `skills:`. Si `gh api user` falla con `Bad credentials`, pide otro token; si la red está bloqueada, lo dice y no pide otro token. |
    | `/setup-sandbox` (Claude Code, Cursor, Codex y opencode, según el local que haya) | `detect` enseña el diff de `.claude/settings.local.json` (`sandbox.enabled` y allowlist), `.cursor/sandbox.json` (`type` y `networkPolicy`), `.codex/config.toml` (perfil `github-net`) y/o `opencode.json` (reglas `shell`), con `api.github.com`, `github.com`, `registry.npmjs.org`, `nodejs.org`, `pypi.org` y `files.pythonhosted.org`, y da `applyCommand`. Tras confirmarlo, escribe solo esos ficheros; una segunda vez da `igual`. Un valor que la persona ya tiene distinto (`sandbox.enabled: false`, `insecure_none`) no se pisa y sale en `notes`. Si `.gitignore` no los excluye, propone `--gitignore`. Un fichero ya versionado sale como `versionado` y no se escribe. Tras aprobar, la skill lanza `apply`; si el sandbox de la sesión lo impide, reintenta una vez fuera del sandbox y, si tampoco puede, da el comando para la terminal. `scope` dice qué herramientas cubre y cuáles omite. |
    | `/expand-sandbox`, con un error a un host fuera de la lista | Propone el dominio, nombra la clave de cada herramienta presente y, tras aceptar y el `apply` de expand, lo fusiona. Un fallo que no se atribuye a host, socket u `origin` SSH no escribe. |
    | `/configure-models` | Una tabla con agente, modelo y motivo, y la pregunta de aceptación. Tras aceptar: 9 archivos con `model`, uno por agente de `.apm/agents`, con modelos distintos en `pr-reviewer` y `pr-second-reviewer` si la herramienta ofrece dos (`grep -l "^model" .opencode/agents/* .claude/agents/* .cursor/agents/* .codex/agents/*`, según la herramienta), y `/check-status` con `Modelos: configurado (opencode 9/9)`. Tras otro `apm install` indica `desincronizado`, y `/configure-models` con Enter lo restaura. Sin la CLI de la herramienta no propone ningún modelo y permite indicar uno a mano. En opencode, con varios proveedores pregunta cuál usar; después, `grep -l "^skills:" .opencode/agents/*` no devuelve nada. Si todos heredan el modelo del chat, no hay líneas `model` y `/check-status` dice `configurado, pero ningún agente lleva modelo`. En Codex, `codex debug models` no está verificado con un Codex real: conviene revisar la propuesta. |

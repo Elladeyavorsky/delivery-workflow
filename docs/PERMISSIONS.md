@@ -38,12 +38,3 @@ El paquete no crea ni cambia ese fichero. Antes de usarlo:
 - **Fichero del proyecto:** la documentación de Cursor admite también `.cursor/permissions.json`, pero Cursor 3.27.22 solo toma de él las instrucciones de `autoRun`, no la lista.
 
 Los patrones valen para el agente del editor, no para la CLI de Cursor. Se han contrastado con el código de Cursor 3.27.22, sin probarlos en una sesión.
-
-## Guardia del ciclo
-
-La [guardia del ciclo](CYCLE-GUARD.md) es un hook, no un comando del agente: no pide permiso en cada llamada.
-
-- **Claude Code y Cursor:** `apm install` la registra en `.claude/settings.json` o `.cursor/hooks.json`. La herramienta la ejecuta sin preguntar.
-- **Codex:** los hooks de proyecto solo corren si confías en el proyecto (`/hooks` en Codex).
-- **opencode:** el plugin carga al arrancar opencode; tras `/cycle-guard --tool opencode`, recarga.
-- **Gate de ejecutables de APM:** si tu proyecto u organización lo tiene activo, el hook no se instala hasta que lo apruebes con `apm approve venturars/delivery-workflow`. `/check-status` dirá `Guardia: falta` mientras tanto.

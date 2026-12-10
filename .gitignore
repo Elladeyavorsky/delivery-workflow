@@ -19,12 +19,3 @@ __pycache__/
 *.py[cod]
 
 .vscode/
-
-# Guardia del ciclo: estado local de cada sesión.
-.cycle-guard/
-# Hooks que despliega apm install en este repo.
-.claude/hooks/
-.claude/apm-hooks.json
-.cursor/hooks/
-.cursor/apm-hooks.json
-.cursor/hooks.json

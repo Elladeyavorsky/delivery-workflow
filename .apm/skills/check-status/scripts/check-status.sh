@@ -306,14 +306,6 @@ if [[ -f "$models_script" ]] && command -v node >/dev/null 2>&1; then
 fi
 echo "Modelos: ${models:-no se pudo comprobar (falta Node o la skill configure-models)}"
 
-# Guardia del ciclo. Nunca para el script: el orquestador para el ciclo si no dice «activa».
-guard_script="$(dirname "${BASH_SOURCE[0]}")/../../cycle-guard/scripts/setup-cycle-guard.mjs"
-guard=""
-if [[ -f "$guard_script" ]] && command -v node >/dev/null 2>&1; then
-  guard=$(node "$guard_script" status 2>/dev/null) || guard=""
-fi
-echo "Guardia: ${guard:-falta (no se pudo comprobar: falta Node o la skill cycle-guard)}"
-
 if upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
   counts=$(git rev-list --left-right --count "HEAD...${upstream}")
   ahead=${counts%%[[:space:]]*}
