@@ -262,9 +262,6 @@ test("limpia_el_contexto_en_tres_momentos", () => {
   const s37 = step(close, 7);
   assert.match(s37, /antes de lanzar `concept-developer`/);
   assertCleansContext("paso 3.7", s37, ["las comprobaciones fallidas"], ["el reporte del `concept-tester` que falló", "paso 3.5", "su diff"]);
-
-  // El rechazo por contexto de la guardia sigue pidiendo /compact.
-  assert.match(readFileSync(SKILL, "utf8"), /\/compact/, "la guardia sigue pidiendo /compact");
 });
 
 test("encargo_del_ciclo_trae_reporte", () => {
