@@ -123,7 +123,7 @@ La sucesión de rondas y cierres que convierte la spec en código comprobado. Lo
 _Evitar_: bucle, pipeline
 
 **Ciclo lite**:
-El ciclo de un `chore` o `docs` que toca como mucho dos ficheros: una spec corta que escribe el orquestador, una ronda y un test, sin cierre del bloque. Si falla o el cambio crece, pasa al ciclo completo.
+El ciclo de una tarea de cualquier tipo que toca como mucho tres ficheros nombrados en la issue, sin datos personales, dependencias nuevas ni decisiones de arquitectura: una spec corta que escribe el orquestador, una ronda y un test. Solo hace el cierre del bloque si `code-tester` anota documentación desfasada. Si falla o el cambio crece, pasa al ciclo completo.
 _Evitar_: ciclo rápido, modo ligero
 
 **Ronda**:
