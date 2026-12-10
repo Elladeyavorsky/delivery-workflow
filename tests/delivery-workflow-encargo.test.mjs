@@ -275,7 +275,7 @@ test("encargo_del_ciclo_trae_reporte", () => {
     assert.ok(para.includes(`\`${agent}\``), `el encargo a ${agent} trae Reporte:`);
   }
   assert.match(para, /fuera del repositorio/, "el fichero vive fuera del repositorio");
-  assert.match(para, /por issue, ronda y agente/, "un fichero por issue, ronda y agente");
+  assert.match(para, /uno por llamada/, "un fichero por llamada");
   assert.match(para, /5 líneas/, "el agente devuelve 5 líneas al chat");
   assert.match(para, /no puede escribirlo o el encargo no trae `Reporte:`, devuelve el reporte completo en el chat/, "vuelta al chat sin fichero");
   assert.match(para, /`legal-advisor`/, "el encargo de legal-advisor toma las listas del fichero");
@@ -289,7 +289,11 @@ function assertReadsListsFromReport(name, text, marker) {
   for (const field of ["veredicto", "recuento de sus listas", "ruta del reporte", "huella si cambió"]) {
     assert.ok(text.includes(field), `${name}: las 5 líneas traen ${field}`);
   }
-  assert.match(text, /lee el fichero de la línea `Reporte:` del encargo, no el chat/, `${name}: las listas salen del fichero`);
+  assert.match(text, /lee el fichero de la línea `Reporte:` del encargo: las listas no caben en las 5 líneas/, `${name}: las listas salen del fichero`);
+  assert.ok(
+    text.includes("Si ese fichero no existe o el agente devolvió el reporte completo en el chat, las toma de su respuesta"),
+    `${name}: vuelve al chat si no hay fichero`,
+  );
   assert.match(text, /la línea `Tasks:`/, `${name}: conserva la línea Tasks:`);
 }
 
@@ -331,6 +335,39 @@ test("instrucciones_no_citan_ids_de_la_spec", () => {
   const skill = readSkill();
   const ids = skill.match(/\b(?:RF|RNF|CB|H)-\d{2}\b/g) ?? [];
   assert.deepEqual(ids, [], "delivery-workflow no cita ids de la spec de una issue");
+});
+
+// Escenario 5: sin fichero, el orquestador toma las listas de la respuesta del agente.
+test("vuelta_al_chat_del_orquestador_sin_fichero", () => {
+  const skill = readFileSync(SKILL, "utf8");
+  const format = skill.split("#### Formato del encargo")[1]?.split("#### Ciclo completo")[0] ?? "";
+  const back = "Si ese fichero no existe o el agente devolvió el reporte completo en el chat, las toma de su respuesta";
+  assert.ok(
+    format.includes("si no existe o el agente devolvió el reporte completo en el chat, las toman de su respuesta"),
+    "Formato del encargo: el orquestador toma las listas de la respuesta del agente",
+  );
+  assert.match(format, /devuelve el reporte completo en el chat/, "Formato del encargo: el agente devuelve el reporte completo sin fichero");
+
+  for (const [name, text] of [["paso 2.3", step(roundsText(), 3)], ["paso 3.3", step(closeText(), 3)]]) {
+    assert.ok(text.includes(back), `${name}: toma las listas de la respuesta del agente sin fichero`);
+  }
+});
+
+// Escenario 6: cada llamada del ciclo tiene su propia ruta de reporte.
+test("ruta_de_reporte_por_llamada", () => {
+  const skill = readFileSync(SKILL, "utf8");
+  const format = skill.split("#### Formato del encargo")[1]?.split("#### Ciclo completo")[0] ?? "";
+  const para = format.split("\n").find((l) => l.includes("`Reporte: <ruta>`")) ?? "";
+
+  assert.ok(
+    para.includes("`<tmp>/delivery-<N>-r<ronda>-<paso>/<agente>.md`"),
+    "la ruta incluye issue, ronda, paso y agente",
+  );
+  assert.match(para, /`<paso>` el número del paso de «Ciclo completo»/, "el paso identifica la llamada");
+  assert.match(para, /en el cierre, la última/, "en el cierre la ronda es la última de código");
+  assert.match(para, /mismo paso lanza dos veces el mismo agente con la misma ronda/, "caso de dos llamadas iguales");
+  assert.match(para, /sufijo `-2`/, "la segunda ruta lleva el sufijo -2");
+  assert.match(para, /delivery-\d+-r\d+-\d+\.\d+\/[\w-]+\.md/, "el ejemplo sigue la forma de la ruta");
 });
 
 // El reporte `Reporte:` es del ciclo de issue; `review-pr` y sus revisores no lo nombran en SKILL.md.
