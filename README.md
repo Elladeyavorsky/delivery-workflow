@@ -13,7 +13,7 @@ Paquete [APM](https://github.com/microsoft/apm) para agentes de IA. Lleva una ta
 
 Se para cuando falta un dato necesario para la spec o para identificar a los revisores, si aparece un secreto o si falla la novena ronda o su cierre.
 
-**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N».
+**Una sesión, una issue.** Cada issue va en su propio chat: al terminar, el orquestador te pide abrir otro para la siguiente. Para retomar una issue en un chat nuevo, di «continúa #N». Para trabajar varias issues a la vez, el lote crea las issues de un plan y prepara cada una en su worktree, con su propio chat.
 
 Además, `/review-pr` revisa una pull request contigo cuando lo pides: [cómo funciona](docs/REVIEW-PR.md).
 
@@ -117,6 +117,7 @@ Llama al orquestador con `/delivery-workflow` (en Codex, `$delivery-workflow`) y
 |---|---|
 | «Ayúdame a pensar cómo contar usuarios por género» | Una entrevista y un resumen. |
 | «Crea la issue y hazla: …» | Todo el flujo, de la issue al commit final. |
+| «Crea las issues de este plan: `docs/plan.md`» | Las issues del plan y, para cada una que no espera a otra, un worktree con su rama y su pull request en draft. Solo en team mode. |
 | «continúa #42» (en un chat nuevo) | Retoma la issue desde su estado: tasks marcadas y último comentario de ronda o de cierre. |
 | «Crea la issue, solo git: …» | Hasta la pull request en draft. El código lo escribes tú. |
 | «Guarda `src/users.js` con feat: count users by gender» | Commit de esos ficheros y push. |
