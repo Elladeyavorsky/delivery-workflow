@@ -1055,6 +1055,11 @@ echo skill >.claude/skills/demo/SKILL.md
 echo agent >.claude/agents/demo.agent.md
 echo copia >.claude/worktrees/otra/fichero
 echo 'FORGE_TOKEN=lote' >.env
+# Repositorios anidados e ignorados: un worktree de Claude Code y un paquete instalado desde una ruta local.
+git init -q .claude/worktrees/anidado
+mkdir -p apm_modules/_local
+git init -q apm_modules/_local/paquete
+echo 'apm_modules/' >>.git/info/exclude
 git commit -q --allow-empty -m "chore: advance staging"
 git push -q origin staging
 git reset -q --hard HEAD~1
@@ -1067,6 +1072,7 @@ check "la copia principal sigue en staging" test "$(git rev-parse --abbrev-ref H
 check "el worktree tiene las skills de la copia principal" test -f "${wt}/.claude/skills/demo/SKILL.md"
 check "el worktree tiene los agentes de la copia principal" test -f "${wt}/.claude/agents/demo.agent.md"
 check "el worktree no copia los worktrees de la herramienta" test ! -e "${wt}/.claude/worktrees"
+check "el worktree no copia repositorios anidados" test ! -e "${wt}/apm_modules"
 check "el worktree enlaza el .env" test "$(cat "${wt}/.env")" = 'FORGE_TOKEN=lote'
 check "el worktree queda sin cambios" test -z "$(git -C "$wt" status --porcelain)"
 check "manage-branch --worktree dice el comando de las dependencias" bash -c "'$branch_sh' 13 fix lote-dos --worktree | grep -qx 'Dependencias: npm ci'"

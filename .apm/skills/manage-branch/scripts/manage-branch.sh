@@ -115,9 +115,11 @@ create_worktree() {
   fi
   dir=$(cd "$dir" && pwd -P)
 
+  # Una entrada que acaba en / es un repositorio anidado, como los worktrees de Claude Code: no se copia.
   while IFS= read -r -d '' entry; do
+    [[ "$entry" == */ || "$entry" == */worktrees/* ]] && continue
     copied+=("$entry")
-  done < <(git ls-files -z --others --ignored --exclude-standard -- "${AGENT_PATHS[@]}" ':(exclude,glob)**/worktrees/**')
+  done < <(git ls-files -z --others --ignored --exclude-standard -- "${AGENT_PATHS[@]}")
   if (( ${#copied[@]} )); then
     printf '%s\0' "${copied[@]}" | tar --null -T - -cf - | tar -xf - -C "$dir"
     groups=$(printf '%s\n' "${copied[@]}" | awk -F/ 'NF > 2 { print $1 "/" $2; next } { print }' | sort -u | tr '\n' ' ')
