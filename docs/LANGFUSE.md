@@ -82,7 +82,7 @@ OpenCode no tiene una allowlist de sandbox de proyecto equivalente en este paque
 
 El orquestador pasa el encargo a cada subagente con cuatro líneas fijas: `Issue:`, `Huella:`, `Ronda:` y `Task:`. Con `<!-- Ronda N -->` y `<!-- Cierre -->` en la issue, el script común correlaciona la traza sin usar el nombre de la rama, que no sirve en simple mode.
 
-**Una traza por sesión del orquestador.** Como una sesión lleva una sola issue, la traza es la de esa issue. `scripts/telemetry/correlation.mjs` calcula el `traceId` a partir de la sesión raíz: la del orquestador. Los eventos de un subagente que llegan con otra sesión (una sesión hija en opencode, una conversación hija en Cursor) se resuelven hacia ella con el mapa `.langfuse/telemetry-sessions/_roots.json`. Antes, cada evento abría una traza nueva con un id aleatorio.
+**Una traza por sesión del orquestador.** Como una sesión lleva una sola issue, la traza es la de esa issue. El chat de un lote crea varias issues sin ejecutar su ciclo: su traza es la de ese chat, y cada issue tiene la de su worktree. `scripts/telemetry/correlation.mjs` calcula el `traceId` a partir de la sesión raíz: la del orquestador. Los eventos de un subagente que llegan con otra sesión (una sesión hija en opencode, una conversación hija en Cursor) se resuelven hacia ella con el mapa `.langfuse/telemetry-sessions/_roots.json`. Antes, cada evento abría una traza nueva con un id aleatorio.
 
 **Un span por subagente, con duración.** Cada subagente tiene un `spanId` estable, hijo del span de la sesión. Su arranque (`SubagentStart`) no se envía: guarda la hora. Su parada envía el span con esa hora de inicio y `duration_ms`. El resto de eventos del orquestador cuelgan del span de la sesión, y los de un subagente, del suyo.
 
