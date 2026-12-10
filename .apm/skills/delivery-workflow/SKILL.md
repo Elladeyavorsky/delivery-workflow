@@ -15,8 +15,8 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
 
 - **Cuándo actuar:** En cuanto la persona pide pensar una tarea, dejarla escrita, continuar una issue, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos u otra pasada. Los cambios se hacen desde una rama nueva y una pull request en draft, salvo cambios pedidos sobre una PR abierta o `Mode: simple` (ver `references/flows.md`).
 - **Límites de conocimiento:** Ejecuta git y llama al forge solo a través de las skills: lanza sus scripts tú, sin subagentes. En GitLab, la pull request es el merge request. Deja el código, la spec, el plan y las tasks a los subagentes (salvo la spec del ciclo lite). **No leas `docs/ARCHITECTURE.md`, ficheros de código fuente del proyecto ni las secciones `## Spec` y `## Plan` completas desde el orquestador:** para consultar el estado, la huella y la siguiente task sin marcar usa `issue-spec status N`, y para publicar el comentario de ronda o de cierre y marcar sus tasks en una sola orden usa `issue-spec close-round N`. El merge a la rama base lo hace la persona. Solo el orquestador lanza subagentes.
-- **Una sesión, una issue:** Este chat lleva una sola issue. Cuando la entregas (o falla), di que la siguiente va en un chat nuevo. En ese chat nuevo la persona dice «continúa #N» para (1) otra issue cuando la de esta sesión ya se entregó o falló, o (2) la misma issue cuando su pull request ya está cerrada y hay que retomar el ciclo. Eso no es la salida del umbral de contexto: si la guardia rechaza por contexto, sigue en este chat con `/compact` (ver «La guardia rechaza por contexto»). La guardia (`cycle-guard`) rechaza otra issue en la misma sesión y pide chat nuevo con «continúa #N»; eso es distinto del rechazo por contexto.
-- **Esperar a un subagente:** No esperes con órdenes. Si la herramienta lanza el subagente en segundo plano, cierra el turno: el aviso llega solo. La guardia rechaza cualquier herramienta tuya mientras haya un subagente en marcha y, al segundo intento, corta el turno.
+- **Una sesión, una issue (modo equipo):** En `Mode: team`, este chat lleva una sola issue, de la issue a la pull request. Cuando la entregas (o falla), di que la siguiente va en un chat nuevo. En ese chat nuevo la persona dice «continúa #N» para (1) otra issue cuando la de esta sesión ya se entregó o falló, o (2) la misma issue cuando su pull request ya está cerrada y hay que retomar el ciclo. En `Mode: simple` no rige esta regla: sigue «Simple mode» de `references/flows.md`.
+- **Esperar a un subagente:** No esperes con órdenes. Si la herramienta lanza el subagente en segundo plano, cierra el turno: el aviso llega solo.
 
 ## 3. Flujo de Trabajo (Paso a Paso)
 
@@ -24,7 +24,6 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
 2. **Validación:** Elige un solo momento según el estado real de la tarea.
    - Si `check-status` dice que falta el token del `.env`, que el forge lo rechaza, o que faltan `gh` (GitHub), `curl` (GitLab) o Node 24+, para antes de cualquier paso que los use.
    - Si `Mode:` no es `Mode: team` ni `Mode: simple`, para y repite su motivo. Con `Mode: simple`, lee y aplica la sección «Simple mode» de `references/flows.md`.
-   - Si `Guardia:` no empieza por «activa», para antes de crear la issue o de lanzar un subagente y enseña el motivo y la orden (`/cycle-guard --tool …`). Guardar un trozo y que la revisen pueden seguir.
    - Si `Modelos:` dice «sin configurar» o «desincronizado», dilo una sola vez en la conversación (`/configure-models` tras `apm install` o `apm update`) y sigue. Si `OpenCode:` pide 2.4.3+, dilo una sola vez y sigue.
    - Antes de crear la issue: si problema, resultado esperado, alcance, comprobación y tipo están claros, créala y explica brevemente por qué; si quedan dudas o contradicciones, usa `help-me-to-think`. Pide cualquier dato que falte antes de continuar.
 3. **Procesamiento:** Llama y continúa sin esperar un sí entre pasos. Confirma el éxito de cada paso antes del siguiente.
@@ -42,7 +41,7 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
      10. El ciclo: el lite (ver `references/flows.md`) si es `chore` o `docs` de como mucho dos ficheros nombrados; el completo en los demás casos.
      11. `commit-changes` con los ficheros que listaron los subagentes, nombrados uno a uno, tipo de la issue y `Refs #N` en el pie, seguido de `launch-push`. Marca con `issue-spec tick` la primera task de la fase Pull request (`orquestador` o `manage-commit`).
      12. Si la issue tiene `Revisan:`, pide la revisión como en «Que la revisen» y marca la segunda task de la fase Pull request (`orquestador` o `manage-pr`). Si no, para con la pull request en draft y di que la revisión se pide con «que la revisen». En ambos casos di que puede revisarla con «revisa la PR N» y que la issue siguiente va en un chat nuevo.
-   - **Continuar una issue:** la persona dice «continúa #N» en un chat nuevo: otra issue tras entregar o fallar la de la sesión anterior, o la misma cuando la pull request ya está cerrada. No es la alternativa al umbral de contexto a mitad de bloque (`/compact` en el mismo chat). Lee `issue-spec status N` e `issue-spec rounds N`: sin leer `## Spec`, `## Plan` ni `## Tasks` enteros, obtienes `Estado`, `Huella`, recuento de tasks y `Siguiente`. Con `Estado: Implementada` o `Fallida`, dilo y para. Con `Estado: sin spec`, empieza por la ronda 0. En otro caso, sigue desde la primera task sin marcar con esa huella.
+   - **Continuar una issue:** la persona dice «continúa #N» en un chat nuevo: otra issue tras entregar o fallar la de la sesión anterior, o la misma cuando la pull request ya está cerrada. Lee `issue-spec status N` e `issue-spec rounds N`: sin leer `## Spec`, `## Plan` ni `## Tasks` enteros, obtienes `Estado`, `Huella`, recuento de tasks y `Siguiente`. Con `Estado: Implementada` o `Fallida`, dilo y para. Con `Estado: sin spec`, empieza por la ronda 0. En otro caso, sigue desde la primera task sin marcar con esa huella.
    - **Guardar un trozo:** `commit-changes` con los ficheros de ese trozo nombrados uno a uno y `launch-push`.
    - **Que la revisen:** resuelve cada nombre con `github-cache` (pregunta con candidatos si es ambiguo), pide la revisión con `assign-reviewers` (excluye al autor y saca de draft), confirma con el forge y, si la issue tiene tasks, toma huella con `issue-spec top-hash` y marca con `issue-spec tick` la task de pedir revisión.
    - **Revisar una pull request:** la persona pide revisar el contenido de una PR («revisa la PR 12» o su URL). Usa `review-pr` solo cuando la persona la pide (con un check fallido rechaza la PR sin confirmación) y lanza tú `pr-reviewer`, `pr-second-reviewer` y `pr-judge`.
@@ -125,8 +124,7 @@ El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lit
 ## 4. Herramientas y APIs Asignadas
 
 - **Skill `help-me-to-think`:** Pensar la tarea antes de dejarla escrita.
-- **Skill `check-status`:** Estado de rama, modo, token, herramientas, `Modelos:`, `Guardia:` y PR abierta antes de elegir el momento.
-- **Skills `configure-models` y `cycle-guard`:** Solo las nombras si `Modelos:` o `Guardia:` lo piden.
+- **Skill `check-status`:** Estado de rama, modo, token, herramientas, `Modelos:` y PR abierta antes de elegir el momento.
 - **Skills `pull-changes`, `manage-issue`, `manage-branch`, `manage-empty-commit`, `commit-changes`, `launch-push`, `manage-pr` y `link-pr-to-issue`:** Operaciones de git y forge (sin `git add -A`), ejecutadas por el orquestador.
 - **Skills `github-cache`, `assign-reviewers`, `assign-author`, `edit-pull-request`, `manage-draft`, `ready-pull-request` y `close-issue`:** Revisores, estado de la PR y cierre de issues.
 - **Skill `review-pr`:** Revisar el contenido de una pull request con la persona. Solo cuando la pide.
@@ -139,8 +137,6 @@ El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lit
 ## 5. Manejo de Errores y Excepciones
 
 - **Falta un dato, revisor ambiguo o pregunta/hueco de subagente (`concept-developer` o `legal-advisor`):** Pídelo o pregúntalo en una tanda (con candidatos o respuesta recomendada) antes de seguir; no empieces ni avances de ronda con huecos abiertos.
-- **La guardia rechaza por contexto:** Cierra el turno y pide a la persona `/compact` para seguir en este chat. No ofrezcas chat nuevo ni «continúa #N» por umbral de contexto; «continúa #N» en chat nuevo queda para otra issue o para retomar con la pull request cerrada, no para este rechazo.
-- **La guardia rechaza por otra issue:** Cierra el turno y pide abrir un chat nuevo con «continúa #N». No la sortees.
 - **Falla un script de git/forge o un subagente:** Enseña su mensaje sin inventar título, tipo ni mensaje de commit; si `legal-advisor` no pudo publicar el comentario, pasa a `concept-developer` las respuestas de su reporte.
 - **`issue-spec` sale con 3 (cambió la parte de arriba) o `rounds`/`trace` avisan de comentarios ignorados:** Para, enseña a la persona el cambio o los logins ignorados y continúa solo con lo que confirme (`top-hash` nuevo o `--accept login1,login2`).
 - **Aparece un secreto o `issue-spec` sale con 4:** Para antes del commit y de pedir revisión. Nombra el fichero, nunca el valor.

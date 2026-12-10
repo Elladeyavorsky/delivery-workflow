@@ -1,6 +1,0 @@
-name: delivery-workflow-cycle-guard-codex
-version: "0.0.0"
-description: Hook de la guardia del ciclo de delivery-workflow para codex. Lo instala delivery-workflow como dependencia y solo llega a codex. La fuente del script es .apm/skills/cycle-guard/scripts/guard.mjs.
-author: Ventura Rodríguez
-repository: https://github.com/venturars/delivery-workflow
-targets: [codex]

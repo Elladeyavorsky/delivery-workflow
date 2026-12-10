@@ -1,8 +1,0 @@
-{
-  "hooks": {
-    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "node ./scripts/guard.mjs", "timeout": 10 }] }],
-    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "node ./scripts/guard.mjs", "timeout": 10 }] }],
-    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node ./scripts/guard.mjs", "timeout": 10 }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node ./scripts/guard.mjs", "timeout": 10 }] }]
-  }
-}
