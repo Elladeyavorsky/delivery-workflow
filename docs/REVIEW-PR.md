@@ -37,19 +37,25 @@ La revisión empieza por los checks: los de GitHub Actions o los del pipeline de
 
 ## Los tres agentes
 
-| Agente | Qué hace |
-|---|---|
-| `pr-reviewer` | Revisa el cambio con un modelo. |
-| `pr-second-reviewer` | Revisa lo mismo con otro modelo, sin ver lo que encuentra el primero. |
-| `pr-judge` | Comprueba los puntos de los dos contra el código, junta los repetidos, resuelve las contradicciones, descarta los que el código no sostiene y entrega una sola lista. |
+| Agente | Qué hace | Qué devuelve al chat |
+|---|---|---|
+| `pr-reviewer` | Revisa el cambio con un modelo. | Como mucho 5 líneas: la ruta de su reporte, cuántos puntos hay que arreglar y cuántos son opcionales, y los ficheros sin revisar. |
+| `pr-second-reviewer` | Revisa lo mismo con otro modelo, sin ver lo que encuentra el primero. | Lo mismo que `pr-reviewer`. |
+| `pr-judge` | Lee los reportes de los dos, comprueba sus puntos contra el código, junta los repetidos, resuelve las contradicciones, descarta los que el código no sostiene y entrega una sola lista. | La ruta de su reporte, la tabla del resumen con una línea por punto, cuántos puntos descartó y los ficheros sin revisar. |
 
-Los dos que revisan comprueban que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto. Leen la lista de ficheros cambiados y después cada fichero, por tramos si hace falta, y dicen cuáles no han revisado. Los tres solo leen: no publican, no editan y no ejecutan el código.
+Los dos que revisan comprueban que el cambio responde a la issue, la calidad del código y la coherencia con el proyecto. Leen la lista de ficheros cambiados y después cada fichero, por tramos si hace falta, y dicen cuáles no han revisado.
+
+Cada agente escribe su reporte completo en un fichero: `pr-reviewer.md`, `pr-second-reviewer.md` y `pr-judge.md`, en la carpeta `review-pr-<N>-<commit>` de la carpeta temporal del sistema, con el número de la pull request y el commit revisado. La carpeta queda fuera del repositorio, y los reportes no se publican en el forge. Antes de lanzar los agentes, la revisión borra los reportes que queden de un intento anterior con la misma pull request y el mismo commit.
+
+Cada punto del reporte empieza por `### Problema N`, y la revisión lee del fichero del juez un punto cada vez, cuando te lo explica. Si un agente no puede escribir su fichero, devuelve el reporte completo en el chat y la revisión usa ese texto.
+
+Los tres no publican, no editan el código y no lo ejecutan. Su única escritura es su fichero de reporte.
 
 Cada revisión lanza tres agentes, así que consume más que una con uno solo.
 
 ### Con un solo modelo
 
-Si los dos que revisan no tienen modelo, o tienen el mismo, la revisión lo dice, recomienda `/configure-models` y pregunta si sigue con uno solo. Con tu sí, revisa `pr-reviewer`, no se lanza `pr-judge` y el resultado indica que fue con un solo modelo.
+Si los dos que revisan no tienen modelo, o tienen el mismo, la revisión lo dice, recomienda `/configure-models` y pregunta si sigue con uno solo. Con tu sí, revisa `pr-reviewer`, no se lanza `pr-judge`, los puntos se leen del fichero de `pr-reviewer` y el resultado indica que fue con un solo modelo.
 
 La comprobación compara los nombres escritos en los agentes. No puede saber qué modelo usa la herramienta al lanzarlos: dos nombres distintos pueden ser el mismo modelo, y Cursor usa el del chat sin avisar si no reconoce un nombre ([Notas por herramienta](MODELS.md#notas-por-herramienta)).
 
@@ -65,7 +71,7 @@ La revisión va en el idioma del chat. El código, las rutas y los encabezados d
 
 Un punto o una advertencia que habla de un fragmento concreto se publica como comentario en esa línea del código, en una sola revisión. Lo que no depende de una línea va en el resumen de esa revisión.
 
-Si un agente falla, la revisión lo dice y pregunta si lo repite. No presenta como completa una revisión a medias.
+Si un agente falla, o su fichero de reporte falta o está vacío y no devolvió el reporte en el chat, la revisión lo dice y pregunta si lo repite. No presenta como completa una revisión a medias.
 
 ## Final
 

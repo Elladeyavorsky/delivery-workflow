@@ -59,7 +59,7 @@ El paso siguiente a un subagente empieza cuando llega su resultado. Si la herram
 
 - `code-developer`: `read N --section spec,plan --task <su task> --round <su ronda>` (audiencia `code` por el agente de la task).
 - `code-tester`: `read N --section spec,plan --round <su ronda> --audience tests`; en TASK-01, solo `read N --task TASK-01` y ejecutar la suite.
-- `concept-developer`: el cuerpo entero en la ronda 0 y al cambiar la spec; en el cierre y en observaciones, solo las secciones que vas a tocar.
+- `concept-developer`: el cuerpo entero y cada plantilla de `issue-spec/assets` una sola vez por issue, en la ronda 0 o al cambiar la spec en sesión nueva; si se le continúa en la misma issue, solo lo que el encargo dice que cambió; en el cierre y en observaciones, solo las secciones que va a tocar. Los documentos del proyecto, por partes: encabezados con `grep -n` y `read` con `offset` y `limit`.
 - `concept-tester`: el cuerpo entero. Es el único que revisa la issue acumulada.
 - `orquestador`: `status N` e `rounds N` del mismo script; nunca lee `## Spec` ni `## Plan` completos (salvo al escribir la spec corta del ciclo lite).
 
@@ -98,7 +98,7 @@ Correlación con los comentarios de la issue: `Ronda: N` (1–9) casa con `<!-- 
 
 El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lite** (`chore` o `docs` de hasta dos ficheros), sigue `references/flows.md`.
 
-1. **Spec:** `concept-developer`, ronda 0. Escribe `## Spec`, `## Plan` y `## Tasks` (o las publica con `issue-spec revision` si no se puede editar o son cambios pedidos). Si su reporte trae «Consultas legales», sigue el paso 4 antes de la ronda 1.
+1. **Spec:** `concept-developer`, ronda 0. Escribe `## Spec`, `## Plan` y `## Tasks` (o las publica con `issue-spec revision` si no se puede editar o son cambios pedidos). El encargo nombra los ficheros que cita la issue, sin rangos de líneas: los rangos los localiza `concept-developer`. Si su reporte trae «Consultas legales», sigue el paso 4 antes de la ronda 1.
 2. **Rondas de código:** Como máximo 9. En cada una:
    1. Si queda una task de `code-developer` sin marcar (consulta `issue-spec status N`), lanza un `code-developer` nuevo con la primera (`--section spec,plan --task TASK-NN --round R`). Si no queda ninguna, no se le llama.
    2. Lanza un `code-tester` nuevo (`--section spec,plan --round R` y sus `--task`). Si en esta ronda no se llamó a `code-developer`, su encargo lo dice.

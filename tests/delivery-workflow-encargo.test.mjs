@@ -217,3 +217,66 @@ test("opencode_continuar_subagent_exige_agent_y_sessionID", () => {
   }
   assert.match(section, /siempre nuevos/, "code-developer, code-tester y revisores de PR se lanzan siempre nuevos");
 });
+
+// Paso 2 (Validación) de concept-developer, hasta el párrafo del cierre: lo que aplica a la ronda 0.
+const round0Validation = (agent) => {
+  const validation = agent.split("2. **Validación:**")[1]?.split("3. **Procesamiento:**")[0] ?? "";
+  return validation.split("En el cierre")[0];
+};
+
+test("concept_developer_lee_por_rangos_en_la_ronda_0", () => {
+  const agent = readFileSync(join(AGENTS, "concept-developer.agent.md"), "utf8");
+  const round0 = round0Validation(agent);
+  assert.ok(round0, "concept-developer debe tener el paso 2 de Validación");
+
+  // RF-11: la issue y las tres plantillas, una sola vez por issue.
+  for (const template of ["assets/spec.md", "assets/plan.md", "assets/tasks.md"]) {
+    assert.ok(round0.includes(template), `la ronda 0 nombra la plantilla ${template}`);
+  }
+  assert.match(round0, /una sola vez por issue/, "la issue y las plantillas se leen una vez por issue");
+  // CB-06: continuado en la misma issue, solo lo que cambió.
+  assert.match(round0, /continuada[^.]*misma issue[^.]*\./, "describe la llamada continuada en la misma issue");
+  assert.match(round0, /solo lo que el encargo dice que cambió/, "continuado, pide solo lo que cambió");
+
+  // RF-12: documentos por partes, con grep -n y read con offset y limit.
+  assert.ok(round0.includes("`docs/ARCHITECTURE.md`"), "nombra docs/ARCHITECTURE.md");
+  assert.ok(round0.includes("`grep -n`"), "localiza encabezados con grep -n");
+  assert.match(round0, /`read` \(`offset` y `limit`\)|`read` con `offset` y `limit`/, "lee con read, offset y limit");
+  // Prohíbe volcarlos con cat, find o git show en la ronda 0.
+  const ban = round0.split(/\.\s+/).find((s) => /^No /.test(s) && s.includes("`cat`"));
+  assert.ok(ban, "la ronda 0 prohíbe volcar documentos");
+  for (const tool of ["`cat`", "`find`", "`git show`"]) {
+    assert.ok(ban.includes(tool), `la prohibición nombra ${tool}`);
+  }
+
+  // Herramientas: plantillas leídas una vez y docs por partes.
+  const tools = agent.split("## 4. Herramientas y APIs Asignadas")[1]?.split("## 5.")[0] ?? "";
+  const issueSpecTool = tools.split("\n").find((l) => l.includes("**Skill `issue-spec`:**")) ?? "";
+  assert.match(issueSpecTool, /una sola vez por issue/, "herramientas: plantillas una vez por issue");
+  const docsTool = tools.split("\n").find((l) => l.includes("**`docs/` y `README.md`:**")) ?? "";
+  assert.ok(docsTool.includes("`grep -n`") && docsTool.includes("`offset`") && docsTool.includes("`limit`"), "herramientas: docs por partes");
+
+  // Qué lee cada uno (orquestador) dice lo mismo que RF-11.
+  const skill = readFileSync(SKILL, "utf8");
+  const line = skill.split("\n").find((l) => l.startsWith("- `concept-developer`:")) ?? "";
+  assert.match(line, /una sola vez por issue/, "Qué lee cada uno: una vez por issue");
+  assert.ok(line.includes("issue-spec/assets"), "Qué lee cada uno: nombra las plantillas");
+  assert.match(line, /solo lo que el encargo dice que cambió/, "Qué lee cada uno: continuado, solo lo que cambió");
+  assert.ok(line.includes("`grep -n`") && line.includes("`offset`") && line.includes("`limit`"), "Qué lee cada uno: docs por partes");
+});
+
+test("encargo_de_ronda_0_nombra_ficheros_sin_rangos", () => {
+  const skill = readFileSync(SKILL, "utf8");
+  const step1 = skill.split("1. **Spec:**")[1]?.split("2. **Rondas de código:**")[0] ?? "";
+  assert.ok(step1, "Ciclo completo debe tener el paso 1 Spec");
+  assert.match(step1, /`concept-developer`, ronda 0/);
+  assert.match(step1, /encargo nombra los ficheros que cita la issue/, "el encargo nombra los ficheros citados");
+  assert.match(step1, /sin rangos de líneas/, "sin rangos de líneas");
+  assert.match(step1, /rangos los localiza `concept-developer`/, "los rangos los localiza concept-developer");
+
+  // El agente espera ese encargo: los ficheros del encargo llegan sin rangos.
+  const agent = readFileSync(join(AGENTS, "concept-developer.agent.md"), "utf8");
+  const round0 = round0Validation(agent);
+  assert.match(round0, /ficheros que nombra el encargo/);
+  assert.match(round0, /sin rangos de líneas/);
+});

@@ -552,6 +552,9 @@ test("los tres agentes solo leen y la lectura va fichero por fichero", () => {
     assert.match(text, /Solo lees\. No editas ficheros ni cambias de rama, no escribes en el forge/, name);
     assert.match(text, /no ejecutas el código revisado y no lanzas otros agentes/, name);
     assert.match(text, /[Ff]icheros sin revisar/, name);
+    assert.match(text, /Tu única escritura es tu fichero de reporte, en la ruta de `Reporte:`, fuera del repositorio\./, name);
+    assert.match(text, /`issue-spec`.*`read NUMERO`/, name);
+    assert.match(text, /no el valor, ni en el chat ni en el reporte/, name);
   }
   assert.match(agentText("pr-reviewer"), /fichero por fichero/);
   assert.match(agentText("pr-reviewer"), /por tramos/);
@@ -564,6 +567,96 @@ test("review-pr comprueba los modelos, lanza dos revisores y el tercero decide",
   assert.ok(positions.every((position, i) => position > (positions[i - 1] ?? -1)), "los pasos van en orden");
   assert.match(text, /Con `distinct: false`.*pregunta si revisas con un solo modelo\. Sin un sí, para\./);
   assert.match(text, /No presentes como completa una revisión a medias/);
+});
+
+// ---------- Reporte en fichero ----------
+
+const skillText = () => readFileSync(join(skill, "SKILL.md"), "utf8");
+const section = (text, heading) => {
+  const start = text.indexOf(heading);
+  assert.ok(start >= 0, `falta ${heading}`);
+  const next = text.indexOf("\n#### ", start + heading.length);
+  return text.slice(start, next < 0 ? undefined : next);
+};
+const inOrder = (text, parts, message) => {
+  const positions = parts.map((part) => text.indexOf(part));
+  assert.ok(positions.every((position) => position >= 0), `${message}: falta ${parts[positions.indexOf(-1)]}`);
+  assert.ok(positions.every((position, i) => position > (positions[i - 1] ?? -1)), message);
+};
+
+test("revisores_escriben_el_reporte_en_su_fichero", () => {
+  for (const name of ["pr-reviewer", "pr-second-reviewer"]) {
+    const text = agentText(name);
+    assert.match(text, /en la línea `Reporte:`, la ruta de tu fichero de reporte/, name);
+    assert.match(text, /Escribe el reporte completo en la ruta de `Reporte:`/, name);
+    inOrder(text, ["`## Problemas`", "`### Problema N: título`", "`## Ficheros leídos`", "`## Ficheros sin revisar`"], `${name}: secciones del reporte`);
+    const chat = text.match(/\*\*Formateo:\*\*(.*)/)[1];
+    assert.match(chat, /como mucho 5 líneas/, name);
+    assert.match(chat, /la ruta del fichero/, name);
+    assert.match(chat, /`Hay que arreglar` y `Opcional`/, name);
+    assert.match(chat, /ficheros sin revisar/, name);
+    assert.match(chat, /El reporte no va en el chat/, name);
+  }
+});
+
+test("juez_lee_los_dos_ficheros_y_devuelve_la_tabla", () => {
+  const text = agentText("pr-judge");
+  const reception = text.match(/\*\*Recepción:\*\*(.*)/)[1];
+  for (const key of ["`Reporte:`", "`Reporte pr-reviewer:`", "`Reporte pr-second-reviewer:`"]) assert.ok(reception.includes(key), key);
+  assert.match(reception, /Lee los dos ficheros de los revisores/);
+  assert.doesNotMatch(text, /los dos reportes completos/);
+  assert.match(text, /Escribe el resultado completo en la ruta de `Reporte:`/);
+  inOrder(text, ["`## Resultado`", "`### Problema N: título`", "`## Descartados`", "`## Ficheros sin revisar`"], "secciones del resultado");
+  const chat = text.match(/\*\*Formateo:\*\*(.*)/)[1];
+  assert.match(chat, /tabla de resumen de «Cómo se presenta»/);
+  assert.match(chat, /el mismo Nº que su `### Problema N`/);
+  assert.match(chat, /cuántos problemas descartaste/);
+  assert.match(chat, /ficheros sin revisar/);
+  assert.match(chat, /El resultado completo no va en el chat/);
+  assert.ok(skillText().includes("| Nº | Qué puede pasarte | Cómo se arregla | Importancia |"), "la tabla que cita el juez existe en review-pr");
+});
+
+test("review_pr_pasa_una_ruta_por_agente", () => {
+  const agents = section(skillText(), "#### Los agentes");
+  inOrder(agents, [
+    "review-models --target",
+    "diff N --sha COMMIT --files",
+    "`review-pr-<N>-<commit>`",
+    "Lanza un `pr-reviewer` y un `pr-second-reviewer`",
+    "lanza un `pr-judge`",
+  ], "carpeta antes de lanzar a nadie, revisores antes del juez");
+  assert.match(agents, /`review-pr-<N>-<commit>` dentro de la carpeta temporal del sistema, fuera del repositorio/);
+  assert.match(agents, /Borra de ella `pr-reviewer\.md`, `pr-second-reviewer\.md` y `pr-judge\.md`/);
+  assert.match(agents, /`Reporte: <carpeta>\/<agente>\.md`/);
+  assert.match(agents, /su `Reporte:` y las rutas de los revisores en las líneas `Reporte pr-reviewer:` y `Reporte pr-second-reviewer:`/);
+  assert.match(agents, /No copies los reportes al encargo/);
+  assert.match(agents, /no se publican en el forge ni se copian al repositorio/);
+  assert.doesNotMatch(agents, /los dos reportes completos, sin resumirlos/);
+});
+
+test("review_pr_lee_un_problema_cada_vez", () => {
+  const text = skillText();
+  const step4 = text.match(/^4\. \*\*Enseñar el resumen\*\*.*$/m)[0];
+  assert.match(step4, /La tabla es la que devuelve `pr-judge`/);
+  assert.match(step4, /con un solo modelo, constrúyela desde los encabezados `### Problema N` del fichero de `pr-reviewer`/);
+  assert.match(step4, /`## Descartados` del fichero del juez solo si la persona los pide/);
+  const step5 = text.match(/^5\. \*\*Explicar y decidir, punto por punto\.\*\*.*$/m)[0];
+  assert.match(step5, /el de `pr-judge`; con un solo modelo, el de `pr-reviewer`/);
+  assert.match(step5, /uno cada vez/);
+  assert.ok(step5.includes("`grep -n '^### Problema' FICHERO`"), "localiza el encabezado con grep -n");
+  assert.match(step5, /lee solo desde ese encabezado hasta el siguiente/);
+  assert.match(step5, /Si `grep -n` no lo encuentra, lee `## Resultado` \(o `## Problemas`\) por tramos y di que el fichero no seguía la estructura/);
+});
+
+test("sin_fichero_el_reporte_vuelve_al_chat_o_el_agente_falla", () => {
+  for (const name of ["pr-reviewer", "pr-second-reviewer", "pr-judge"]) {
+    assert.match(agentText(name), /\*\*Si el encargo no trae `Reporte:` o no puedes escribir (el|tu) fichero:\*\* Devuelve el (reporte|resultado) completo en el chat, con las mismas secciones/, name);
+  }
+  assert.match(agentText("pr-judge"), /Si el fichero de un revisor falta o está vacío y el encargo no trae su reporte completo, no decidas con uno solo/);
+  const agents = section(skillText(), "#### Los agentes");
+  assert.match(agents, /Si un revisor devolvió su reporte completo en el chat porque no pudo escribir el fichero, ese reporte va entero en el encargo, sin resumirlo, en lugar de su ruta/);
+  assert.match(agents, /si no pudo escribir su fichero, devuelve el resultado completo en el chat y se usa ese/);
+  assert.match(agents, /su fichero falta o está vacío y no devolvió el reporte completo en el chat, dilo y pregunta si lo repites/);
 });
 
 // ---------- Puntos de la revisión de la PR #69 ----------
