@@ -367,6 +367,8 @@ test("ruta_de_reporte_por_llamada", () => {
   assert.match(para, /en el cierre, la última/, "en el cierre la ronda es la última de código");
   assert.match(para, /mismo paso lanza dos veces el mismo agente con la misma ronda/, "caso de dos llamadas iguales");
   assert.match(para, /sufijo `-2`/, "la segunda ruta lleva el sufijo -2");
+  assert.match(para, /`<tmp>` es el directorio temporal del sistema/, "<tmp> está definido");
+  assert.match(para, /El fichero es temporal: solo sirve durante el ciclo/, "el fichero de reporte es temporal");
   assert.match(para, /delivery-\d+-r\d+-\d+\.\d+\/[\w-]+\.md/, "el ejemplo sigue la forma de la ruta");
 });
 
