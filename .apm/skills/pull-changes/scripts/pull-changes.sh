@@ -61,6 +61,34 @@ if ! git show-ref --verify --quiet "refs/remotes/origin/${base}"; then
   exit 1
 fi
 
+# Ruta del worktree que tiene abierta la rama, o vacío si ninguno la tiene.
+worktree_of() {
+  local want="refs/heads/$1" path="" line
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) path=${line#worktree } ;;
+      "branch ${want}")
+        echo "$path"
+        return
+        ;;
+    esac
+  done < <(git worktree list --porcelain)
+}
+
+# Con la base abierta en otro worktree, git no deja moverla: se deja como está.
+# manage-branch crea la rama de trabajo desde origin/<base>, que ya está al día.
+if [[ $(git rev-parse --abbrev-ref HEAD) != "$base" ]]; then
+  other=$(worktree_of "$base")
+  if [[ -n "$other" ]]; then
+    if [[ "$solo" == yes ]]; then
+      echo "${base} está abierta en otro worktree (${other}). En simple mode se trabaja en ${base}: sigue desde esa copia." >&2
+      exit 1
+    fi
+    echo "${base} está abierta en otro worktree (${other}): no se mueve. Las ramas nuevas salen de origin/${base}, en $(git rev-parse --short "origin/${base}")."
+    exit 0
+  fi
+fi
+
 if git show-ref --verify --quiet "refs/heads/${base}"; then
   if ! git merge-base --is-ancestor "$base" "origin/${base}"; then
     echo "${base} no se puede adelantar en fast-forward." >&2

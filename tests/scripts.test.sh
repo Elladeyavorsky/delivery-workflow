@@ -1038,6 +1038,60 @@ check "gitlab.mjs igual por skill" bash -c '
   ref='"${skills}/link-pr-to-issue/scripts/gitlab.mjs"'
   for s in edit-pull-request manage-pr; do cmp -s "$ref" '"${skills}"'/$s/scripts/gitlab.mjs || exit 1; done'
 
+# Lote: worktree por issue con la rama base abierta en la copia principal.
+git init -q --bare -b staging "${work}/lote-origin.git"
+git clone -q "${work}/lote-origin.git" "${work}/lote" 2>/dev/null
+cd "${work}/lote"
+git config user.email test@example.com
+git config user.name Test
+git switch -q -c staging
+printf '.env\n.claude/skills/\n.claude/agents/\n.claude/worktrees/\n' >.gitignore
+echo '{}' >package-lock.json
+mkdir -p .claude
+echo '{}' >.claude/launch.json
+git add -A
+git commit -q -m init
+git push -q origin staging
+mkdir -p .claude/skills/demo .claude/agents .claude/worktrees/otra
+echo skill >.claude/skills/demo/SKILL.md
+echo agent >.claude/agents/demo.agent.md
+echo copia >.claude/worktrees/otra/fichero
+echo 'FORGE_TOKEN=lote' >.env
+# Repositorios anidados e ignorados: un worktree de Claude Code y un paquete instalado desde una ruta local.
+git init -q .claude/worktrees/anidado
+mkdir -p apm_modules/_local
+git init -q apm_modules/_local/paquete
+echo 'apm_modules/' >>.git/info/exclude
+git commit -q --allow-empty -m "chore: advance staging"
+git push -q origin staging
+git reset -q --hard HEAD~1
+branch_sh="${skills}/manage-branch/scripts/manage-branch.sh"
+wt="${work}/lote-12"
+check "manage-branch --worktree crea el worktree" "$branch_sh" 12 feat lote-uno --worktree
+check "el worktree está en la rama de la issue" test "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" = 12-feat-lote-uno
+check "la rama del worktree sale de origin/staging" test "$(git -C "$wt" rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+check "la copia principal sigue en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "el worktree tiene las skills de la copia principal" test -f "${wt}/.claude/skills/demo/SKILL.md"
+check "el worktree tiene los agentes de la copia principal" test -f "${wt}/.claude/agents/demo.agent.md"
+check "el worktree no copia los worktrees de la herramienta" test ! -e "${wt}/.claude/worktrees"
+check "el worktree no copia repositorios anidados" test ! -e "${wt}/apm_modules"
+check "el worktree enlaza el .env" test "$(cat "${wt}/.env")" = 'FORGE_TOKEN=lote'
+check "el worktree queda sin cambios" test -z "$(git -C "$wt" status --porcelain)"
+check "manage-branch --worktree dice el comando de las dependencias" bash -c "'$branch_sh' 13 fix lote-dos --worktree | grep -qx 'Dependencias: npm ci'"
+check "manage-branch --worktree con la rama ya en un worktree sale con 0" bash -c "'$branch_sh' 12 feat lote-uno --worktree | grep -qx \"Worktree: \$(cd '$wt' && pwd -P)\""
+mkdir "${work}/lote-14"
+check "manage-branch --worktree rechaza una ruta ocupada" bash -c "! '$branch_sh' 14 feat lote-tres --worktree 2>/dev/null"
+check "manage-branch --worktree=RUTA usa esa ruta" "$branch_sh" 15 docs lote-cuatro "--worktree=${work}/lote-otra"
+check "el worktree de --worktree=RUTA está en su rama" test "$(git -C "${work}/lote-otra" rev-parse --abbrev-ref HEAD)" = 15-docs-lote-cuatro
+check "manage-branch --worktree= sin ruta falla" bash -c "! '$branch_sh' 16 feat lote-cinco --worktree= 2>/dev/null"
+cd "$wt"
+check "pull-changes en un worktree sale con 0 con staging abierta en otro" bash -c "'$pull' | grep -q 'staging está abierta en otro worktree'"
+check "pull-changes no mueve staging abierta en otro worktree" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging~1)"
+check "pull-changes --simple en un worktree falla con staging abierta en otro" bash -c "! '$pull' --simple 2>/dev/null"
+cd "${work}/lote"
+check "pull-changes en la copia principal sigue adelantando staging" "$pull"
+check "staging queda en origin/staging" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging)"
+
 
 echo
 if [[ $failures -eq 0 ]]; then

@@ -15,7 +15,7 @@ La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor
 
 1. **Tipo** _(Obligatorio)_: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. Ningún otro.
 2. **Título** _(Obligatorio)_: En inglés, de menos de 72 caracteres, empieza por un verbo en imperativo con mayúscula (`Add`, `Fix`, `Document`…), sin el tipo delante, sin número de issue y sin punto final. Ejemplo: `Add a delivery-workflow test note`, no `docs: añadir nota de prueba`. Si te llega en español o con el tipo delante, tradúcelo y reescríbelo antes de seguir.
-3. **Cuerpo** _(Obligatorio)_: Español. Rellena la plantilla del tipo, `<carpeta de esta skill>/assets/<tipo>_issue.md`, con «Qué hay que hacer» y «Cómo probarlo». Si el tipo no tiene plantilla, usa la más cercana. Si la persona nombró revisores, añade al final una línea `Revisan: nombre, nombre`.
+3. **Cuerpo** _(Obligatorio)_: Español. Rellena la plantilla del tipo, `<carpeta de esta skill>/assets/<tipo>_issue.md`, con «Qué hay que hacer» y «Cómo probarlo». Si el tipo no tiene plantilla, usa la más cercana. Si la persona nombró revisores, añade al final una línea `Revisan: nombre, nombre`. Si la issue depende de otra que todavía no está fusionada (en un lote), añade al final una línea `Depende de: #N`, con varios números separados por comas si son más.
 4. **Persona asignada** _(Obligatorio)_: `@me`, la cuenta del token.
 5. **Etiqueta** _(Obligatorio si existe)_: El nombre exacto del tipo.
 

@@ -16,6 +16,8 @@ Sin argumentos, adelanta la rama base local a la de `origin`. La rama base es `G
 
 Con `--simple`, solo en simple mode: exige que la rama base sea `staging`, la adelanta y cambia a ella. Si git no puede cambiar de rama por cambios sin commit, comunica el error.
 
+En un worktree, si la rama base está abierta en otro worktree, git no deja moverla: el script la deja como está, lo dice y sale con 0, porque `manage-branch` crea la rama de trabajo desde `origin/<base>`, que el `fetch` ya dejó al día. Con `--simple` sale con 1: en simple mode se trabaja en `staging` desde la copia que la tiene abierta.
+
 #### Reglas de Invocación Críticas
 
 - **Procesamiento de respuestas**: El script escribe la rama base y en qué commit quedó. Si el código de salida no es 0, la rama base no se pudo adelantar. Comunica el texto y deja la integración para la persona. La rama en la que estabas no importa.
