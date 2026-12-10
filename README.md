@@ -164,8 +164,6 @@ Los avisos de PR en Discord solo funcionan en GitHub y están apagados por defec
 - **Actualizar:** `apm update` y haz commit de `apm.yml` y `apm.lock.yaml`. En opencode, repite además el paso de [Instalar el paquete](#instalar-el-paquete).
 - **Desinstalar:** `apm uninstall venturars/delivery-workflow`. El `.env` es tuyo: bórralo o déjalo.
 
-**Nota de migración:** el paquete ya no instala la guardia del ciclo. Si tu proyecto usó una versión anterior, borra a mano el directorio `.opencode/plugins/delivery-workflow-cycle-guard/` y quita la clave `model_auto_compact_token_limit` de `.codex/config.toml`: `apm update` no borra lo que aquella versión dejó instalado.
-
 ## Más información
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): cómo proponer un cambio y cómo trabajar en este repositorio.
