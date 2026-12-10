@@ -217,3 +217,133 @@ test("opencode_continuar_subagent_exige_agent_y_sessionID", () => {
   }
   assert.match(section, /siempre nuevos/, "code-developer, code-tester y revisores de PR se lanzan siempre nuevos");
 });
+
+// Limpieza del contexto y fichero de reporte: pasos 2.3, 2.4, 2.5, 3.1, 3.3 y 3.7 de «Ciclo completo».
+const cycleText = () => readFileSync(SKILL, "utf8").split("#### Ciclo completo")[1] ?? "";
+const roundsText = () => cycleText().split("2. **Rondas de código:**")[1]?.split("3. **Cierre del bloque:**")[0] ?? "";
+const closeText = () => cycleText().split("3. **Cierre del bloque:**")[1]?.split("4. **Consultas legales:**")[0] ?? "";
+// Un paso numerado de una sección: la línea que empieza por «   N. ».
+const step = (section, n) => section.match(new RegExp(`^\\s+${n}\\. (.*)$`, "m"))?.[1] ?? "";
+const CONSERVA_ADEMAS = ["las observaciones anotadas", "las respuestas legales", "el primer `CL-NN` libre"];
+
+function assertCleansContext(name, text, keeps, drops) {
+  assert.ok(text, `${name}: el paso existe`);
+  assert.match(text, /resume en pocas líneas/i, `${name}: resume lo que conserva`);
+  assert.match(text, /no vuelvas a usar/, `${name}: descarta lo que no reutiliza`);
+  for (const item of ["la huella", "las tasks pendientes", ...keeps, ...CONSERVA_ADEMAS]) {
+    assert.ok(text.includes(item), `${name}: conserva ${item}`);
+  }
+  for (const item of drops) {
+    assert.ok(text.includes(item), `${name}: descarta ${item}`);
+  }
+  assert.doesNotMatch(text, /\/compact/, `${name}: la limpieza no depende de /compact`);
+}
+
+test("limpia_el_contexto_en_tres_momentos", () => {
+  const rounds = roundsText();
+  const close = closeText();
+
+  // Momento 1: entre rondas de código.
+  const s24 = step(rounds, 4);
+  assert.match(s24, /Si queda una task de `code-developer` sin marcar, antes de la ronda siguiente/);
+  assertCleansContext("paso 2.4", s24, [], ["los informes de `code-developer` y `code-tester`", "las salidas de comandos", "esta ronda y las anteriores"]);
+
+  const s25 = step(rounds, 5);
+  assert.match(s25, /si quedan rondas/);
+  assert.match(s25, /Antes de la ronda siguiente/);
+  assertCleansContext("paso 2.5", s25, ["las comprobaciones fallidas"], ["los informes", "las salidas de comandos", "esta ronda y las anteriores"]);
+
+  // Momento 2: antes de entrar al cierre.
+  const s31 = step(close, 1);
+  assert.match(s31, /^Antes de lanzar el primer subagente del cierre/);
+  assertCleansContext("paso 3.1", s31, ["el estado final (número de la última ronda y su veredicto)"], ["los informes", "las salidas de comandos", "las rondas de código"]);
+
+  // Momento 3: entre la corrección fallida del paso 3.5 y el paso 3.7.
+  const s37 = step(close, 7);
+  assert.match(s37, /antes de lanzar `concept-developer`/);
+  assertCleansContext("paso 3.7", s37, ["las comprobaciones fallidas"], ["el reporte del `concept-tester` que falló", "paso 3.5", "su diff"]);
+
+  // El rechazo por contexto de la guardia sigue pidiendo /compact.
+  assert.match(readFileSync(SKILL, "utf8"), /\/compact/, "la guardia sigue pidiendo /compact");
+});
+
+test("encargo_del_ciclo_trae_reporte", () => {
+  const skill = readFileSync(SKILL, "utf8");
+  const format = skill.split("#### Formato del encargo")[1]?.split("#### Ciclo completo")[0] ?? "";
+  assert.ok(format, "SKILL debe incluir Formato del encargo");
+
+  const para = format.split("\n").find((l) => l.includes("`Reporte: <ruta>`")) ?? "";
+  assert.ok(para, "Formato del encargo pide la línea `Reporte: <ruta>`");
+  for (const agent of ISSUE_SPEC_CYCLE_AGENTS.map((f) => f.replace(".agent.md", ""))) {
+    assert.ok(para.includes(`\`${agent}\``), `el encargo a ${agent} trae Reporte:`);
+  }
+  assert.match(para, /fuera del repositorio/, "el fichero vive fuera del repositorio");
+  assert.match(para, /por issue, ronda y agente/, "un fichero por issue, ronda y agente");
+  assert.match(para, /5 líneas/, "el agente devuelve 5 líneas al chat");
+  assert.match(para, /no puede escribirlo o el encargo no trae `Reporte:`, devuelve el reporte completo en el chat/, "vuelta al chat sin fichero");
+  assert.match(para, /`legal-advisor`/, "el encargo de legal-advisor toma las listas del fichero");
+  assert.match(para, /la ronda siguiente/, "el encargo de la ronda siguiente toma las listas del fichero");
+});
+
+function assertReadsListsFromReport(name, text, marker) {
+  assert.ok(text, `${name}: el paso existe`);
+  assert.ok(text.includes(marker), `${name}: construye ${marker}`);
+  assert.match(text, /las 5 líneas de cada agente/, `${name}: usa las 5 líneas de cada agente`);
+  for (const field of ["veredicto", "recuento de sus listas", "ruta del reporte", "huella si cambió"]) {
+    assert.ok(text.includes(field), `${name}: las 5 líneas traen ${field}`);
+  }
+  assert.match(text, /lee el fichero de la línea `Reporte:` del encargo, no el chat/, `${name}: las listas salen del fichero`);
+  assert.match(text, /la línea `Tasks:`/, `${name}: conserva la línea Tasks:`);
+}
+
+test("comentario_de_ronda_lee_listas_del_fichero", () => {
+  const s23 = step(roundsText(), 3);
+  assertReadsListsFromReport("paso 2.3", s23, "`<!-- Ronda N -->`");
+  for (const field of [
+    "la task trabajada",
+    "`code-developer` y `code-tester`",
+    "los ficheros cambiados",
+    "linter",
+    "formateador",
+    "fronteras",
+    "la documentación desfasada con su motivo",
+    "el veredicto de `code-tester`",
+    "sus comprobaciones fallidas",
+  ]) {
+    assert.ok(s23.includes(field), `paso 2.3: conserva el campo ${field}`);
+  }
+});
+
+test("comentario_de_cierre_lee_listas_del_fichero", () => {
+  const s33 = step(closeText(), 3);
+  assertReadsListsFromReport("paso 3.3", s33, "`<!-- Cierre -->`");
+  for (const field of [
+    "la ronda",
+    "`concept-developer` y `concept-tester`",
+    "los ficheros de documentación cambiados",
+    "el veredicto con sus comprobaciones fallidas",
+    "sus observaciones de documentación y de redacción en dos listas",
+    "sus notas de protección de datos",
+    "los ids de las consultas legales",
+  ]) {
+    assert.ok(s33.includes(field), `paso 3.3: conserva el campo ${field}`);
+  }
+});
+
+test("instrucciones_no_citan_ids_de_la_spec", () => {
+  const skill = readSkill();
+  const ids = skill.match(/\b(?:RF|RNF|CB|H)-\d{2}\b/g) ?? [];
+  assert.deepEqual(ids, [], "delivery-workflow no cita ids de la spec de una issue");
+});
+
+// El reporte `Reporte:` es del ciclo de issue; `review-pr` y sus revisores no lo nombran en SKILL.md.
+test("skill_no_nombra_reporte_para_review_pr_ni_revisores", () => {
+  const skill = readFileSync(SKILL, "utf8");
+  const reviewers = /review-pr|revisor|pr-reviewer|pr-second-reviewer|pr-judge/i;
+  for (const line of skill.split("\n")) {
+    if (line.includes("Reporte:")) {
+      assert.doesNotMatch(line, reviewers, `SKILL.md: «Reporte:» no se nombra junto a review-pr ni revisores: ${line.trim().slice(0, 80)}`);
+    }
+  }
+  assert.doesNotMatch(skill, /revisores de pull request tienen su propio/i);
+});
