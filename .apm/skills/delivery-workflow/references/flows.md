@@ -34,12 +34,16 @@ Si `check-status` dice `CHANGES_REQUESTED` y nombra la issue, reutiliza esa issu
 
 ## Ciclo lite
 
-Para un `chore` o `docs` cuyo cambio toca como mucho dos ficheros nombrados en la issue. Si la issue no dice qué ficheros toca, pregúntalo o ve al ciclo completo.
+Para una tarea de cualquier tipo cuyo cambio toca como mucho tres ficheros nombrados en la issue. Los tests que escribe `code-tester` no cuentan. Si la issue no dice qué ficheros toca, pregúntalo o ve al ciclo completo. Va al ciclo completo, aunque toque tres ficheros o menos, si el cambio:
 
-1. **Spec corta:** Escríbela tú, sin `concept-developer`, con `assets/spec-lite.md` de `issue-spec`: un requisito, un escenario y tres tasks (el cambio, su comprobación y el commit). Guárdala con `issue-spec write` (`--spec`, `--plan` y `--tasks`). La task del cambio es de `code-developer` si toca código o configuración, y de `concept-developer` si solo toca documentación.
+- trata datos personales y `docs/CONSTITUTION.md` tiene la sección `## Datos personales`;
+- añade una dependencia;
+- cambia una decisión de `docs/ARCHITECTURE.md`.
+
+1. **Spec corta:** Escríbela tú, sin `concept-developer`, con `assets/spec-lite.md` de `issue-spec`: de uno a tres requisitos, cada uno con su escenario, y tres tasks (el cambio, su comprobación y el commit). Guárdala con `issue-spec write` (`--spec`, `--plan` y `--tasks`). La task del cambio es de `code-developer` si toca código o configuración, y de `concept-developer` si solo toca documentación.
 2. **Una ronda:** Lanza el agente de la task del cambio y un `code-tester` nuevo. Si pasa, cierra la ronda con `issue-spec close-round N FICHERO TASK-01 TASK-02 --expect-top HUELLA` (comentario `<!-- Ronda 1 -->` con su línea `Tasks:`).
-3. **Sin cierre:** No hay `concept-tester` ni observaciones. Comprueba con `issue-spec trace N`, cambia el estado a `Implementada` y sigue con el commit final.
-4. **Si falla o crece:** Si la ronda falla o el cambio necesita más de dos ficheros, pasa al ciclo completo: `concept-developer` (ronda 0, con las comprobaciones fallidas) sustituye la spec corta por la completa. La ronda gastada cuenta.
+3. **Cierre solo con documentación desfasada:** Si el reporte de `code-tester` anota documentación desfasada, haz una vez el cierre del bloque del ciclo completo (paso 3 de «Ciclo completo»), con la línea `Tasks:` vacía: la spec corta no tiene tasks de `concept-developer` ni de `concept-tester`. Si no la anota, no hay cierre, `concept-tester` ni observaciones. Después, comprueba con `issue-spec trace N`, cambia el estado a `Implementada` y sigue con el commit final.
+4. **Si falla o crece:** Si la ronda falla o el cambio necesita más de tres ficheros, pasa al ciclo completo: `concept-developer` (ronda 0, con las comprobaciones fallidas) sustituye la spec corta por la completa. La ronda gastada cuenta.
 
 ## Consultas legales
 

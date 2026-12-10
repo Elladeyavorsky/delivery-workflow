@@ -1,6 +1,6 @@
 ---
 name: delivery-workflow
-description: "Orquestador del flujo de entrega: reconoce el momento (pensar la tarea, dejarla escrita, crear las issues de un plan, continuar una issue, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos u otra pasada) y llama a la skill o al subagente que toca. Al dejar la tarea escrita abre la issue, la rama y la pull request en draft con las skills de git y forge, y arranca el ciclo de spec, código y tests; un chore o docs pequeño va por el ciclo lite. Una sesión lleva una sola issue; el lote crea las issues de un plan y prepara cada una en su worktree. En simple mode trabaja en staging, una tarea cada vez, y abre la pull request sin draft. Úsala en cuanto la persona pide cualquiera de esos momentos."
+description: "Orquestador del flujo de entrega: reconoce el momento (pensar la tarea, dejarla escrita, crear las issues de un plan, continuar una issue, guardar un trozo, que la revisen, revisar una pull request, cambios pedidos u otra pasada) y llama a la skill o al subagente que toca. Al dejar la tarea escrita abre la issue, la rama y la pull request en draft con las skills de git y forge, y arranca el ciclo de spec, código y tests; un cambio de hasta tres ficheros va por el ciclo lite. Una sesión lleva una sola issue; el lote crea las issues de un plan y prepara cada una en su worktree. En simple mode trabaja en staging, una tarea cada vez, y abre la pull request sin draft. Úsala en cuanto la persona pide cualquiera de esos momentos."
 ---
 
 # Skill: Delivery workflow
@@ -38,7 +38,7 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
      7. `manage-pr` con rama, título, cuerpo en español con `Closes #` sin número y tipo (`--simple-mode` en simple mode).
      8. `link-pr-to-issue`.
      9. Si la persona pidió «solo git», para aquí con la pull request en draft y enlazada.
-     10. El ciclo: el lite (ver `references/flows.md`) si es `chore` o `docs` de como mucho dos ficheros nombrados; el completo en los demás casos.
+     10. El ciclo: el lite (ver `references/flows.md`) si el cambio toca como mucho tres ficheros nombrados en la issue y no cumple ninguna de las condiciones de «Ciclo lite» que llevan al completo; el completo en los demás casos.
      11. `commit-changes` con los ficheros que listaron los subagentes, nombrados uno a uno, tipo de la issue y `Refs #N` en el pie, seguido de `launch-push`. Marca con `issue-spec tick` la primera task de la fase Pull request (`orquestador` o `manage-commit`).
      12. Si la issue tiene `Revisan:`, pide la revisión como en «Que la revisen» y marca la segunda task de la fase Pull request (`orquestador` o `manage-pr`). Si no, para con la pull request en draft y di que la revisión se pide con «que la revisen». En ambos casos di que puede revisarla con «revisa la PR N» y que la issue siguiente va en un chat nuevo.
    - **Crear las issues de un plan (lote):** la persona pide crear las issues de un plan («crea las issues de este plan: …») o abrir el worktree de una issue que esperaba («abre el worktree de #N»). Lee y sigue «Lote» de `references/flows.md`.
@@ -96,7 +96,7 @@ Correlación con los comentarios de la issue: `Ronda: N` (1–9) casa con `<!-- 
 
 #### Ciclo completo
 
-El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lite** (`chore` o `docs` de hasta dos ficheros), sigue `references/flows.md`.
+El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lite** (cualquier tipo de tarea de hasta tres ficheros nombrados), sigue `references/flows.md`.
 
 1. **Spec:** `concept-developer`, ronda 0. Escribe `## Spec`, `## Plan` y `## Tasks` (o las publica con `issue-spec revision` si no se puede editar o son cambios pedidos). Si su reporte trae «Consultas legales», sigue el paso 4 antes de la ronda 1.
 2. **Rondas de código:** Como máximo 9. En cada una:
