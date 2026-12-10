@@ -1,6 +1,6 @@
 # Flujos ocasionales del orquestador
 
-Lee esta referencia solo cuando el momento o el paso activo sea uno de los de abajo (`Simple mode`, `Cambios pedidos`, `Ciclo lite`, `Consultas legales` o `Otra pasada`).
+Lee esta referencia solo cuando el momento o el paso activo sea uno de los de abajo (`Simple mode`, `Cambios pedidos`, `Ciclo lite`, `Consultas legales`, `Otra pasada` o `Lote`).
 
 ## Simple mode
 
@@ -54,3 +54,14 @@ Cuando el reporte de `concept-developer` o de `concept-tester` trae «Consultas 
 
 - **Otra pasada:** Solo si la última pasada terminó `Fallida` y la persona lo confirma en este chat («otra pasada», «sí, otra»). `concept-developer` actualiza la spec y el plan con el informe y el ciclo vuelve a la ronda 1 (con `--revision` si era una revisión).
 - **Rastro (`issue-spec trace N` sale con 7):** Si una ronda o un cierre cumplió esas tasks con veredicto de pasa, publica el comentario que falta (`<!-- Ronda N -->` o `<!-- Cierre -->` con su línea `Tasks:`) y repite `trace`. Si alguna no se cumplió así, para y pregunta a la persona.
+
+## Lote
+
+Crea de una vez las issues de un plan y prepara para trabajar en paralelo las que no esperan a otra, cada una en su worktree y en su chat. Solo en team mode: con `Mode: simple`, para y di que el lote necesita team mode, porque simple mode lleva una tarea cada vez. Este chat crea issues, worktrees y pull requests, y no ejecuta ningún ciclo.
+
+1. **Reparto:** Lee el plan que da la persona, en un fichero o en el mensaje, y repártelo en issues que se revisan por separado, cada una con problema, resultado esperado, alcance, comprobación, tipo y los ficheros que toca. Si falta alguno de esos datos o hay contradicciones, usa `help-me-to-think` una sola vez para todo el lote. Una issue depende de otra si necesita su código o toca sus mismos ficheros: así dos ramas en paralelo no cambian lo mismo.
+2. **Confirmación:** Enseña la lista en una tabla (título, tipo, ficheros y de qué issue depende) y créalas solo cuando la persona la confirme.
+3. **Issues:** `manage-issue` para cada una, en el orden de la lista, con la dependencia antes que la issue que depende de ella. La que depende lleva al final del cuerpo la línea `Depende de: #N`.
+4. **Worktrees:** `pull-changes` una vez. Para cada issue sin dependencias pendientes, `manage-branch` con número, tipo, descripción y `--worktree`. Dentro del worktree (`cd` a la ruta de su línea `Worktree:`), lanza la orden de su línea `Dependencias:` si la trae y los pasos 5 a 8 de «Dejarla escrita»: commit vacío, push, pull request en draft y enlace. Si un paso falla, para en esa issue, di cuál y sigue con las demás.
+5. **Respuesta:** Una tabla con cada issue preparada, la URL de su pull request, la ruta de su worktree y la orden para abrir el agente allí y decir «continúa #N». En Claude Code, `cd RUTA && claude "/delivery-workflow continúa #N"`; en Codex, `cd RUTA && codex '$delivery-workflow continúa #N'`; en opencode y Cursor, abre la carpeta del worktree y escribe `/delivery-workflow continúa #N`. Después, las issues que esperan, con su dependencia. Di que cada chat lleva su issue hasta la pull request, y que «abre el worktree de #N» prepara una issue que esperaba cuando su dependencia esté fusionada.
+6. **Issues que esperan:** Cuando la persona dice que la pull request de la dependencia está fusionada y pide «abre el worktree de #N», repite el paso 4 para esa issue: `pull-changes` primero, para que la rama salga de la base con la dependencia. La pull request lleva el título de la issue: si no está en este chat, pídelo.
