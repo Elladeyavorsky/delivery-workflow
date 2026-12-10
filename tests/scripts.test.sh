@@ -1042,6 +1042,8 @@ check "gitlab.mjs igual por skill" bash -c '
 git init -q --bare -b staging "${work}/lote-origin.git"
 git clone -q "${work}/lote-origin.git" "${work}/lote" 2>/dev/null
 cd "${work}/lote"
+git config user.email test@example.com
+git config user.name Test
 git switch -q -c staging
 printf '.env\n.claude/skills/\n.claude/agents/\n.claude/worktrees/\n' >.gitignore
 echo '{}' >package-lock.json
