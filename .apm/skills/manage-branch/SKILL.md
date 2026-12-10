@@ -1,12 +1,12 @@
 ---
 name: manage-branch
-description: "Crea la rama de trabajo número-tipo-descripcion desde la rama base detectada o desde otra base. Úsala al empezar; para commits usa manage-commit y para la pull request, manage-pr."
+description: "Crea la rama de trabajo número-tipo-descripcion desde la rama base detectada o desde otra base; con --worktree, en un worktree aparte con los agentes y las skills de la copia principal. Úsala al empezar; para commits usa manage-commit y para la pull request, manage-pr."
 ---
 
 ### Herramienta: MANAGE_BRANCH
 
 - **Descripción**: Úsala cuando hay que abrir la rama `número-tipo-descripcion`. Sin base, sale de la rama base detectada. Para guardar un commit o abrir la pull request, usa `manage-commit` y `manage-pr`.
-- **Comando de Terminal**: `bash "<carpeta de esta skill>/scripts/manage-branch.sh" "[NUMERO]" "[TIPO]" "[DESCRIPCION]" "[BASE]"`
+- **Comando de Terminal**: `bash "<carpeta de esta skill>/scripts/manage-branch.sh" "[NUMERO]" "[TIPO]" "[DESCRIPCION]" "[BASE]" [--worktree[=RUTA]]`
 
 El comando se lanza desde la raíz del repositorio git. La carpeta de esta skill es la que contiene este `SKILL.md`: en opencode, Cursor y Codex, `.agents/skills/manage-branch`; en Claude Code, `${CLAUDE_SKILL_DIR}`.
 
@@ -16,6 +16,7 @@ El comando se lanza desde la raíz del repositorio git. La carpeta de esta skill
 2. **TIPO** _(Obligatorio)_: El tipo de la tarea: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`. El script rechaza cualquier otro.
 3. **DESCRIPCION** _(Obligatorio)_: Palabras en inglés, en minúsculas, separadas por guiones. Sin espacios.
 4. **BASE** _(Opcional)_: La rama de partida, local (`main`) o remota (`origin/main`). Si no se pasa, el script usa la rama base: `GIT_WORKFLOW_BASE` si está definida, si no `staging` si existe en `origin`, y si no la rama por defecto del remoto.
+5. **`--worktree[=RUTA]`** _(Opcional)_: Crea la rama en un worktree aparte y deja la copia actual en su rama. La ruta por defecto es `../<repositorio>-<NUMERO>`; una `RUTA` relativa cuenta desde la raíz del repositorio. Copia al worktree los ficheros que git ignora en `.claude`, `.agents`, `.opencode`, `.cursor`, `.codex` y `opencode.json` (los agentes y las skills que dejó `apm install`), salvo las carpetas `worktrees` de las herramientas, y enlaza el `.env` de la copia principal. Lo usa el momento «Lote» del orquestador.
 
 El nombre resultante es `número-tipo-descripcion`.
 
@@ -23,3 +24,4 @@ El nombre resultante es `número-tipo-descripcion`.
 
 - **Escapado de caracteres**: Si un argumento contiene comillas dobles (`"`), escápalas como `\"`.
 - **Procesamiento de respuestas**: El script escribe el nombre de la rama y la base usada. Si el código de salida no es 0, lee el error. Si la rama ya existía, el script se queda en ella: sigue desde ahí.
+- **Con `--worktree`**: La última línea es `Worktree: RUTA`, con la ruta absoluta del worktree. Antes dice qué copió y, si encuentra un lockfile, `Dependencias: COMANDO` con la orden que instala las dependencias (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`, `bun install --frozen-lockfile`, `uv sync` o `poetry install`): lánzala dentro del worktree. Si la rama ya estaba en un worktree, sale con 0 y da su ruta. Si la ruta existe y no es el worktree de la rama, sale con 1 sin crear nada.

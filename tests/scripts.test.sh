@@ -694,6 +694,13 @@ check "la plantilla de tasks no reserva una task al linter" bash -c "! grep -qi 
 check "delivery-workflow nombra legal-advisor en herramientas" grep -qF '**Subagente `legal-advisor`:**' "$dw"
 check "delivery-workflow acepta en simple mode los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
 check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el encargo trae cambios pedidos en el chat, cuentan como pedidos' "${package}/.apm/agents/concept-developer.agent.md"
+# delivery-workflow: limpieza del contexto (pasos 2.4, 2.5, 3.1 y 3.7) y listas desde el fichero de reporte (pasos 2.3 y 3.3).
+check "delivery-workflow limpia el contexto entre rondas, antes del cierre y antes del paso 3.7" bash -c '[[ $(grep -cF "resume en pocas líneas la huella, las tasks pendientes" "$1") -ge 4 ]] && [[ $(grep -cF "las observaciones anotadas, las respuestas legales y el primer \`CL-NN\` libre" "$1") -ge 4 ]] && [[ $(grep -cF "no vuelvas a usar" "$1") -ge 4 ]]' _ "$dw"
+check "delivery-workflow conserva el estado final antes del cierre" grep -qF 'el estado final (número de la última ronda y su veredicto)' "$dw"
+check "delivery-workflow descarta el reporte del concept-tester que falló antes del paso 3.7" bash -c 'grep -qF "no vuelvas a usar el reporte del \`concept-tester\` que falló" "$1" && grep -qF "su diff" "$1"' _ "$dw"
+check "delivery-workflow pide Reporte: en el encargo de los cuatro agentes del ciclo, con ruta por llamada y vuelta al chat" bash -c 'grep -qF "El encargo a \`code-developer\`, \`code-tester\`, \`concept-developer\` y \`concept-tester\` añade una línea \`Reporte: <ruta>\`" "$1" && grep -qF "uno por llamada" "$1" && grep -qF "\`<tmp>/delivery-<N>-r<ronda>-<paso>/<agente>.md\`" "$1" && grep -qF "sufijo \`-2\`" "$1" && grep -qF "devuelve el reporte completo en el chat" "$1"' _ "$dw"
+check "delivery-workflow lee las listas del fichero de reporte en los pasos 2.3 y 3.3, con vuelta al chat" bash -c '[[ $(grep -cF "lee el fichero de la línea \`Reporte:\` del encargo: las listas no caben en las 5 líneas. Si ese fichero no existe o el agente devolvió el reporte completo en el chat, las toma de su respuesta" "$1") -ge 2 ]] && grep -qF "Construye el comentario \`<!-- Ronda N -->\` con las 5 líneas de cada agente" "$1" && grep -qF "Construye el comentario \`<!-- Cierre -->\` con las 5 líneas de cada agente" "$1"' _ "$dw"
+check "delivery-workflow no cita ids de la spec de una issue" bash -c "! grep -qE '\\b(RF|RNF|CB|H)-[0-9]{2}\\b' '$dw'"
 
 # setup-discord-notifications: skill instalable y apagada por defecto.
 sd="${skills}/setup-discord-notifications"
@@ -1037,6 +1044,60 @@ check "gh.sh idéntico en las skills" bash -c '
 check "gitlab.mjs igual por skill" bash -c '
   ref='"${skills}/link-pr-to-issue/scripts/gitlab.mjs"'
   for s in edit-pull-request manage-pr; do cmp -s "$ref" '"${skills}"'/$s/scripts/gitlab.mjs || exit 1; done'
+
+# Lote: worktree por issue con la rama base abierta en la copia principal.
+git init -q --bare -b staging "${work}/lote-origin.git"
+git clone -q "${work}/lote-origin.git" "${work}/lote" 2>/dev/null
+cd "${work}/lote"
+git config user.email test@example.com
+git config user.name Test
+git switch -q -c staging
+printf '.env\n.claude/skills/\n.claude/agents/\n.claude/worktrees/\n' >.gitignore
+echo '{}' >package-lock.json
+mkdir -p .claude
+echo '{}' >.claude/launch.json
+git add -A
+git commit -q -m init
+git push -q origin staging
+mkdir -p .claude/skills/demo .claude/agents .claude/worktrees/otra
+echo skill >.claude/skills/demo/SKILL.md
+echo agent >.claude/agents/demo.agent.md
+echo copia >.claude/worktrees/otra/fichero
+echo 'FORGE_TOKEN=lote' >.env
+# Repositorios anidados e ignorados: un worktree de Claude Code y un paquete instalado desde una ruta local.
+git init -q .claude/worktrees/anidado
+mkdir -p apm_modules/_local
+git init -q apm_modules/_local/paquete
+echo 'apm_modules/' >>.git/info/exclude
+git commit -q --allow-empty -m "chore: advance staging"
+git push -q origin staging
+git reset -q --hard HEAD~1
+branch_sh="${skills}/manage-branch/scripts/manage-branch.sh"
+wt="${work}/lote-12"
+check "manage-branch --worktree crea el worktree" "$branch_sh" 12 feat lote-uno --worktree
+check "el worktree está en la rama de la issue" test "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" = 12-feat-lote-uno
+check "la rama del worktree sale de origin/staging" test "$(git -C "$wt" rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+check "la copia principal sigue en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "el worktree tiene las skills de la copia principal" test -f "${wt}/.claude/skills/demo/SKILL.md"
+check "el worktree tiene los agentes de la copia principal" test -f "${wt}/.claude/agents/demo.agent.md"
+check "el worktree no copia los worktrees de la herramienta" test ! -e "${wt}/.claude/worktrees"
+check "el worktree no copia repositorios anidados" test ! -e "${wt}/apm_modules"
+check "el worktree enlaza el .env" test "$(cat "${wt}/.env")" = 'FORGE_TOKEN=lote'
+check "el worktree queda sin cambios" test -z "$(git -C "$wt" status --porcelain)"
+check "manage-branch --worktree dice el comando de las dependencias" bash -c "'$branch_sh' 13 fix lote-dos --worktree | grep -qx 'Dependencias: npm ci'"
+check "manage-branch --worktree con la rama ya en un worktree sale con 0" bash -c "'$branch_sh' 12 feat lote-uno --worktree | grep -qx \"Worktree: \$(cd '$wt' && pwd -P)\""
+mkdir "${work}/lote-14"
+check "manage-branch --worktree rechaza una ruta ocupada" bash -c "! '$branch_sh' 14 feat lote-tres --worktree 2>/dev/null"
+check "manage-branch --worktree=RUTA usa esa ruta" "$branch_sh" 15 docs lote-cuatro "--worktree=${work}/lote-otra"
+check "el worktree de --worktree=RUTA está en su rama" test "$(git -C "${work}/lote-otra" rev-parse --abbrev-ref HEAD)" = 15-docs-lote-cuatro
+check "manage-branch --worktree= sin ruta falla" bash -c "! '$branch_sh' 16 feat lote-cinco --worktree= 2>/dev/null"
+cd "$wt"
+check "pull-changes en un worktree sale con 0 con staging abierta en otro" bash -c "'$pull' | grep -q 'staging está abierta en otro worktree'"
+check "pull-changes no mueve staging abierta en otro worktree" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging~1)"
+check "pull-changes --simple en un worktree falla con staging abierta en otro" bash -c "! '$pull' --simple 2>/dev/null"
+cd "${work}/lote"
+check "pull-changes en la copia principal sigue adelantando staging" "$pull"
+check "staging queda en origin/staging" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging)"
 
 
 echo

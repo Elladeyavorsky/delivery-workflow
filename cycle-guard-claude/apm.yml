@@ -1,6 +1,0 @@
-name: delivery-workflow-cycle-guard-claude
-version: "0.0.0"
-description: Hook de la guardia del ciclo de delivery-workflow para claude. Lo instala delivery-workflow como dependencia y solo llega a claude. La fuente del script es .apm/skills/cycle-guard/scripts/guard.mjs.
-author: Ventura Rodríguez
-repository: https://github.com/venturars/delivery-workflow
-targets: [claude]

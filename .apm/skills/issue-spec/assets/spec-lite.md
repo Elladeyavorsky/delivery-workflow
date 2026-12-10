@@ -1,8 +1,8 @@
 ## Spec
 
 <!--
-  Ciclo lite: chore o docs que toca como mucho dos ficheros.
-  Un requisito, un escenario y las tasks de una sola ronda. Si el cambio crece, pasa al ciclo completo.
+  Ciclo lite: tarea de cualquier tipo que toca como mucho tres ficheros nombrados en la issue.
+  De uno a tres requisitos, cada uno con su escenario, y las tasks de una sola ronda. Si el cambio crece, pasa al ciclo completo.
 -->
 
 > Estado: **Borrador** · Creada: AAAA-MM-DD · Aprobada: —
